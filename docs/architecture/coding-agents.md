@@ -44,7 +44,7 @@ alterados e removidos. Sem pasta no pedido nem na conversa, a resposta é uma pe
 - O app nunca pede, lê, grava ou repassa chave ou token. O processo filho recebe só as variáveis de sistema
   (`USERPROFILE`, `APPDATA`, `PATH`...) e nenhuma com `KEY`, `TOKEN`, `SECRET`, `PASSWORD` ou `CREDENTIAL` no nome.
 - Caminho fora da pasta nos eventos da CLI (Write/Edit do Claude, `file_change` do Codex) = falha, não sucesso.
-- Pasta do próprio AI Farm Agent é recusada em três lugares (atalho, validador POL-010, motor). O modo Desenvolvedor (E3)
+- Pasta do próprio Creative AIx é recusada em três lugares (atalho, validador POL-010, motor). O modo Desenvolvedor (E3)
   entra por outra porta, com worktree e lista de pastas permitidas.
 - O botão Parar e o atalho de parar cancelam pelo `should_stop` do motor; o Job Object derruba a árvore inteira.
 
@@ -55,7 +55,7 @@ alterados e removidos. Sem pasta no pedido nem na conversa, a resposta é uma pe
   nenhum segredo chega ao filho, políticas (outros agentes não chamam `ext_code_task`; EXTCODE não roda outra coisa).
 - Validação real (2026-11-10, autorizada): Codex criou `OLA.md` numa pasta descartável em 25 s, resultado verificado.
   O Claude Code embutido no app Claude respondeu `loggedIn: false` fora do app; é preciso entrar uma vez na CLI
-  (`claude` → `/login`) para o AI Farm Agent usar a sessão.
+  (`claude` → `/login`) para o Creative AIx usar a sessão.
 
 ## Servidor MCP de leitura (E1.5)
 
@@ -67,9 +67,9 @@ implementação; o cliente não escolhe o modelo nem ganha permissão por consul
 Trechos com cara de chave são mascarados. Ligado por padrão
 (`coding_agents.mcp` no config, e o interruptor em Configurações > Agentes de código, que vence o config):
 
-- Claude: `--mcp-config {"mcpServers":{"aifarm":…}} --allowedTools mcp__aifarm` (só as ferramentas deste servidor
+- Claude: `--mcp-config {"mcpServers":{"creative_aix":…}} --allowedTools mcp__creative_aix` (só as ferramentas deste servidor
   dispensam pergunta).
-- Codex: `-c mcp_servers.aifarm.command=… -c mcp_servers.aifarm.args=[…]`.
+- Codex: `-c mcp_servers.creative_aix.command=… -c mcp_servers.creative_aix.args=[…]`.
 
 ### Contrato e diagnóstico local
 
@@ -91,8 +91,8 @@ logs ficam em stderr. O cliente inicia o servidor como subprocesso. Fonte:
 
 Claude Desktop usa o bundle/configuração gerados por `app/scripts/claude_desktop_connector.py`; Claude Code e
 Codex usam as opções stdio acima. Gerar uma configuração não instala o conector nem comprova login ou uso real
-nesses clientes. A pessoa autoriza e instala cada integração. O identificador legado `aifarm` permanece nas flags
-das CLIs para preservar compatibilidade; a identidade anunciada pelo servidor é Creative AIx.
+nesses clientes. A pessoa autoriza e instala cada integração. Desde 2026-12-14 as flags das CLIs usam o identificador
+`creative_aix` (antes `aifarm`); ele é montado a cada chamada, sem cadastro persistente para migrar.
 
 O ChatGPT permite conectar um endpoint MCP HTTPS público ou um Secure MCP Tunnel, conforme o plano e as
 permissões da conta/workspace. O fluxo oficial pede configurar autenticação e revisar ferramentas e riscos.

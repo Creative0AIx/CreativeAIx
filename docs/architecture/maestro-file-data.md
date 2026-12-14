@@ -2,7 +2,7 @@
 
 ## Capacidade entregue
 
-O Desktop e a CLI executam o mesmo objetivo determinístico: ler um documento de texto indicado pela pessoa, contar linhas e palavras, criar uma planilha Excel e conferir o resultado. O domínio validado é um arquivo local UTF-8 de até 4.999 bytes. A tabela final tem uma aba `Resumo` e as colunas `Linhas` e `Palavras`. O destino normal do builder continua sendo a pasta de artefatos em Documentos/AI Farm Agent.
+O Desktop e a CLI executam o mesmo objetivo determinístico: ler um documento de texto indicado pela pessoa, contar linhas e palavras, criar uma planilha Excel e conferir o resultado. O domínio validado é um arquivo local UTF-8 de até 4.999 bytes. A tabela final tem uma aba `Resumo` e as colunas `Linhas` e `Palavras`. O destino normal do builder continua sendo a pasta de artefatos em Documentos/Creative AIx.
 
 No Desktop, digite `/planilha-documento "C:\dados\nota.txt"`. A revisão de plano configurada continua valendo. Pular qualquer subtarefa impede a escrita. A interface apresenta o identificador do checkpoint e devolve o caminho do artefato. Para retomar na mesma conversa, acrescente `--retomar doc-...`. O comando é exclusivamente digitado.
 

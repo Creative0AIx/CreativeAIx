@@ -221,7 +221,7 @@ def changed_files(before: Optional[dict], after: Optional[dict]) -> Optional[dic
 
 # ── Comando e eventos ─────────────────────────────────────────────────────────
 
-MCP_NAME = "aifarm"
+MCP_NAME = "creative_aix"
 
 
 def mcp_server_argv() -> list:

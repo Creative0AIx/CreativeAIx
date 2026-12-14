@@ -21,7 +21,7 @@ skills: 6
 - abrir o VS Code apontando para uma pasta
 
 ## Regras de execução
-- Projeto novo = manifesto de `create_project`: até 40 arquivos e 1 MiB, caminhos relativos, fontes completas, nenhum segredo. Vai para uma pasta nova em Documentos/AI Farm Agent.
+- Projeto novo = manifesto de `create_project`: até 40 arquivos e 1 MiB, caminhos relativos, fontes completas, nenhum segredo. Vai para uma pasta nova em Documentos/Creative AIx.
 - Editar só o projeto desta conversa, com `edit_project` sobre a versão lida; preserve o que a pessoa mudou.
 - Criar ou editar não executa nada: rodar, instalar pacote ou abrir é outra etapa, só se pedida.
 - Pedido vago ("faz um site de portfólio"): entregue a menor versão útil e completa, com as premissas ditas, em vez de perguntar o óbvio.

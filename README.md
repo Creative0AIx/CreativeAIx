@@ -28,7 +28,7 @@ Qt window (PySide6)                                   python.exe
                                               ▼
                     desktop/server.py ─► BridgeCore ─► Controller ─► Maestro ─► agents ─► core
                                                                        │
-                                                       vault/ (factory) + Documents/AI Farm Agent (personal)
+                                                       vault/ (factory) + Documents/Creative AIx (personal)
 ```
 
 - The UI runs inside signed processes (`python.exe`, `QtWebEngineProcess.exe`), so it works with Windows

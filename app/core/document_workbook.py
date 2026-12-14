@@ -30,7 +30,7 @@ def request(text):
 
 
 def plan():
-    return {"analysis": "Contar linhas e palavras do documento e criar uma planilha em Documentos/AI Farm Agent.",
+    return {"analysis": "Contar linhas e palavras do documento e criar uma planilha em Documentos/Creative AIx.",
             "fast_path": "document_workbook", "subtasks": [
                 {"agent": "FILE", "task": "Ler e conferir o documento indicado"},
                 {"agent": "DATA", "task": "Gerar e conferir a planilha de contagens", "depends_on": 1}]}

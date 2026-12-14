@@ -74,24 +74,37 @@ class Goal:
         from core.document_artifact import requested_format
         artifact_format = requested_format(task)
         if artifact_format:
-            sources, destination = [], ''
-            for match in re.finditer(r'"([^"\r\n]+)"', task):
-                value = match[1]
-                if Path(value).is_absolute():
-                    if re.search(r'\b(?:salv\w*|grav\w*|destino|export\w*)[^"\r\n]{0,50}$', task[:match.start()], re.I):
-                        destination = value
-                    elif re.search(r'\b(?:na|em|para\s+a|pra|dentro\s+da|crie\s+a|cria\s+a)\s+pasta\s*$',
-                                   task[:match.start()], re.I):
-                        # "crie X na pasta "C:\..."": pasta de entrega, não origem a ler. "da pasta" segue origem.
-                        destination = destination or value
-                    else:
-                        sources.append(value)
+            sources, destination = quoted_roles(task)
             from core.artifact_export import requested_destination
             destination = requested_destination(task, destination)
             return cls(task, "deliver_artifact", "", artifact_format,
                        ("correct_format", "content_verified", "accessible_delivery"), roots,
                        sources=tuple(dict.fromkeys(sources)), destination=destination)
         return cls(task, "open", "", task, (), roots)
+
+
+def quoted_roles(task: str) -> tuple[list, str]:
+    """Caminhos absolutos entre aspas no pedido: (origens a ler, pasta de entrega)."""
+    sources, destination = [], ''
+    for match in re.finditer(r'"([^"\r\n]+)"', task or ''):
+        value = match[1]
+        if not Path(value).is_absolute():
+            continue
+        before = task[:match.start()]
+        if re.search(r'\b(?:salv\w*|grav\w*|destino|export\w*)[^"\r\n]{0,50}$', before, re.I):
+            destination = value
+        elif re.search(r'\b(?:na|em|para\s+a|pra|dentro\s+da|crie\s+a|cria\s+a)\s+pasta\s*$', before, re.I):
+            # "crie X na pasta "C:\..."": pasta de entrega, não origem a ler. "da pasta" segue origem.
+            destination = destination or value
+        else:
+            sources.append(value)
+    return sources, destination
+
+
+def requested_folder(task: str) -> str:
+    """Pasta onde a pessoa pediu para criar algo; "" quando o pedido não cita uma."""
+    from core.artifact_export import requested_destination
+    return requested_destination(task, quoted_roles(task)[1])
 
 
 @dataclass(frozen=True)

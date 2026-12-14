@@ -303,7 +303,7 @@ class ControllerIntegration(unittest.TestCase):
                         node["requires"] = [2]
                     plan.append(node)
                 ledger = TaskLedger(root / f"ledger-{count}")
-                previous = set(root.glob("Soma-*/Soma.xlsx"))
+                previous = set(root.glob("Soma*/Soma.xlsx"))
                 with patch("core.composed_runtime.execute_graph", wraps=execute_graph) as shared, \
                      patch("core.observer.observe", return_value=None):
                     self.run_task([], ledger, goal=f'Leia "{sources[0]}"' if not count else
@@ -317,7 +317,7 @@ class ControllerIntegration(unittest.TestCase):
                 self.assertEqual([row["node"] for row in task["steps_done"]], list(range(1, len(plan) + 1)))
                 self.assertEqual(task["goal_verified"], count == 0)
                 if count:
-                    output_path, = set(root.glob("Soma-*/Soma.xlsx")) - previous
+                    output_path, = set(root.glob("Soma*/Soma.xlsx")) - previous
                     book = load_workbook(output_path, read_only=True)
                     try:
                         self.assertEqual(book.active["A2"].value, sum((12, 30)[:count]))

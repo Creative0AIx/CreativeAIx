@@ -216,6 +216,18 @@ class RunContext:
                 from core.automation_files import expand
                 from core.verification import bounded_content
                 effective['_pre_effect_sha256'] = bounded_content(expand(arguments.get('source', '')))
+            if action == 'create_project':
+                # O host decide a pasta a partir do PEDIDO da pessoa (nunca do plano) antes do efeito; o mesmo
+                # valor chega ao executor e ao verificador independente.
+                from core.artifact_builder import project_target, validate_project
+                from core.goal import requested_folder
+                try:
+                    name = validate_project(arguments.get('manifest'))['name']
+                    effective['_project_folder'] = str(project_target(name, requested_folder(self._original_goal)))
+                except (OSError, ValueError, TypeError) as error:
+                    return {'success': False, 'verified': False, 'status': 'rejected', 'effect_started': False,
+                            'outcome': 'pre_effect_failure', 'failure_reason': str(error)[:200],
+                            'result': 'Pasta do projeto recusada: ' + str(error)[:200]}
             if action == 'revert_project':
                 from core.verification import revert_contract
                 try:
@@ -236,7 +248,8 @@ class RunContext:
                         self.ledger._write(self.task_id, {'type': 'note', 'kind': 'effect_observation_target',
                             'step': step, 'node': node, 'session': session, 'policy': planner_version(),
                             'target': target}, required=True)
-            dispatched = dict(dispatch(arguments))
+            # create_project recebe a pasta decidida pelo host; as demais ações seguem com os argumentos do plano
+            dispatched = dict(dispatch(effective if action == 'create_project' else arguments))
             dispatched.pop("independent_check", None)
             from core.phase_timing import timed
             result = timed("verification")(apply_independent_check)(action, effective, dispatched)

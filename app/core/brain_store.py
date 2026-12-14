@@ -4,7 +4,7 @@ BrainStore — ponto unico de acesso as notas do segundo cerebro.
 Duas camadas de Markdown:
   base     o vault do repositorio (vault/): conhecimento de fabrica. A interface
            nunca altera esses arquivos (o repositorio e publico).
-  pessoal  pasta do usuario, fora do repositorio (padrao: Documentos/AI Farm Agent/Cerebro).
+  pessoal  pasta do usuario, fora do repositorio (padrao: Documentos/Creative AIx/Cérebro).
            Vence a base: editar uma nota de fabrica grava uma copia aqui.
 
 Remover uma nota de fabrica so a esconde (.cerebro/removidas.json); nota pessoal removida vai
@@ -121,13 +121,9 @@ def clean_rel(rel: str, *, note: bool = True) -> str:
 
 
 def default_personal_path() -> Path:
-    try:
-        from core.paths import known_folder
-        docs = Path(known_folder("Documents"))
-    except Exception:
-        docs = Path.home() / "Documents"
+    from core.product_paths import documents_home
     from core.runtime_paths import state_path
-    return state_path('knowledge', docs / "AI Farm Agent" / "Cérebro")
+    return state_path('knowledge', documents_home() / "Cérebro")
 
 
 def links_in(text: str) -> list[str]:

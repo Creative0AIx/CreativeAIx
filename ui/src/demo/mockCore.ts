@@ -228,7 +228,7 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
   }),
   devList: () => ({ ok: true, items: [] }),
   brainOverview: () => ({
-    ok: true, personal: "C:/Users/voce/Documents/AI Farm Agent", writable: true, edited: 2, removed: [],
+    ok: true, personal: "C:/Users/voce/Documents/Creative AIx", writable: true, edited: 2, removed: [],
     folders: ["10 Agentes", "20 Politicas", "60 Aprendizados"],
     notes: [
       { rel: "00 Maestro/Maestro.md", title: "Maestro", folder: "00 Maestro", layer: "base" },

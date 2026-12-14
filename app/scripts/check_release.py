@@ -67,9 +67,10 @@ def main():
            # registro de acoes dos testes fora do logs/actions.jsonl real (core/action_logger.py)
            'CREATIVE_AIX_ACTION_LOG': str(tmp / 'actions.jsonl'),
            'CREATIVE_AIX_LEARNED_PLANS': str(tmp / 'learned_plans.json'),
-           # Segundo Cérebro como numa instalação nova (a CI não tem Documentos/AI Farm Agent): o resultado não
+           # Segundo Cérebro como numa instalação nova (a CI não tem Documentos/Creative AIx): o resultado não
            # depende das notas pessoais de quem roda o gate, e nenhuma delas é lida ou gravada.
-           'CREATIVE_AIX_BRAIN_PERSONAL': str(tmp / 'perfil-novo' / 'AI Farm Agent' / 'Cérebro')}
+           'CREATIVE_AIX_BRAIN_PERSONAL': str(tmp / 'perfil-novo' / 'Creative AIx' / 'Cérebro'),
+           'CREATIVE_AIX_NO_LEGACY_MIGRATION': '1'}
     report = {'schema': 1, 'python': sys.version.split()[0], 'source_digest_schema': 2,
               'source_digest': source_digest(), 'checks': [], 'environment_unproven': []}
     commands = [

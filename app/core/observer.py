@@ -13,7 +13,7 @@ from typing import Optional
 
 from core.session import Session
 
-OUR_TITLES = ("creative aix", "ai farm agent")     # nome atual e o antigo
+OUR_TITLES = ("creative aix",)
 
 
 def _visible_items(snap, limit: int = 25) -> list[str]:

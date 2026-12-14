@@ -123,7 +123,7 @@ brain:
   enabled: true
   vault_path: "../vault"
   # Seu cerebro (fora do repositorio): notas que voce cria ou edita no app, secao Voce,
-  # Harness e o indice de busca. "" = Documentos/AI Farm Agent/Cerebro
+  # Harness e o indice de busca. "" = Documentos/Creative AIx/Cérebro
   personal_enabled: true
   personal_path: ""
 

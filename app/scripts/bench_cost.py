@@ -41,7 +41,7 @@ try:
 except ImportError:
     pass
 
-BENCH_DIR = Path.home() / "Documents" / "bench_ai_farm_tmp"
+BENCH_DIR = Path.home() / "Documents" / "bench_creative_aix_tmp"
 
 # (id, conversa, categoria, fala). Mesma "conversa" = continua no que ficou aberto.
 TASKS = [

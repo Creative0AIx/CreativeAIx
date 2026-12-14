@@ -40,8 +40,11 @@ class FileActions:
     """Handlers de arquivo/projeto/código; o execute() do AutomationEngine os chama pelo nome da ação."""
 
     def _create_project(self, p):
-        from core.artifact_builder import build_project
-        return build_project(p.get('manifest'))
+        from core.artifact_builder import build_project, project_target, validate_project
+        manifest = validate_project(p.get('manifest'))
+        # Pasta decidida pelo host antes do efeito (run_context); chamada direta cai em Documentos/Creative AIx
+        folder = p.get('_project_folder') or project_target(manifest['name'])
+        return build_project(manifest, folder=folder)
 
     def _create_document(self, p):
         from core.document_artifact import build_document

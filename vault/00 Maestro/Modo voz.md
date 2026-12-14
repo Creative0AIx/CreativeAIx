@@ -8,7 +8,7 @@ cssclasses: [agent-maestro]
 ← [[Maestro]] · [[Conversa continua]] · [[Dicionario de voz]] · [[Roteiro de testes]]
 
 > [!lesson] Ideia
-> Falar com o AI Farm Agent como numa conversa: ele entende **do jeito que a gente fala** (gírias, apelidos de apps, gaguejos), responde na hora, curto e natural, e vai executando enquanto você continua falando.
+> Falar com o Creative AIx como numa conversa: ele entende **do jeito que a gente fala** (gírias, apelidos de apps, gaguejos), responde na hora, curto e natural, e vai executando enquanto você continua falando.
 
 ## Dois jeitos de falar
 | Jeito | Como | Quando usar |

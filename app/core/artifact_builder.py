@@ -7,8 +7,8 @@ import ast
 import hashlib
 import json
 import math
+import os
 import re
-import tempfile
 from pathlib import Path, PurePosixPath
 
 MAX_FILES = 40
@@ -142,16 +142,69 @@ def validate_workbook(manifest):
 
 
 def _default_root():
-    from core.paths import known_folder
-    return Path(known_folder('Documents')) / 'AI Farm Agent'
+    from core.product_paths import documents_home
+    return documents_home()
 
 
-def build_project(manifest, root=None):
+MAX_SAME_NAME = 50
+_APP_REPO = Path(__file__).resolve().parents[2]
+# Rascunho dos testes e da avaliação (ignorados pelo git): únicas pastas do repositório que recebem projetos
+_SCRATCH = tuple(_APP_REPO / 'app' / 'memory' / name for name in ('test_tmp', 'eval_tmp'))
+
+
+def _free_name(base: Path, name: str) -> Path:
+    """Nome limpo; se já existe, "nome (2)", "nome (3)"... Nunca reaproveita uma pasta existente."""
+    for attempt in range(1, MAX_SAME_NAME + 1):
+        candidate = base / (name if attempt == 1 else f"{name} ({attempt})")
+        if not os.path.lexists(candidate):
+            return candidate
+    raise ValueError(f"Já existem {MAX_SAME_NAME} pastas com o nome {name}.")
+
+
+def project_target(name: str, requested: str = "") -> Path:
+    """Pasta final do projeto, decidida pelo host ANTES do efeito (nunca pelo plano do modelo).
+
+    Pedido cita uma pasta: ela mesma, se ainda não existe ou está vazia; se já tem arquivos, uma subpasta
+    nova com o nome do projeto dentro dela. Sem pasta no pedido: Documentos/Creative AIx/<nome>.
+    Destinos de rede, com link, do sistema, internos de aplicativos ou dentro do próprio Creative AIx são recusados.
+    """
+    from core.artifact_export import ExportRefused, check_destination
+    if not requested:
+        return _free_name(_default_root(), name)
+    path = Path(os.path.expandvars(os.path.expanduser(requested)))
+    try:
+        if os.path.lexists(path):
+            folder = check_destination(str(path))
+            target = folder if not any(folder.iterdir()) else _free_name(folder, name)
+        else:
+            check_destination(str(path.parent))
+            target = path
+    except ExportRefused as error:
+        raise ValueError(str(error).replace("documentos", "projetos")) from error
+    resolved = target.resolve()
+    scratch = any(root.resolve() in resolved.parents for root in _SCRATCH)
+    if (resolved == _APP_REPO or _APP_REPO in resolved.parents) and not scratch:
+        raise ValueError("A pasta do próprio Creative AIx não recebe projetos.")
+    return target
+
+
+def build_project(manifest, root=None, folder=None):
     validate_project(manifest)
-    root = Path(root) if root is not None else _default_root()
-    root.mkdir(parents=True, exist_ok=True)
-    # Unique directory prevents collisions and avoids writing to an existing user project.
-    folder = Path(tempfile.mkdtemp(prefix=manifest['name'] + '-', dir=root))
+    if folder is not None:
+        folder = Path(folder)
+        if folder.exists():
+            # Só a pasta vazia decidida pelo host; nunca escreve dentro de um projeto existente
+            if not folder.is_dir() or any(folder.iterdir()):
+                raise ValueError("A pasta de destino deixou de estar vazia antes da criação.")
+        else:
+            if folder.parent == _default_root():
+                folder.parent.mkdir(parents=True, exist_ok=True)
+            folder.mkdir()                       # pai precisa existir: não cria árvores fora do pedido
+    else:
+        root = Path(root) if root is not None else _default_root()
+        root.mkdir(parents=True, exist_ok=True)
+        folder = _free_name(root, manifest['name'])
+        folder.mkdir()
     hashes = {}
     for entry in manifest['files']:
         target = folder / entry['path']
@@ -175,7 +228,8 @@ def build_workbook(manifest, root=None):
     from openpyxl.utils import get_column_letter
     root = Path(root) if root is not None else _default_root()
     root.mkdir(parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix=manifest['name'] + '-', dir=root))
+    folder = _free_name(root, manifest['name'])
+    folder.mkdir()
     path = folder / (manifest['name'] + '.xlsx')
     wb = Workbook()
     wb.remove(wb.active)

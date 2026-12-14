@@ -14,7 +14,8 @@ import psutil
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
 
-ENV = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(APP)}
+ENV = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(APP),
+       "CREATIVE_AIX_NO_LEGACY_MIGRATION": "1"}   # o app real iniciado aqui não renomeia pastas da pessoa
 
 
 def gone(pid, seconds):
@@ -78,7 +79,7 @@ class Instance(unittest.TestCase):
     """)
 
     def test_second_launch_shows_the_first_and_does_not_start(self):
-        name = f"aifarm-test-{os.getpid()}"
+        name = f"creative-aix-test-{os.getpid()}"
         out = subprocess.run([sys.executable, '-c', self.SCRIPT, name], capture_output=True, text=True, env=ENV,
                              cwd=APP, timeout=40).stdout
         self.assertIn('before False', out)
@@ -132,7 +133,7 @@ class Closing(unittest.TestCase):
     """)
 
     def run_driver(self, timeout=60):
-        name = f"aifarm-close-{os.getpid()}-{time.monotonic_ns()}"
+        name = f"creative-aix-close-{os.getpid()}-{time.monotonic_ns()}"
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'driver.py'
             script.write_text(self.DRIVER % {'main': APP / 'main.py', 'name': name}, encoding='utf-8')

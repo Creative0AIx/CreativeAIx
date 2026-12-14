@@ -164,7 +164,7 @@ if __name__ == "__main__":
 
 
 class FreshInstallPersonalLayer(unittest.TestCase):
-    """Instalação nova: a pasta pessoal (Documentos/AI Farm Agent/Cérebro) ainda não existe.
+    """Instalação nova: a pasta pessoal (Documentos/Creative AIx/Cérebro) ainda não existe.
     Antes, um ancestral ausente fazia _roots_plain() recusar o vault inteiro e os agentes ficavam sem
     regras e lições de fábrica (falhas do smoke na CI, que não tem essa pasta)."""
 
@@ -177,7 +177,7 @@ class FreshInstallPersonalLayer(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_missing_personal_ancestors_keep_factory_knowledge_readable(self):
-        personal = self.root / "Documentos" / "AI Farm Agent" / "Cérebro"
+        personal = self.root / "Documentos" / "Creative AIx" / "Cérebro"
         brain = Brain(str(self.base), personal_path=str(personal))
         self.assertTrue(brain.store._roots_plain())
         ctx = brain.context_for("DESKTOP", "abrir o bloco de notas")
@@ -190,13 +190,13 @@ class FreshInstallPersonalLayer(unittest.TestCase):
         """A ausência só é aceita enquanto durar: se a pasta surgir como junção, a raiz deixa de ser limpa."""
         import _winapi
         docs = self.root / "Documentos"
-        brain = Brain(str(self.base), personal_path=str(docs / "AI Farm Agent" / "Cérebro"))
+        brain = Brain(str(self.base), personal_path=str(docs / "Creative AIx" / "Cérebro"))
         self.assertTrue(brain.store._roots_plain())
         target = self.root / "alvo"
         (target / "Cérebro").mkdir(parents=True)
         docs.mkdir()
         try:
-            _winapi.CreateJunction(str(target), str(docs / "AI Farm Agent"))
+            _winapi.CreateJunction(str(target), str(docs / "Creative AIx"))
         except OSError as exc:
             self.skipTest(f"junção indisponível: {exc}")
         self.assertFalse(brain.store._roots_plain())

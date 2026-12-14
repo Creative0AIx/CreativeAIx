@@ -156,7 +156,7 @@ class Brain:
             cfg = get_config()
             vault_path = cfg.get("brain.vault_path", "../vault")
             enabled = cfg.get("brain.enabled", True)
-            # Camada pessoal (fora do repositorio): "" = Documentos/AI Farm Agent/Cerebro
+            # Camada pessoal (fora do repositorio): "" = Documentos/Creative AIx/Cérebro
             if personal_path is None and cfg.get("brain.personal_enabled", True):
                 from core.brain_store import default_personal_path
                 personal_path = cfg.get("brain.personal_path", "") or str(default_personal_path())

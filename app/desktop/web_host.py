@@ -491,6 +491,15 @@ def run() -> int:
     instance = InstanceServer(show_existing, parent=app)
     if not instance.listening:
         print("[desktop] sem controle de instancia unica")
+    # Nome antigo (AI Farm Agent): só a instância principal renomeia as pastas, antes de o Cérebro carregar.
+    # Pasta em uso fica como está e o app segue lendo a antiga (core/product_paths.py).
+    try:
+        from core.product_paths import migrate_legacy_folders
+        for row in migrate_legacy_folders():
+            if row["state"] != "nothing":
+                print(f"[desktop] pasta do nome antigo: {row['state']}")
+    except Exception as error:                   # migração nunca impede o app de abrir
+        print(f"[desktop] migração do nome antigo adiada: {type(error).__name__}")
     _setup_fonts(app)
     _quit_on_signals(app)
 

@@ -19,6 +19,7 @@ APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
 os.chdir(APP)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["CREATIVE_AIX_NO_LEGACY_MIGRATION"] = "1"   # captura da UI não renomeia pastas da pessoa
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --disable-logging --log-level=3")
 os.environ.setdefault("ANTHROPIC_API_KEY", "sk-ant-snapshot-not-a-real-key")
 

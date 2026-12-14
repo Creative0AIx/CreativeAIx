@@ -96,7 +96,7 @@ A integração entre conversa, visão, resultados e seus limites está em [voice
 | --- | --- | --- |
 | Conversa (pedidos, alvos abertos, pergunta pendente) | `core/session.py` | `context_block()` = últimos 6 pedidos detalhados + `done_log()` com tudo o que foi feito |
 | Histórico de execuções | `desktop/data/history.jsonl` | ignorado pelo git |
-| Segundo cérebro | `vault/` (fábrica) + `Documentos/AI Farm Agent` (pessoal) | `core/brain_store.py`; escrita só na camada pessoal |
+| Segundo cérebro | `vault/` (fábrica) + `Documentos/Creative AIx` (pessoal) | `core/brain_store.py`; escrita só na camada pessoal |
 | Planos aprendidos | `memory/learned_plans.json` | `core/learned_plans.py`: um tipo de pedido com 3 sucessos seguidos e o mesmo plano passa a rodar sem chamar o Maestro; uma falha rebaixa o molde e duas o bloqueiam; políticas e porta de efeitos valem sempre; `learning.autopilot` desliga |
 | Workflows aprendidos | seção `workflows` da mesma loja | `core/learned_workflows.py`: contrato `read-file-v1`, três execuções distintas e dois caminhos de entrada; TTL de 30 dias; versões incompatíveis e falhas suspendem reprodução; sem texto de arquivos ou caminhos concretos persistidos |
 | Experiência episódica | camada pessoal, `40 Execucoes/` | `core/experience.py`: sucesso operacional, objetivo comprovado, recibos, dependências e uso; `Observadas` não equivale a `Sucesso`. Origem fornecida pelo host fora do Markdown permite recuperação apenas na sessão elegível |

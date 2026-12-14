@@ -742,13 +742,13 @@ def test_browser_links_and_paths():
         ("2o resultado do Google",
          pick(google, "segundo resultado", "tabela fipe - Pesquisa Google", g, doc), "webmotors"),
         ("link pelo texto",
-         pick(local, "link 'Brasil - Wikipedia'", "AIFARM", "file:///x.html", doc), "wikipedia"),
+         pick(local, "link 'Brasil - Wikipedia'", "CREATIVEAIX", "file:///x.html", doc), "wikipedia"),
         ("link pelo dominio",
-         pick(local, "link do github", "AIFARM", "file:///x.html", doc), "github.com"),
+         pick(local, "link do github", "CREATIVEAIX", "file:///x.html", doc), "github.com"),
         ("'primeiro link do gmail' dentro do Gmail = primeiro e-mail",
          pick(gmail, "primeiro link do gmail", "Caixa de entrada - Gmail", gmail_url, doc), "fatura"),
         ("alvo inexistente devolve None (cai na visao)",
-         pick(local, "link 'Mercado Livre'", "AIFARM", "file:///x.html", doc), None),
+         pick(local, "link 'Mercado Livre'", "CREATIVEAIX", "file:///x.html", doc), None),
     ]
     passed = 0
     for label, got, want in cases:

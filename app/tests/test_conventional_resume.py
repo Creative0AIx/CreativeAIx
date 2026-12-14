@@ -331,7 +331,7 @@ class ControllerResumeTests(unittest.TestCase):
                                       execute_step=execute, context_factory=ContextManager, session_id='fixture-session')
         self.assertEqual(dispatched, ['read_file'])
         resumed.maestro.analyze.assert_not_called()
-        self.assertEqual(len(list(projects.glob('fixture-*'))), 1)
+        self.assertEqual(len(list(projects.glob('fixture*'))), 1)
 
     def test_refused_resume_executes_nothing(self):
         executed = []

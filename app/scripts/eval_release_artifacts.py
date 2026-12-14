@@ -60,7 +60,7 @@ def main():
                 if not plan.get('steps'):
                     row['error'] = plan.get('error', 'sem passos')
                 else:
-                    with tempfile.TemporaryDirectory(prefix='ai-farm-eval-') as tmp:
+                    with tempfile.TemporaryDirectory(prefix='creative-aix-eval-') as tmp:
                         manifest = plan['steps'][0]['params']['manifest']
                         if kind == 'CODE':
                             result = build_project(manifest, tmp)

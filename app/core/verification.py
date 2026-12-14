@@ -1,6 +1,7 @@
 """Classificação do resultado observado na fronteira de execução."""
 import hashlib
 import os
+import re
 import stat
 from enum import IntEnum
 
@@ -305,8 +306,16 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
             if action == "create_project":
                 manifest = validate_project(p.get("manifest"))
                 folder = Path(reported).resolve()
-                if (folder.parent != _default_root().resolve()
-                        or not folder.name.startswith(manifest["name"] + "-")):
+                decided = p.get("_project_folder")
+                if decided:
+                    # A pasta decidida pelo host antes do efeito é a única aceita
+                    allowed = folder == Path(decided).resolve()
+                else:
+                    name = folder.name
+                    allowed = folder.parent == _default_root().resolve() and (
+                        name == manifest["name"] or re.fullmatch(re.escape(manifest["name"]) + r" \(\d{1,2}\)", name)
+                        or name.startswith(manifest["name"] + "-"))      # projetos criados antes desta versão
+                if not allowed:
                     return record("", "project_manifest_sha256", False, "pasta fora do destino de criação")
                 files = manifest["files"]
             else:

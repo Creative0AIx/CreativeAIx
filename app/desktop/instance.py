@@ -13,7 +13,7 @@ from typing import Callable, Optional
 from PySide6.QtCore import QObject
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
-SERVER_NAME = "ognistie.AIFarmAgent.instance"
+SERVER_NAME = "ognistie.CreativeAIx.instance"
 CONNECT_MS = 400
 _mutex = None                        # handle vivo ate o processo sair (o Windows solta sozinho)
 
