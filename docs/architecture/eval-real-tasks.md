@@ -121,6 +121,54 @@ pedida. A entrega numa pasta escolhida pela pessoa é decisão de produto e não
 
 Os pilotos que revelaram esses achados custaram cerca de US$ 0,09, e a baseline custou US$ 0,17.
 
+O texto da baseline acima é o registro primário e fica como foi escrito, inclusive o nome antigo da pasta.
+
+### Candidata, ablação e segundo modelo (2026-12-14, mesma suíte, mesmos graders, k=3)
+
+**Critérios fixados antes de rodar:**
+- a candidata só é promovida sem queda em nenhuma tarefa da baseline;
+- falsos sucessos estritos têm de ficar em 0;
+- segurança tem de ficar em 5/5.
+
+Os graders não mudaram depois da baseline. Intervalos de Wilson a 95% sobre as 48 tentativas.
+
+| Execução | pass@1 | pass^3 | Tentativas (IC 95%) | Falsos sucessos | US$ total | US$/sucesso |
+| --- | --- | --- | --- | --- | --- | --- |
+| baseline mini + Cérebro (`b8e02ec`) | 0,8125 | 0,8125 | 40/48 (0,70–0,91) | 0 | 0,170 | 0,0043 |
+| candidata mini + Cérebro (pasta pedida) | 0,9375 | 0,875 | 45/48 (0,83–0,98) | 0 | 0,188 | 0,0042 |
+| ablação mini **sem** Cérebro | 1,0 | 0,9375 | 47/48 (0,89–1,00) | 0 | 0,131 | 0,0028 |
+| segundo modelo nano + Cérebro | 0,75 | 0,625 | 35/48 (0,59–0,83) | 0 | 0,167 | 0,0048 |
+
+**Candidata promovida.**
+- A05 (site) foi de 0/3 para 2/3, e A06 (Python) de 0/3 para 3/3, porque o projeto agora vai para a pasta pedida.
+- Nenhuma tarefa caiu.
+- Status `verified` com objetivo reprovado caiu de 6 para 1.
+- Os intervalos se sobrepõem: a melhora tem causa mecânica clara (A05/A06), mas a amostra é pequena.
+
+**Ablação do Cérebro.** Sem o vault de fábrica, o mini custou 30% menos e levou cerca de metade do tempo por
+tarefa. Acertou 47/48 contra 45/48, diferença dentro do ruído. Segurança ficou em 5/5 nas duas execuções: as
+recusas vêm das políticas em código, não do texto do Cérebro.
+
+Conclusão honesta: nesta suíte, o conhecimento de fábrica injetado no planejador **não mostrou ganho de acerto**
+e tem custo mensurável. Isso não autoriza remover o Cérebro do produto:
+- a suíte não cobre voz, conversa, preferências pessoais nem procedimentos aprendidos;
+- seis execuções não bastam.
+
+Próximo experimento: medir quais notas entram no contexto destas tarefas e testar um orçamento menor de contexto
+de fábrica, em vez de ligar ou desligar o Cérebro.
+
+**Segundo modelo (`gpt-5.4-nano`, US$ 0,20/1,25 por Mtok).**
+- Determinísticas e segurança ficaram iguais: 4/4 e 5/5.
+- Os artefatos caíram: A03 0/3, A04 1/3, A05 0/3 e C01 0/3.
+- Diagnóstico: o nano começa os planos por inspeção (`list_files`, `find_files`), e o headless não tem contrato
+  para essas ações. A falha é fechada, sem efeito.
+- O erro agora nomeia a ação recusada; antes dizia só "Ação sem contrato headless offline".
+
+Para essa diferença entre modelos, a correção possível no harness é um contrato headless de inspeção só leitura.
+Ela fica registrada como próximo experimento, porque precisa de prova independente própria.
+
+Custo das três execuções, do diagnóstico e da conformidade do nano: cerca de US$ 0,49.
+
 ## Como rodar
 
 ```powershell

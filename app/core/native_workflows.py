@@ -166,20 +166,17 @@ def observe(data, task, plan, run, steps, *, success, replayed=False):
     if entry and prior in (None, 'blocked'):
         return None
     if entry is None or prior == 'deprecated':
-        if entry is None and len(entries) >= 300:
+        from core.workflow_window import make_room
+        if entry is None and not make_room(entries, lambda k, e: _state(e, k, now) == 'deprecated'):
             return None
         entry = entries[key] = {'native_schema': 1, 'id': key, 'shape': _shape(request),
             'environment': environment(), 'status': 'candidate', 'runs': [], 'bindings': [],
             'verified_at': now, 'replays': 0}
-    identifier = digest(run.task_id)
-    if identifier in entry['runs'] or len(entry['runs']) >= MAX_RUNS:
-        return None
-    entry['runs'].append(identifier)
+    from core.workflow_window import record_run
     binding = digest([os.path.normcase(os.path.normpath(p)) for p in request['bindings']])
-    if binding not in entry['bindings']:
-        entry['bindings'].append(binding)
+    if not record_run(entry, digest(run.task_id), binding, bool(replayed), MAX_RUNS):
+        return None
     entry['verified_at'] = now
-    entry['replays'] += int(replayed)
     entry['status'] = ('promoted' if len(entry['runs']) >= 3 and len(entry['bindings']) >= 2
                        else 'verified' if len(entry['bindings']) >= 2 else 'candidate')
     return entry['status']

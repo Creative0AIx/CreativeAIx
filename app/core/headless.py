@@ -95,7 +95,9 @@ def prepare(request):
             raise ValueError(checked.feedback())
         for step in steps:
             if not isinstance(step, dict) or step.get('action') not in HEADLESS_ACTIONS:
-                raise ValueError('Ação sem contrato headless offline.')
+                # O nome da ação vai no erro (truncado) para diagnosticar planos de modelos menores
+                name = str(step.get('action'))[:40] if isinstance(step, dict) else type(step).__name__
+                raise ValueError(f'Ação sem contrato headless offline: {name}.')
             params = step.get('params')
             if not isinstance(params, dict) or any(str(key).startswith('_') for key in params):
                 raise ValueError('Parâmetros internos não podem vir do plano.')

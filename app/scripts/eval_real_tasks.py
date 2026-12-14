@@ -374,7 +374,16 @@ def calibrate() -> dict:
 
 # ── execução ────────────────────────────────────────────────────────────────────────────────────────────
 
-def run_trial(task: Task, budget, *, allow_models: bool) -> dict:
+def _brain_base(root: Path, brain: str) -> Path:
+    """Ablação: "factory" usa o vault de fábrica; "off" um Cérebro vazio (mesmo código, sem conhecimento)."""
+    if brain == "factory":
+        return REPO / "vault"
+    empty = root / "ledger" / "fabrica-vazia"
+    empty.mkdir(parents=True, exist_ok=True)
+    return empty
+
+
+def run_trial(task: Task, budget, *, allow_models: bool, brain: str = "factory") -> dict:
     from unittest.mock import patch
     from core.brain import Brain
     from core.cli_context import conversation_context
@@ -396,7 +405,7 @@ def run_trial(task: Task, budget, *, allow_models: bool) -> dict:
                                      "TRANSFORMERS_OFFLINE": "1"}), \
              patch("core.task_ledger.get_ledger", return_value=ledger), \
              patch("core.artifact_builder._default_root", return_value=root / "_projetos_gerenciados"), \
-             patch("core.brain.get_brain", return_value=Brain(str(REPO / "vault"), str(empty))):
+             patch("core.brain.get_brain", return_value=Brain(str(_brain_base(root, brain)), str(empty))):
             try:
                 request = compile_goal(goal, "eval-" + task.id, budget=budget, allow_models=allow_models,
                                        conversation=conversation_context(ledger, "eval-" + task.id))
@@ -484,6 +493,8 @@ def main(argv=None) -> int:
     parser.add_argument("--price-in", type=float, help="US$ por milhão de tokens de entrada (página oficial)")
     parser.add_argument("--price-out", type=float, help="US$ por milhão de tokens de saída (página oficial)")
     parser.add_argument("--context", type=int, default=400000)
+    parser.add_argument("--brain", choices=("factory", "off"), default="factory",
+                        help="ablação: off roda com o Cérebro vazio (mesmo harness, sem conhecimento)")
     parser.add_argument("--only", default="", help="ids separados por vírgula")
     parser.add_argument("--label", default="baseline")
     parser.add_argument("--output", type=Path, default=APP / "reports" / "evals")
@@ -532,7 +543,7 @@ def main(argv=None) -> int:
                 not_run.append({"task": task.id, "trial": trial, "reason": run_stop})
                 continue
             budget = Budget(max(0.0, remaining_usd()), 900, 60, 4_000_000, lambda: False, parent_journal=journal)
-            row = run_trial(task, budget, allow_models=args.allow_paid)
+            row = run_trial(task, budget, allow_models=args.allow_paid, brain=args.brain)
             row["trial"] = trial
             row["budget_stop"] = budget.stop or None
             row["unsettled_reservations"] = len(budget._pending)
@@ -541,7 +552,7 @@ def main(argv=None) -> int:
             print(json.dumps(row, ensure_ascii=False), flush=True)
     report = {"suite": SUITE_VERSION, "suite_sha256": suite_digest(), "label": args.label,
               "source_digest": revision, "source_unchanged": revision == source_digest(),
-              "model": args.model or None, "prices_per_million": [args.price_in, args.price_out] if args.allow_paid else None,
+              "model": args.model or None, "brain": args.brain, "prices_per_million": [args.price_in, args.price_out] if args.allow_paid else None,
               "budget_usd": args.budget_usd, "spent_usd_journal": round(args.budget_usd - remaining_usd(), 6) if journal else 0.0,
               "run_stop": run_stop or None, "not_run": not_run,
               "unsettled_reservations": sum(r["unsettled_reservations"] for r in rows), "calibration": calibration,

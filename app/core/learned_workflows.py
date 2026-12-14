@@ -156,7 +156,9 @@ def observe(data, task, plan, run, steps, *, success, replayed=False):
     if entry is not None and prior_state is None:
         return None
     if entry is None or prior_state == 'deprecated':
-        if entry is None and len(workflows) >= 300:
+        from core.workflow_window import make_room
+        if entry is None and not make_room(
+                workflows, lambda k, e: _entry_state(e, k, version, now) == 'deprecated'):
             return None
         entry = workflows[key] = {**deepcopy(CONTRACT), 'id': key, 'template': template,
                                   'environment': version, 'status': 'observed',
@@ -166,15 +168,10 @@ def observe(data, task, plan, run, steps, *, success, replayed=False):
             or not isinstance(entry.get('runs'), list) or not isinstance(entry.get('bindings'), list)
             or type(entry.get('replays')) is not int):
         return None
-    run_key = _digest(run.task_id)
-    if run_key in entry['runs'] or len(entry['runs']) >= MAX_RUNS:
-        return None
-    entry['runs'].append(run_key)
+    from core.workflow_window import record_run
     binding = _digest(os.path.normcase(os.path.normpath(path)))
-    if binding not in entry['bindings']:
-        entry['bindings'].append(binding)
-    if replayed:
-        entry['replays'] += 1
+    if not record_run(entry, _digest(run.task_id), binding, bool(replayed), MAX_RUNS):
+        return None
     entry['verified_at'] = now
     entry['status'] = ('promoted' if len(entry['runs']) >= 3 and len(entry['bindings']) >= 2
                        else 'verified' if len(entry['bindings']) >= 2 else 'candidate')

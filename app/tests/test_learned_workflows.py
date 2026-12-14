@@ -22,8 +22,8 @@ class LearnedWorkflowTests(unittest.TestCase):
         self.first.write_text('primeiro conteúdo privado', encoding='utf-8')
         self.second.write_text('segundo conteúdo privado', encoding='utf-8')
 
-    def execution(self, path, run_id):
-        task = f'Leia o arquivo "{path}"'
+    def execution(self, path, run_id, phrase='Leia o arquivo "{}"'):
+        task = phrase.format(path)
         plan = {'subtasks': [{'agent': 'FILE', 'task': task, 'original_task': task,
                               'params': {'path': str(path)}}]}
         steps = [{'action': 'read_file', 'params': {'path': str(path)}}]
@@ -72,6 +72,57 @@ class LearnedWorkflowTests(unittest.TestCase):
         data = self.store.path.read_text(encoding='utf-8')
         self.assertNotIn(str(self.root), data)
         self.assertNotIn('conteúdo privado', data)
+
+    def stored(self):
+        return json.loads(self.store.path.read_text(encoding='utf-8'))
+
+    def rewrite(self, data):
+        self.store.path.write_text(json.dumps(data), encoding='utf-8')
+
+    def test_heavily_used_workflow_keeps_renewing_within_a_bounded_window(self):
+        # Critério fixado antes da correção: depois de MAX_RUNS execuções o workflow continua renovando
+        # (verified_at avança), segue promovido e a memória não passa do limite.
+        import hashlib
+        from core.learned_workflows import MAX_RUNS
+        task = self.teach()
+        data = self.stored()
+        (key, entry), = data['workflows'].items()
+        filler = [hashlib.sha256(f'antigo-{i}'.encode()).hexdigest() for i in range(MAX_RUNS - len(entry['runs']))]
+        entry['runs'] = entry['runs'] + filler
+        entry['verified_at'] = entry['created_at'] = entry['verified_at'] - 10 * 86400
+        before = entry['verified_at']
+        self.rewrite(data)
+        task, plan, run, steps = self.execution(self.second, 'depois-do-limite')
+        self.assertEqual(self.store.observe_workflow(task, plan, run, steps, success=True), 'promoted')
+        entry = self.stored()['workflows'][key]
+        self.assertEqual(len(entry['runs']), MAX_RUNS)
+        self.assertLessEqual(len(entry['bindings']), len(entry['runs']))
+        self.assertGreater(entry['verified_at'], before)
+        self.assertIsNotNone(self.store.workflow_for(task))
+
+    def test_full_store_evicts_only_expired_entries_to_keep_learning(self):
+        # Critério: com 300 registros, um vencido abre espaço; bloqueados e vigentes nunca saem.
+        import hashlib
+        self.teach()
+        data = self.stored()
+        (key, live), = data['workflows'].items()
+        old = live['verified_at'] - MAX_AGE_SECONDS - 60
+        for index in range(299):
+            template = f'Leia o modelo {index} "{{caminho}}"'
+            fake = hashlib.sha256(json.dumps(template, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
+            row = {**live, 'id': fake, 'template': template, 'created_at': old, 'verified_at': old}
+            if index == 0:
+                row['status'] = 'blocked'
+            data['workflows'][fake] = row
+        self.rewrite(data)
+        blocked = next(k for k, v in data['workflows'].items() if v['status'] == 'blocked')
+        task, plan, run, steps = self.execution(self.first, 'novo-modelo', 'Ler o arquivo "{}"')
+        state = self.store.observe_workflow(task, plan, run, steps, success=True)
+        workflows = self.stored()['workflows']
+        self.assertEqual(state, 'candidate')
+        self.assertLessEqual(len(workflows), 300)
+        self.assertIn(key, workflows)
+        self.assertIn(blocked, workflows)
 
     def test_repeated_run_or_one_binding_cannot_promote(self):
         for index in range(4):
