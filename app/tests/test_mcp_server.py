@@ -83,7 +83,11 @@ class McpProtocolTests(unittest.TestCase):
         self.assertIsNone(mcp_server.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
         tools = call("tools/list")["result"]["tools"]
         self.assertEqual({t["name"] for t in tools},
-                         {"scoped_task_status", "scoped_task_evidence", "scoped_artifact_info", "approved_workflows", "platform_capabilities", "brain_search", "brain_read", "brain_context", "task_status", "recent_tasks", "list_projects"})
+                         {"scoped_task_status", "scoped_task_evidence", "scoped_artifact_info", "approved_workflows", "platform_capabilities", "brain_search", "brain_read", "brain_context"})
+        # Nada anunciado ao cliente externo é recusado por ser só interno (histórico global fica fora do protocolo)
+        self.assertFalse({t["name"] for t in tools} & mcp_server.INTERNAL_ONLY)
+        for name in mcp_server.INTERNAL_ONLY:
+            self.assertTrue(call("tools/call", {"name": name, "arguments": {}})["result"]["isError"])
         self.assertEqual(r["result"]["serverInfo"]["name"], "Creative AIx")
         self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools))
         self.assertEqual(call("nada/disso")["error"]["code"], -32601)
@@ -125,7 +129,7 @@ class McpProtocolTests(unittest.TestCase):
         replies = [json.loads(l) for l in p.stdout.splitlines() if l.strip()]
         self.assertEqual([r.get("id") for r in replies], [1, 2, None])   # a notificacao nao responde
         self.assertEqual(replies[2]["error"]["code"], -32700)
-        self.assertEqual(len(replies[1]["result"]["tools"]), 11)
+        self.assertEqual(len(replies[1]["result"]["tools"]), 8)
 
     def test_invalid_envelopes_and_arguments_never_dispatch(self):
         for message in (None, [], {"id": 1, "method": "ping"},

@@ -68,7 +68,25 @@ class McpHttpServer:
             def log_message(self, *_):
                 pass  # Headers, conteúdo e segredos não entram em logs.
 
+            def drain(self):
+                # Recusa antes de ler o corpo: fechar com bytes pendentes faz o Windows mandar RST, e o
+                # cliente vê "conexão anulada" em vez do status. Lê e descarta um corpo limitado (prazo de 3 s).
+                if getattr(self, '_body_consumed', True):
+                    return
+                self._body_consumed = True
+                try:
+                    pending = int(self.headers.get('Content-Length', '0'))
+                    if 0 < pending <= 4 * FRAME_LIMIT:
+                        while pending > 0:
+                            chunk = self.rfile.read(min(pending, 65536))
+                            if not chunk:
+                                break
+                            pending -= len(chunk)
+                except (ValueError, OSError):
+                    pass
+
             def reply(self, status, payload=None):
+                self.drain()
                 raw = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode('utf-8') if payload is not None else b''
                 self.send_response(status)
                 self.send_header('Content-Type', 'application/json')
@@ -83,6 +101,7 @@ class McpHttpServer:
 
             def authorized(self):
                 # O Host precisa corresponder ao listener; Origin não pode apontar a site externo.
+                self._body_consumed = False
                 authority = self.headers.get('Host', '')
                 address = f'[{host}]' if ':' in host else host
                 allowed = {f'{address}:{self.server.server_port}', f'localhost:{self.server.server_port}'}
@@ -132,6 +151,7 @@ class McpHttpServer:
                         self.reply(413, {'error': 'Mensagem acima do limite ou vazia.'})
                         return
                     raw = self.rfile.read(size)
+                    self._body_consumed = True
                     if len(raw) != size:
                         raise ValueError()
                     message = json.loads(raw.decode('utf-8'))

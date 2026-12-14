@@ -210,6 +210,12 @@ class RunContext:
             if action == 'delete_file':
                 from core.automation_files import expand
                 effective['_pre_effect_identity'] = file_identity(expand(arguments.get('path', '')))
+            if action == 'move_file':
+                # Conteúdo da origem capturado pelo host antes do efeito: o destino só prova o movimento
+                # se tiver exatamente esses bytes (presença/ausência sozinha continua prova fraca).
+                from core.automation_files import expand
+                from core.verification import bounded_content
+                effective['_pre_effect_sha256'] = bounded_content(expand(arguments.get('source', '')))
             if action == 'revert_project':
                 from core.verification import revert_contract
                 try:

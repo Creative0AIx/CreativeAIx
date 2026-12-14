@@ -139,7 +139,8 @@ def check(timeout: float = 60) -> dict:
                         "clientInfo": {"name": "claude-desktop-check", "version": "1"}}},
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "task_status", "arguments": {}}}]
+            # Uma ferramenta exportada de verdade; task_status é só do Chat interno e o protocolo a recusa
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "platform_capabilities", "arguments": {}}}]
     with zipfile.ZipFile(build_bundle()) as z:
         launcher = z.read("server/launch.py").decode("utf-8")
     tmp = OUT_DIR / "_check_launch.py"
@@ -161,7 +162,7 @@ def check(timeout: float = 60) -> dict:
     tools = [t["name"] for t in (replies.get(2, {}).get("result") or {}).get("tools", [])]
     call = replies.get(3, {}).get("result") or {}
     return {"ok": bool(tools) and not call.get("isError"), "protocol": (replies.get(1, {}).get("result") or {}).get("protocolVersion"),
-            "tools": tools, "task_status_ok": not call.get("isError", True), "stderr_tail": p.stderr[-300:]}
+            "tools": tools, "call_ok": not call.get("isError", True), "stderr_tail": p.stderr[-300:]}
 
 
 def main(argv: list) -> int:

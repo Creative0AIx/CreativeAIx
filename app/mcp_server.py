@@ -27,6 +27,8 @@ READ_LIMIT = 20000
 FRAME_LIMIT = 65536
 _SECRET = re.compile(r"(?:sk-[A-Za-z0-9_-]{16,}|(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S{8,})", re.I)
 _EXTERNAL = ContextVar('mcp_external_connection', default=False)
+# Histórico global: só para o Chat interno; o protocolo externo usa as consultas scoped_* com concessão
+INTERNAL_ONLY = frozenset({'task_status', 'recent_tasks', 'list_projects'})
 _factory_brain = None
 
 TOOLS = [
@@ -160,7 +162,7 @@ def call_tool(name: str, args: dict) -> str:
 
 def _call_tool(name: str, args: dict) -> str:
     args = args if isinstance(args, dict) else {}
-    if _EXTERNAL.get() and name in ('task_status', 'recent_tasks', 'list_projects'):
+    if _EXTERNAL.get() and name in INTERNAL_ONLY:
         raise ValueError('Use consultas scoped_* com concessão explícita do host; histórico global não é exportado.')
     if name in ('scoped_task_status', 'scoped_task_evidence', 'scoped_artifact_info'):
         from core import mcp_scope
@@ -168,7 +170,7 @@ def _call_tool(name: str, args: dict) -> str:
                      'scoped_task_evidence': (mcp_scope.task_evidence, 'task_id'),
                      'scoped_artifact_info': (mcp_scope.artifact_info, 'artifact_id')}[name]
         return _clean(json.dumps(operation[0](args[operation[1]]), ensure_ascii=False))
-    if os.environ.get('CREATIVE_AIX_MCP_SCOPE') and name in ('task_status', 'recent_tasks', 'list_projects'):
+    if os.environ.get('CREATIVE_AIX_MCP_SCOPE') and name in INTERNAL_ONLY:
         raise ValueError('Esta conexão admite somente consultas de tarefas com escopo explícito.')
     if name == "approved_workflows":
         from core.learned_plans import get_learned
@@ -265,7 +267,8 @@ def handle(msg: dict):
     if method == "ping":
         return ok({})
     if method == "tools/list":
-        return ok({"tools": TOOLS})
+        # O protocolo é sempre externo: não anuncia o que tools/call sempre recusaria (ver call_tool)
+        return ok({"tools": [tool for tool in TOOLS if tool["name"] not in INTERNAL_ONLY]})
     if method == "tools/call":
         params = msg.get("params") or {}
         name = params.get("name")

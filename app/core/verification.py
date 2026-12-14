@@ -241,6 +241,12 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
             return record(path, "directory_exists", os.path.isdir(path), "pasta presente" if os.path.isdir(path) else "pasta ausente")
         if action == "move_file":
             src, dst = expand(p.get("source", "")), expand(p.get("destination", ""))
+            before = p.get("_pre_effect_sha256")
+            if isinstance(before, str) and before:
+                # Arquivo regular: o hash capturado pelo host antes do efeito precisa reaparecer no destino.
+                ok = not os.path.lexists(src) and bounded_content(dst) == before
+                return record(dst, "content_moved_sha256", ok,
+                              "movido com o mesmo conteúdo" if ok else "origem presente ou conteúdo divergente")
             ok = os.path.lexists(dst) and not os.path.lexists(src)
             return record(dst, "destination_present_source_absent", ok, "movido" if ok else "origem ou destino divergente")
         if action == "copy_file":

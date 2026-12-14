@@ -158,7 +158,9 @@ def main():
             secret_files.append(relative)
     report['suspected_secret_files'] = secret_files  # never print matched values
     report['source_unchanged'] = report['source_digest'] == source_digest()
-    report['test_tmp_leftovers'] = sum(1 for entry in tmp.iterdir() if entry.name != 'actions.jsonl')
+    leftovers = sorted(entry.name for entry in tmp.iterdir() if entry.name != 'actions.jsonl')
+    report['test_tmp_leftovers'] = len(leftovers)
+    report['test_tmp_leftover_names'] = leftovers[:50]   # nomes de pastas temporárias, sem conteúdo
     remove_tree(tmp)
     # CODE_READY: tudo o que rodou passou. Prova não executada por ambiente fica listada e impede MAIN_READY.
     report['code_ready'] = (all(row['passed'] is not False for row in report['checks'])

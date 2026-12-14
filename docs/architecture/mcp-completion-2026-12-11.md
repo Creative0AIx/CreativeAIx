@@ -125,3 +125,27 @@ executados pelo integrador depois de reunir todas as frentes; esses testes focad
 Não constituem evidência de login em Claude/Codex/ChatGPT, implantação de HTTPS público, autenticação de
 um servidor de terceiros, nem publicação de app no workspace. Essas etapas dependem de participação ou
 acesso externo. O código e os templates locais necessários não foram deixados pendentes por essa dependência.
+
+## Conexões reais (2026-12-14)
+
+| Cliente | Registro | Prova obtida | Estado |
+| --- | --- | --- | --- |
+| Claude Code 2.1.345 | `claude mcp add --scope local creative-aix` | `claude mcp list` mostra `creative-aix … ✔ Connected` (handshake real do cliente) | conectado |
+| Codex (codex-cli 0.177.1) | `codex mcp add creative-aix` (backup do `config.toml` feito antes) | `codex mcp get` mostra stdio habilitado; a chamada de ponta a ponta (`codex exec`) parou no limite de uso da conta ChatGPT antes do turno | registrado, chamada pendente |
+| Claude Desktop | entrada `mcpServers.creative-aix` em `claude_desktop_config.json` (backup feito antes) | aparece depois de reiniciar o app Claude por completo | registrado, falta reiniciar |
+| ChatGPT | — | exige endpoint HTTPS público e cadastro de conector na conta | não feito |
+
+O autoteste `claude_desktop_connector.py check` abre o servidor como um cliente externo e chamava `task_status`.
+Esse método é recusado de propósito para clientes externos, então o autoteste sempre dava `ok: false`.
+
+Correção:
+- `tools/list` deixa de anunciar as três ferramentas de histórico global (`INTERNAL_ONLY`), que `tools/call` sempre
+  recusa por esse protocolo;
+- o autoteste passa a chamar `platform_capabilities`;
+- o Chat interno continua usando `call_tool` direto.
+
+O catálogo externo passa a ter oito ferramentas, e todas são chamáveis.
+
+O transporte HTTP recusava (401/403/413) sem ler o corpo. No Windows, fechar com bytes pendentes gera RST, e o cliente
+recebia "conexão anulada" em vez do status. Medição em `test_mcp_http`: 9 falhas em 15 execuções antes, 0 em 15
+depois de drenar o corpo limitado (≤ 256 KiB, prazo de 3 s) antes de responder.
