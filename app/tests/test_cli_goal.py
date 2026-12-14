@@ -94,6 +94,34 @@ class GoalCliTests(unittest.TestCase):
             compile_goal('faça uma análise', 'A', budget=Budget(5, 30, 3, 10000, lambda: False), maestro=maestro)
         maestro.analyze.assert_not_called()
 
+    def test_planner_failure_is_not_reported_as_policy_refusal(self):
+        # O Maestro devolve falha de provedor como dado; antes ela virava "Plano recusado pelas políticas"
+        from core.headless import PlannerUnavailable
+        maestro = Mock()
+        maestro.analyze.return_value = {'error': True, 'message': 'Limite de uso do provedor atingido.'}
+        with self.assertRaises(PlannerUnavailable) as raised:
+            compile_goal('faça uma análise', 'A', budget=Budget(5, 30, 3, 10000, lambda: False),
+                         allow_models=True, maestro=maestro)
+        self.assertIn('nada foi executado', str(raised.exception))
+        self.assertNotIn('políticas', str(raised.exception))
+        # Plano vazio é decisão do modelo (resultado válido), não indisponibilidade
+        maestro.analyze.return_value = {'error': True, 'empty_plan': True, 'message': 'Sem subtasks'}
+        with self.assertRaises(ValueError) as empty:
+            compile_goal('faça uma análise', 'A', budget=Budget(5, 30, 3, 10000, lambda: False),
+                         allow_models=True, maestro=maestro)
+        self.assertNotIsInstance(empty.exception, PlannerUnavailable)
+
+    def test_bare_subtask_from_model_is_wrapped_not_discarded(self):
+        # gpt-5.4-mini devolveu uma subtarefa sem o envelope "subtasks"; virava "Sem subtasks"
+        from agents.maestro import normalize_plan_shape
+        sub = {'agent': 'CODE', 'task': 'criar documento', 'params': {}}
+        self.assertEqual(normalize_plan_shape(sub), {'subtasks': [sub]})
+        self.assertEqual(normalize_plan_shape([sub]), {'subtasks': [sub]})
+        for kept in ({'subtasks': [sub]}, {'needs_clarification': True, 'agent': 'X', 'task': 'y'},
+                     {'cannot_do': True}, {'agent': 'CODE'}, [], ['texto']):
+            with self.subTest(kept=kept):
+                self.assertEqual(normalize_plan_shape(kept), kept)
+
     def test_existing_agents_compile_plan_and_gui_scope_is_refused(self):
         with TemporaryDirectory() as root:
             # Pedido de uma operação com caminho absoluto citado não passa por modelo algum (item 05).

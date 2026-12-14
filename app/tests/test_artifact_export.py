@@ -36,6 +36,18 @@ class DestinationTests(unittest.TestCase):
         self.assertEqual((goal.intent, goal.expected, goal.destination), ("deliver_artifact", "pdf",
                                                                            known_folder("Desktop")))
 
+    def test_quoted_delivery_folder_is_destination_not_source(self):
+        # Antes: "na pasta "C:\..."" virava origem a ler e o artefato era bloqueado ("origem não lida")
+        cases = [('Crie uma planilha XLSX na pasta "C:\\saida" chamada a.xlsx', (), "C:\\saida"),
+                 ('Crie a pasta "C:\\rel" e, dentro dela, um documento DOCX', (), "C:\\rel"),
+                 ('Gere um PDF com o resumo de "C:\\dados\\a.txt" e salve na pasta "C:\\out"', ("C:\\dados\\a.txt",), "C:\\out"),
+                 ('Leia os arquivos da pasta "C:\\dados" e gere um relatório em PDF', ("C:\\dados",), "")]
+        for task, sources, destination in cases:
+            with self.subTest(task=task):
+                goal = Goal.parse(task)
+                self.assertEqual(goal.intent, "deliver_artifact")
+                self.assertEqual((goal.sources, goal.destination), (sources, destination))
+
     def test_refused_destinations(self):
         with tempfile.TemporaryDirectory() as tmp:
             for folder in ("\\\\servidor\\pasta", "relativo\\pasta", str(Path(tmp) / "nao-existe"), "",

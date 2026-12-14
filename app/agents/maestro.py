@@ -195,6 +195,18 @@ _RELATIVE_TIME_MARKERS = (
 MAX_CLARIFY_ROUNDS = 2
 
 
+def normalize_plan_shape(plan):
+    """Modelos variam a forma do JSON: uma subtarefa solta ({"agent","task"}) ou uma lista delas vira o envelope
+    {"subtasks": [...]}. Só a forma muda; agentes, ações e parâmetros seguem para os mesmos validadores e políticas."""
+    if isinstance(plan, list) and plan and all(isinstance(row, dict) and "agent" in row and "task" in row for row in plan):
+        return {"subtasks": plan}
+    if (isinstance(plan, dict) and "subtasks" not in plan and isinstance(plan.get("agent"), str)
+            and isinstance(plan.get("task"), str)
+            and not any(key in plan for key in ("needs_clarification", "cannot_do", "error"))):
+        return {"subtasks": [plan]}
+    return plan
+
+
 def _norm_question(text: str) -> str:
     from core.lexicon import norm
     return norm(text).strip(" .?!")
@@ -686,7 +698,7 @@ class Maestro:
                 max_tokens=self._config.get("limits.max_tokens_strong", 16000),
                 effort=self.effort, agent="MAESTRO",
             )
-            plan = safe_parse(raw, self.model)
+            plan = normalize_plan_shape(safe_parse(raw, self.model))
 
             # Se o LLM detectou ambiguidade que a heuristica nao pegou,
             # propaga o pedido de clarificacao em vez de "Sem subtasks".
@@ -711,7 +723,8 @@ class Maestro:
                         "message": reason + (f" {alt}" if alt else "")}
 
             if "subtasks" not in plan or not plan.get("subtasks"):
-                return {"error": True, "message": "Sem subtasks"}
+                # Resposta do modelo sem etapas: resultado do planejador, não falha de provedor
+                return {"error": True, "empty_plan": True, "message": "Sem subtasks"}
 
             # ── PRESERVA TASK ORIGINAL ──────────────────────────────────
             # O Maestro pode REFORMULAR a task ao gerar subtasks (ex.:

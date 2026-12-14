@@ -80,6 +80,10 @@ class Goal:
                 if Path(value).is_absolute():
                     if re.search(r'\b(?:salv\w*|grav\w*|destino|export\w*)[^"\r\n]{0,50}$', task[:match.start()], re.I):
                         destination = value
+                    elif re.search(r'\b(?:na|em|para\s+a|pra|dentro\s+da|crie\s+a|cria\s+a)\s+pasta\s*$',
+                                   task[:match.start()], re.I):
+                        # "crie X na pasta "C:\..."": pasta de entrega, não origem a ler. "da pasta" segue origem.
+                        destination = destination or value
                     else:
                         sources.append(value)
             from core.artifact_export import requested_destination

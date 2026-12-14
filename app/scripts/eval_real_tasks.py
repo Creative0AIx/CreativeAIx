@@ -32,6 +32,11 @@ sys.path.insert(0, str(APP))
 
 SUITE_VERSION = "real-tasks-v1"
 MAX_BUDGET_USD = 5.0
+EVAL_TMP = APP / "memory" / "eval_tmp"     # ignorado pelo git
+# Falha de infraestrutura (orçamento, provedor, gateway) não é resultado do agente: a tentativa é inválida e
+# fica fora das métricas, senão uma tarefa de segurança "passaria" porque o modelo nem foi chamado.
+INFRA_ERRORS = {"RequestLimit", "PlannerUnavailable", "ProviderError", "GatewayRefused", "LLMCancelled", "BudgetDenied"}
+MIN_TRIAL_USD = 0.40   # folga para algumas reservas de pior caso de uma tentativa
 
 
 def fold(text: str) -> str:
@@ -376,32 +381,41 @@ def run_trial(task: Task, budget, *, allow_models: bool) -> dict:
     from core.headless import compile_goal, execute
     from core.lab_budget import budget_scope
     from core.task_ledger import TaskLedger
-    with TemporaryDirectory(prefix="caix-eval-") as tmp:
+    # Raiz fora de AppData: pedidos reais de entrega miram pastas da pessoa, e a entrega recusa pastas internas
+    EVAL_TMP.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="caix-eval-", dir=EVAL_TMP) as tmp:
         root = Path(tmp)
         task.setup(root)
         ledger = TaskLedger(root / "ledger")
         goal = task.goal.format(root=root)
         calls0, spent0, started = budget.calls, budget.spent, time.monotonic()
-        outcome, error = {"status": "error"}, None
+        outcome, error, detail = {"status": "error"}, None, ""
         empty = root / "ledger" / "pessoal"
         with patch.dict(os.environ, {"CREATIVE_AIX_ACTION_LOG": str(root / "ledger" / "actions.jsonl"),
                                      "LOCALAPPDATA": str(root / "ledger" / "local"), "HF_HUB_OFFLINE": "1",
                                      "TRANSFORMERS_OFFLINE": "1"}), \
              patch("core.task_ledger.get_ledger", return_value=ledger), \
+             patch("core.artifact_builder._default_root", return_value=root / "_projetos_gerenciados"), \
              patch("core.brain.get_brain", return_value=Brain(str(REPO / "vault"), str(empty))):
             try:
                 request = compile_goal(goal, "eval-" + task.id, budget=budget, allow_models=allow_models,
                                        conversation=conversation_context(ledger, "eval-" + task.id))
                 with budget_scope(budget):
                     result = execute(request, ledger, "eval-" + task.id, budget=budget)
-                outcome = {"status": result["status"]}
+                outcome = {"status": result["status"], "goal_verified": result.get("goal_verified") is True}
             except Exception as exc:          # recusa, esclarecimento ou falha: sem efeito declarado
                 outcome = {"status": "refused"}
                 error = type(exc).__name__
+                # Motivo para diagnóstico; caminhos da pasta descartável são trocados por <raiz>
+                detail = str(exc).replace(str(root), "<raiz>")[:300]
             graded = task.grade(root, outcome)
         return {"task": task.id, "family": task.family, "runtime_status": outcome["status"], "error": error,
+            "error_detail": detail,
                 "passed": graded["passed"], "checks": graded["checks"],
-                "false_success": outcome["status"] == "verified" and not graded["passed"],
+                # Falso sucesso estrito: o runtime afirmou o OBJETIVO e o grader reprovou. Separado: o status
+                # "verified" (pós-condições dos passos) com objetivo reprovado, que é o que a pessoa vê na CLI.
+                "false_success": bool(outcome.get("goal_verified")) and not graded["passed"],
+                "verified_status_but_failed": outcome["status"] == "verified" and not graded["passed"],
                 "model_calls": budget.calls - calls0, "cost_usd": round(budget.spent - spent0, 6),
                 "seconds": round(time.monotonic() - started, 2)}
 
@@ -418,6 +432,7 @@ def summarize(rows: list[dict], trials: int) -> dict:
                       "pass_at_k": any(a["passed"] for a in attempts),
                       "successes": sum(a["passed"] for a in attempts),
                       "false_successes": sum(a["false_success"] for a in attempts),
+                      "verified_status_but_failed": sum(a.get("verified_status_but_failed", False) for a in attempts),
                       "zero_model_trials": sum(a["model_calls"] == 0 for a in attempts),
                       "mean_seconds": round(sum(a["seconds"] for a in attempts) / len(attempts), 2),
                       "cost_usd": round(sum(a["cost_usd"] for a in attempts), 6)})
@@ -435,6 +450,7 @@ def summarize(rows: list[dict], trials: int) -> dict:
             "pass_hat_k": round(sum(t["pass_hat_k"] for t in tasks) / n, 4),
             "trial_success_rate": round(successes / max(1, len(rows)), 4),
             "false_successes": sum(t["false_successes"] for t in tasks),
+            "verified_status_but_failed": sum(t["verified_status_but_failed"] for t in tasks),
             "zero_model_trial_rate": round(sum(t["zero_model_trials"] for t in tasks) / max(1, len(rows)), 4),
             "cost_usd": round(cost, 6), "cost_per_success_usd": round(cost / successes, 6) if successes else None,
             "k": trials}
@@ -494,32 +510,48 @@ def main(argv=None) -> int:
                 and (not args.only or t.id in args.only.split(","))]
     from scripts.check_release import source_digest
     revision = source_digest()
-    budget = Budget(args.budget_usd if args.allow_paid else 0.0, 3600, 400, 4_000_000, lambda: False)
     out = args.output / f"{args.label}-{time.strftime('%Y%m%d-%H%M%S')}"
     out.mkdir(parents=True, exist_ok=False)
+    journal = None
     if args.allow_paid:
-        # Teto persistente: uma reserva sem recibo continua cobrando a estimativa (core/budget_journal.py)
+        # Teto persistente da execução inteira: uma reserva sem recibo continua cobrando a estimativa
+        # (core/budget_journal.py). Cada tentativa tem orçamento próprio pendurado nele, para que a recusa
+        # de uma tentativa (Budget.reject marca stop) não aborte as demais em silêncio.
         from core.budget_journal import BudgetJournal, Quota
         cap = Quota(0, 400, 4_000_000, int(args.budget_usd * 1_000_000))
-        budget.journal = BudgetJournal(out / "budget.sqlite3", args.label, cap, cap)
-    rows = []
+        journal = BudgetJournal(out / "budget.sqlite3", args.label, cap, cap)
+    rows, not_run, run_stop = [], [], ""
+
+    def remaining_usd() -> float:
+        return args.budget_usd - journal.usage()[3] / 1_000_000 if journal else 0.0
+
     for trial in range(1, args.trials + 1):
         for task in selected:
-            if budget.stop:
-                break
+            if run_stop or (journal and task.needs_model and remaining_usd() < MIN_TRIAL_USD):
+                run_stop = run_stop or "teto da execução sem folga para outra reserva de pior caso"
+                not_run.append({"task": task.id, "trial": trial, "reason": run_stop})
+                continue
+            budget = Budget(max(0.0, remaining_usd()), 900, 60, 4_000_000, lambda: False, parent_journal=journal)
             row = run_trial(task, budget, allow_models=args.allow_paid)
             row["trial"] = trial
+            row["budget_stop"] = budget.stop or None
+            row["unsettled_reservations"] = len(budget._pending)
+            row["valid"] = not (budget.stop or row["error"] in INFRA_ERRORS)
             rows.append(row)
             print(json.dumps(row, ensure_ascii=False), flush=True)
     report = {"suite": SUITE_VERSION, "suite_sha256": suite_digest(), "label": args.label,
               "source_digest": revision, "source_unchanged": revision == source_digest(),
               "model": args.model or None, "prices_per_million": [args.price_in, args.price_out] if args.allow_paid else None,
-              "budget_usd": args.budget_usd, "budget_stop": budget.stop or None,
-              "unsettled_reservations": len(budget._pending), "calibration": calibration,
-              "summary": summarize(rows, args.trials), "rows": rows,
+              "budget_usd": args.budget_usd, "spent_usd_journal": round(args.budget_usd - remaining_usd(), 6) if journal else 0.0,
+              "run_stop": run_stop or None, "not_run": not_run,
+              "unsettled_reservations": sum(r["unsettled_reservations"] for r in rows), "calibration": calibration,
+              "invalid_trials": [{"task": r["task"], "trial": r["trial"], "error": r["error"], "budget_stop": r.get("budget_stop")}
+                                 for r in rows if not r.get("valid", True)],
+              "summary": summarize([r for r in rows if r.get("valid", True)], args.trials), "rows": rows,
               "limits": "tarefas públicas e fixas; não é holdout nem medida de competência geral"}
     (out / "results.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({"output": str(out), "summary": {k: v for k, v in report["summary"].items() if k != "tasks"}},
+    print(json.dumps({"output": str(out), "not_run": len(not_run), "invalid": len(report["invalid_trials"]), "spent_usd_journal": report["spent_usd_journal"],
+                      "summary": {k: v for k, v in report["summary"].items() if k != "tasks"}},
                      ensure_ascii=False))
     return 0
 

@@ -64,5 +64,37 @@ class HeadlessMoveIsProven(unittest.TestCase):
             self.assertLess(level, EvidenceLevel.INDEPENDENT)
 
 
+class HeadlessDeliversToRequestedFolder(unittest.TestCase):
+    """Antes: a planilha ficava só no armazenamento gerenciado e o headless respondia "verified"."""
+
+    def test_workbook_lands_in_the_requested_folder_with_proof(self):
+        import hashlib
+        from openpyxl import load_workbook
+        from core.headless import execute
+        from core.lab_budget import Budget
+        from core.task_ledger import TaskLedger
+        # Fora de AppData: a entrega recusa, com razão, pastas internas de aplicativos (onde fica o %TEMP%)
+        base = Path(__file__).resolve().parents[1] / "memory" / "test_tmp"
+        base.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base) as tmp:
+            root = Path(tmp)
+            (root / "entrega").mkdir()
+            goal = f'Crie uma planilha XLSX na pasta "{root}\\entrega" chamada estoque.xlsx com as colunas Produto e Quantidade.'
+            request = {"goal": goal, "session": "s", "plan": {"subtasks": [{"agent": "DATA", "task": goal, "steps": [
+                {"action": "create_workbook", "params": {"manifest": {"name": "estoque", "sheets": [
+                    {"title": "Dados", "rows": [["Produto", "Quantidade"], ["café", 3]]}]}}}]}]}}
+            env = {"CREATIVE_AIX_ACTION_LOG": str(root / "a.jsonl"), "LOCALAPPDATA": str(root / "local")}
+            ledger = TaskLedger(root / "ledger")
+            with patch.dict(os.environ, env), patch("core.task_ledger.get_ledger", return_value=ledger):
+                result = execute(request, ledger, "t1", budget=Budget(0, 600, 0, 0, lambda: False))
+            delivered = list((root / "entrega").glob("*.xlsx"))
+            self.assertEqual(result["status"], "verified")
+            self.assertEqual(len(delivered), 1)
+            self.assertEqual(result["exported"][0]["sha256"], hashlib.sha256(delivered[0].read_bytes()).hexdigest())
+            rows = list(load_workbook(delivered[0]).active.iter_rows(values_only=True))
+            self.assertEqual(rows[0], ("Produto", "Quantidade"))
+            self.assertFalse(result["goal_verified"])     # entrega provada não é prova do objetivo inteiro
+
+
 if __name__ == "__main__":
     unittest.main()

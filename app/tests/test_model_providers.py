@@ -94,6 +94,19 @@ class Registry(unittest.TestCase):
 
 
 class OpenAICompatContract(unittest.TestCase):
+    def test_output_limit_field_follows_the_endpoint(self):
+        # A API oficial recusa `max_tokens` (400) nos modelos atuais; gateways compatíveis mantêm o nome clássico
+        body = sse({"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]},
+                   {"choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
+        for base_url, field, other in (("https://api.openai.com/v1", "max_completion_tokens", "max_tokens"),
+                                       ("https://api.exemplo.com/v1", "max_tokens", "max_completion_tokens"),
+                                       ("https://api.openai.com.evil.example/v1", "max_tokens", "max_completion_tokens")):
+            with self.subTest(base_url=base_url):
+                server = Server(body)
+                generate(server, base_url=base_url)
+                self.assertEqual(server.payload[field], 500)
+                self.assertNotIn(other, server.payload)
+
     def test_incomplete_stream_never_releases_tools(self):
         chunk = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c",
                  "function": {"name": "ler", "arguments": "{}"}}]}}]}

@@ -202,6 +202,14 @@ def _openai_messages(system, messages, images: bool):
     return rows
 
 
+def _official_openai(base_url: str) -> bool:
+    from urllib.parse import urlsplit
+    try:
+        return (urlsplit(base_url or "").hostname or "").lower() == "api.openai.com"
+    except ValueError:
+        return False
+
+
 def _status_error(code: int) -> str:
     if code in (401, 403):
         return "Chave recusada pelo provedor (confira a chave e os créditos)."
@@ -229,7 +237,10 @@ class OpenAICompatProvider:
     def generate(self, model, system, messages, *, base_url, api_key, capabilities, max_tokens, tools=(),
                  schema=None, timeout=60, on_text=None, cancelled=lambda: False) -> ModelResponse | None:
         rows = _openai_messages(system, messages, capabilities.images)
-        payload = {"model": model, "messages": rows, "stream": True, "max_tokens": max_tokens,
+        # A API oficial da OpenAI recusa `max_tokens` nos modelos atuais (400); gateways compatíveis
+        # (Ollama, vLLM, LM Studio) continuam recebendo o nome clássico.
+        limit_field = "max_completion_tokens" if _official_openai(base_url) else "max_tokens"
+        payload = {"model": model, "messages": rows, "stream": True, limit_field: max_tokens,
                    "stream_options": {"include_usage": True}}
         if schema is not None:
             if capabilities.structured:

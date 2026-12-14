@@ -10,6 +10,11 @@ from core.plan_validator import validate_plan, validate_steps
 from core.run_context import RunContext
 from core.task_ledger import LedgerUnavailable
 from core.verification import bounded_content, file_identity, independent_check
+from core.lab_budget import RequestLimit
+
+
+class PlannerUnavailable(RequestLimit):
+    """O modelo planejador não respondeu (provedor, orçamento, gateway): não é recusa por política."""
 
 
 # Não inicia interface, modelos, subprocessos arbitrários nem gateways externos.
@@ -227,6 +232,7 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
                                patcher=patcher, stage_for=stage_for if patcher else None)
         from core.cli_context import record_completion
         record_completion(checkpoint, values, session)
+    exported = _deliver_requested(run, values, ledger, task_id, cancelled)
     from core.memory_retrieval import prompt_text
     outputs = [{'node': node, 'text': prompt_text(value['result']), 'trust': 'data', 'session': session}
                for node, value in sorted(values.items()) if isinstance(value.get('result'), str)
@@ -237,12 +243,36 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
                               'logical_step': node.get('logical_step', 1)} for index, node in enumerate(nodes, 1)],
             'nodes': sorted(values), 'actions': run.runtime.actions,
             'artifacts': [value.get('artifacts', {}) for value in values.values()],
+            'exported': exported,
             'paid_calls': 0 if budget is None or budget.calls == 0 else None,
             'model_usage': {'admitted_calls': budget.calls if budget else 0,
                             'scope': 'current_process; persistent admission remains task-wide',
                             'tokens': budget.tokens if budget else 0,
                             'cost_usd': None if budget and budget._pending else budget.spent if budget else 0.0},
             'verification_scope': 'pós-condições dos passos declarados', 'goal_verified': False}
+
+
+def _deliver_requested(run, values, ledger, task_id, cancelled):
+    """Pasta de entrega pedida ("crie X na pasta Y"): mesma entrega do app (core/artifact_export.deliver).
+
+    O artefato nasce no armazenamento gerenciado; sem esta cópia o headless respondia "verified" e a pasta
+    pedida continuava vazia. Falha fecha: sem prova de entrega (SHA-256, criação exclusiva) não há sucesso.
+    """
+    contract = run.contract
+    if contract.intent != 'deliver_artifact' or not contract.destination:
+        return []
+    documents = [record for value in values.values()
+                 for record in ((value.get('artifacts') or {}).get('documents') or [])]
+    if not documents:
+        return []
+    from core.artifact_export import deliver
+    try:
+        proofs = deliver(run, {'documents': documents}, ledger=ledger, task_id=task_id, should_stop=cancelled)
+    except Exception as error:
+        raise LedgerUnavailable('Entrega na pasta pedida não comprovada: ' + str(error)[:200]) from error
+    if not proofs:
+        raise LedgerUnavailable('Nenhum documento do formato pedido foi entregue na pasta pedida.')
+    return [{key: proof[key] for key in ('path', 'size', 'sha256', 'method') if key in proof} for proof in proofs]
 
 
 def compile_goal(goal, session, *, budget, allow_models=False, conversation='', maestro=None, agents=None):
@@ -285,6 +315,12 @@ def compile_goal(goal, session, *, budget, allow_models=False, conversation='', 
             from agents.maestro import Maestro
             maestro = Maestro()
         proposed = maestro.analyze(goal, conversation=conversation)
+        if proposed.get('empty_plan'):
+            raise ValueError('O modelo não propôs nenhuma etapa; nada foi executado.')
+        if proposed.get('error'):
+            # O Maestro devolve falha de provedor/orçamento como dado; sem isto ela virava "recusa por política"
+            raise PlannerUnavailable('Planejamento por modelo indisponível; nada foi executado. '
+                                     + str(proposed.get('message') or '')[:200])
         if proposed.get('needs_clarification'):
             raise ValueError(proposed.get('question') or 'Pedido precisa de esclarecimento.')
         if not validate_plan(goal, proposed).approved:
