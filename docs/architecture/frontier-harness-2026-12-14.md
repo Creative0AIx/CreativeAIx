@@ -39,8 +39,10 @@ execução. Detalhes e comando em [eval-real-tasks.md](eval-real-tasks.md).
 
 ## 3. Plano incremental (dependências e prioridade)
 
-1. **P0 — contrato headless de inspeção só leitura** (`list_files`, `find_files`), com prova independente. Pré-requisito
-   para modelos menores. Depende do executor headless atual.
+1. **Feito e revertido — contrato headless de inspeção só leitura.**
+   - Medido, sem ganho: nano 35 → 36/48.
+   - Ficou o verificador independente de listagem e busca no app.
+   - Detalhes em [eval-real-tasks.md](eval-real-tasks.md).
 2. **P0 — orçamento de contexto de fábrica.** Medir quais notas entram e testar um teto menor contra a suíte (a ablação
    mostrou custo sem ganho de acerto). Depende de 1 para comparar entre modelos.
 3. **P1 — C01** (pasta + documento): o plano às vezes omite criar a pasta. Testar uma composição determinística quando
@@ -176,7 +178,8 @@ A candidata é melhor que a baseline sem regressão, dentro do que esta suíte m
 
 ## 15. Próximos experimentos recomendados
 
-1. Contrato headless de inspeção só leitura. Reavaliar o nano: hipótese de que A03/A04/C01 voltam a ≥ 2/3.
+1. Planejamento para modelos menores. A hipótese de contrato foi refutada: o nano não propõe a etapa de criação.
+   Testar um exemplo de plano no prompt do agente de documentos, medido com nano e mini.
 2. Teto de contexto de fábrica em 3 níveis contra a suíte, com mini e nano.
 3. Composição determinística para C01.
 4. Suíte v2 com 40+ tarefas e holdout congelado antes de qualquer correção.
