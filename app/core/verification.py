@@ -257,6 +257,33 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
                 ok = a is not None and a == b
                 return record(dst, "sha256_equal", ok, "conteúdo igual" if ok else "conteúdo diferente ou grande demais")
             return record(dst, "sha256_equal", False, "origem ou destino regular ausente")
+        if action == "list_files":
+            # Relista a pasta: os nomes devolvidos têm de ser exatamente os primeiros do disco, em ordem.
+            from core.automation_files import FileActions
+            path = expand(p.get("path", ""))
+            entries = (result or {}).get("entries")
+            if not os.path.isdir(path) or not isinstance(entries, list):
+                return record(path, "directory_relisted", False, "pasta ou listagem indisponível")
+            names = sorted(os.listdir(path))
+            ok = entries == names[:FileActions.LIST_LIMIT]
+            return {**record(path, "directory_relisted", ok, "listagem conferida" if ok else "listagem divergente"),
+                    "complete": ok, "truncated": len(names) > FileActions.LIST_LIMIT}
+        if action == "find_files":
+            import fnmatch
+            from core.automation_files import FileActions
+            path, pattern = expand(p.get("path", "")), p.get("pattern", "*")
+            matches = (result or {}).get("matches")
+            if not os.path.isdir(path) or not isinstance(matches, list) or not isinstance(pattern, str):
+                return record(path, "matches_rechecked", False, "pasta ou resultado indisponível")
+            root = os.path.normcase(os.path.realpath(path))
+            inside = all(isinstance(m, str) and os.path.lexists(m)
+                         and os.path.normcase(os.path.realpath(m)).startswith(root + os.sep)
+                         and fnmatch.fnmatch(os.path.basename(m).lower(), pattern.lower()) for m in matches)
+            import glob as _glob
+            expected = sorted(_glob.glob(os.path.join(path, "**", pattern), recursive=True))
+            ok = inside and matches == expected[:FileActions.FIND_LIMIT]
+            return {**record(path, "matches_rechecked", ok, "busca conferida" if ok else "busca divergente"),
+                    "complete": ok, "truncated": len(expected) > FileActions.FIND_LIMIT}
         if action == "read_file":
             path = expand(p.get("path", ""))
             before = file_identity(path)

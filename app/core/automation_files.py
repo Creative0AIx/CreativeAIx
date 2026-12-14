@@ -124,16 +124,24 @@ class FileActions:
             return "❌ openpyxl não instalado. Use pip_install primeiro."
 
     # === FILES ===
+    LIST_LIMIT = 50
+    FIND_LIMIT = 30
+
     def _list_files(self, p):
+        """Só leitura. Devolve os nomes listados para a conferência independente (verification)."""
         path = expand(p.get("path","."))
-        if not os.path.exists(path): return f"❌ {path}"
+        if not os.path.isdir(path):
+            return {"success": False, "status": "failed", "effect_started": False,
+                    "failure_reason": "list_folder_missing", "result": f"❌ Pasta ausente: {path}"}
+        names = sorted(os.listdir(path))[:self.LIST_LIMIT]
         items = []
-        for i in os.listdir(path):
+        for i in names:
             f = os.path.join(path,i); t = "📁" if os.path.isdir(f) else "📄"
             try: s = self._fmt(os.path.getsize(f))
             except: s = "?"
             items.append(f"{t} {i} ({s})")
-        return "\n".join(items[:50]) if items else "Vazio"
+        return {"success": True, "verified": True, "entries": names,
+                "result": "\n".join(items) if items else "Vazio"}
 
     def _move_file(self, p):
         s,d = expand(p.get("source","")),expand(p.get("destination",""))
@@ -252,9 +260,17 @@ class FileActions:
                 "result": f"Versao anterior restaurada ({', '.join(r['restored'])})\nPasta: {folder}"}
 
     def _find_files(self, p):
+        """Só leitura. Devolve os caminhos encontrados para a conferência independente (verification)."""
         path, pat = expand(p.get("path",".")), p.get("pattern","*")
-        m = glob.glob(os.path.join(path,"**",pat),recursive=True)[:30]
-        return "\n".join(f"📄 {f}" for f in m) if m else "Nenhum"
+        if not os.path.isdir(path):
+            return {"success": False, "status": "failed", "effect_started": False,
+                    "failure_reason": "find_folder_missing", "result": f"❌ Pasta ausente: {path}"}
+        if not isinstance(pat, str) or not pat or any(part in pat for part in ("..", "/", "\\")):
+            return {"success": False, "status": "rejected", "effect_started": False,
+                    "failure_reason": "find_pattern_invalid", "result": "Padrão de busca inválido."}
+        m = sorted(glob.glob(os.path.join(path,"**",pat),recursive=True))[:self.FIND_LIMIT]
+        return {"success": True, "verified": True, "matches": m,
+                "result": "\n".join(f"📄 {f}" for f in m) if m else "Nenhum"}
 
     def _run_command(self, p):
         command = p.get("command", "")

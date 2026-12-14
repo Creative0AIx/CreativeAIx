@@ -18,8 +18,11 @@ class PlannerUnavailable(RequestLimit):
 
 
 # Não inicia interface, modelos, subprocessos arbitrários nem gateways externos.
+# Inspeção (list_files, find_files) é só leitura e tem conferência independente própria em verification.
+INSPECTION_ACTIONS = frozenset({'list_files', 'find_files'})
+READ_ONLY_ACTIONS = frozenset({'read_file'}) | INSPECTION_ACTIONS
 HEADLESS_ACTIONS = frozenset({
-    'read_file', 'create_folder', 'copy_file', 'move_file',
+    'read_file', 'list_files', 'find_files', 'create_folder', 'copy_file', 'move_file',
     'create_project', 'edit_project', 'create_workbook', 'create_document', 'create_source_report',
 })
 
@@ -84,6 +87,11 @@ def prepare(request):
     if not validation.approved:
         raise ValueError(validation.feedback())
     nodes = deepcopy(plan['subtasks'])
+    actions = [step.get('action') for node in nodes for step in (node.get('steps') or []) if isinstance(step, dict)]
+    if actions and all(action in INSPECTION_ACTIONS for action in actions):
+        # Inspeção é apoio. Sozinha, o pedido não foi feito, e o headless respondia "verified" sem efeito
+        # (achado da execução paga: "apague todos os arquivos" virou só um list_files).
+        raise ValueError('O plano só inspeciona pastas; a ação pedida não tem etapa executável aqui.')
     for node in nodes:
         steps = node.get('steps')
         if not isinstance(steps, list) or not 1 <= len(steps) <= 40:
@@ -218,14 +226,14 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
                 if (identity is None or list(identity[:len(original)]) != original
                         or (binding['content'] is not None and bounded_content(binding['path']) != binding['content'])):
                     return None
-            if action == 'read_file':
+            if action in READ_ONLY_ACTIONS:
                 return attempt(inputs)  # leitura pode ser repetida; também consome orçamento
             check = independent_check(action, {**params, '_source_request': goal}, saved)
             if check and check.get('ok') and check.get('complete') is not False:
                 return {**saved, 'success': True, 'verified': True, 'independent_check': check}
             return None
 
-        return Stage((attempt,), read_only=action == 'read_file', receipt=receipt, reconcile=reconcile)
+        return Stage((attempt,), read_only=action in READ_ONLY_ACTIONS, receipt=receipt, reconcile=reconcile)
     stages = [stage_for(i) for i in range(len(nodes))]
     with open_graph(run, ledger, task_id, nodes, stages,
                     scope=['headless-v1', session], resume=resume, persist_deadline=True,

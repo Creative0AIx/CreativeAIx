@@ -158,6 +158,8 @@ def _observe(steps: list) -> str:
             continue
         try:
             text = fn(st.get("params") or {})
+            if isinstance(text, dict):              # leitura estruturada: o modelo vê só o texto
+                text = text.get("result", "")
         except Exception as e:
             text = f"falhou: {type(e).__name__}"
         out.append(f"{st.get('action')} {json.dumps(st.get('params') or {}, ensure_ascii=False)}:\n{str(text)[:1500]}")

@@ -64,8 +64,8 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | FILE | `copy_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `create_folder` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `delete_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
-| FILE | `find_files` | leitura | - | sim (só pastas do pedido) | roda de novo |
-| FILE | `list_files` | leitura | - | sim (só pastas do pedido) | roda de novo |
+| FILE | `find_files` | leitura | sim | sim (só pastas do pedido) | roda de novo |
+| FILE | `list_files` | leitura | sim | sim (só pastas do pedido) | roda de novo |
 | FILE | `move_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `open_path` | efeito | condicional (host) | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `read_file` | leitura | sim | sim (só pastas do pedido) | roda de novo |
