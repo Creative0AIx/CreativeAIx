@@ -161,3 +161,56 @@ class HarnessAndYou(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FreshInstallPersonalLayer(unittest.TestCase):
+    """Instalação nova: a pasta pessoal (Documentos/AI Farm Agent/Cérebro) ainda não existe.
+    Antes, um ancestral ausente fazia _roots_plain() recusar o vault inteiro e os agentes ficavam sem
+    regras e lições de fábrica (falhas do smoke na CI, que não tem essa pasta)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.base = _vault(self.root)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_missing_personal_ancestors_keep_factory_knowledge_readable(self):
+        personal = self.root / "Documentos" / "AI Farm Agent" / "Cérebro"
+        brain = Brain(str(self.base), personal_path=str(personal))
+        self.assertTrue(brain.store._roots_plain())
+        ctx = brain.context_for("DESKTOP", "abrir o bloco de notas")
+        self.assertIn("Use atalhos do teclado", ctx)
+        self.assertIn("Desktop Agent", brain.last_sources.get("DESKTOP", []))
+        self.assertTrue(brain.find_lessons("janela errada no bloco de notas", k=3))
+        self.assertFalse(personal.exists())          # ler não cria a camada pessoal
+
+    def test_missing_layer_replaced_by_junction_after_start_is_refused(self):
+        """A ausência só é aceita enquanto durar: se a pasta surgir como junção, a raiz deixa de ser limpa."""
+        import _winapi
+        docs = self.root / "Documentos"
+        brain = Brain(str(self.base), personal_path=str(docs / "AI Farm Agent" / "Cérebro"))
+        self.assertTrue(brain.store._roots_plain())
+        target = self.root / "alvo"
+        (target / "Cérebro").mkdir(parents=True)
+        docs.mkdir()
+        try:
+            _winapi.CreateJunction(str(target), str(docs / "AI Farm Agent"))
+        except OSError as exc:
+            self.skipTest(f"junção indisponível: {exc}")
+        self.assertFalse(brain.store._roots_plain())
+        self.assertEqual(brain.store.read_memory("10 Agentes/Desktop/Desktop Agent.md"), "")
+        with brain.store.reading_batch() as ready:
+            self.assertFalse(ready)
+
+
+class PersonalLayerOverride(unittest.TestCase):
+    def test_environment_points_the_personal_layer_elsewhere(self):
+        import os
+        from unittest.mock import patch
+        from core.config import Config
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"CREATIVE_AIX_BRAIN_PERSONAL": d}):
+            self.assertEqual(Config().get("brain.personal_path"), d)
+        with patch.dict(os.environ, {"CREATIVE_AIX_BRAIN_PERSONAL": ""}):
+            self.assertEqual(Config().get("brain.personal_path"), "")

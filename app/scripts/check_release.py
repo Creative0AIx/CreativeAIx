@@ -66,7 +66,10 @@ def main():
     env = {**os.environ, 'TMP': str(tmp), 'TEMP': str(tmp), 'PYTHONIOENCODING': 'utf-8',
            # registro de acoes dos testes fora do logs/actions.jsonl real (core/action_logger.py)
            'CREATIVE_AIX_ACTION_LOG': str(tmp / 'actions.jsonl'),
-           'CREATIVE_AIX_LEARNED_PLANS': str(tmp / 'learned_plans.json')}
+           'CREATIVE_AIX_LEARNED_PLANS': str(tmp / 'learned_plans.json'),
+           # Segundo Cérebro como numa instalação nova (a CI não tem Documentos/AI Farm Agent): o resultado não
+           # depende das notas pessoais de quem roda o gate, e nenhuma delas é lida ou gravada.
+           'CREATIVE_AIX_BRAIN_PERSONAL': str(tmp / 'perfil-novo' / 'AI Farm Agent' / 'Cérebro')}
     report = {'schema': 1, 'python': sys.version.split()[0], 'source_digest_schema': 2,
               'source_digest': source_digest(), 'checks': [], 'environment_unproven': []}
     commands = [
@@ -79,6 +82,13 @@ def main():
         ('ui_contract', [sys.executable, str(APP / 'scripts' / 'export_ui_contract.py'), '--check']),
         ('whitespace', ['git', 'diff', '--check']),
     ]
+    # Ambiente revisado: Python 3.11 (app/requirements-windows-py311.lock.txt). Outra versão não é a baseline.
+    python_ok = sys.version_info[:2] == (3, 11)
+    report['checks'].append({'name': 'python_version', 'passed': python_ok, 'exit_code': sys.version.split()[0],
+                             'seconds': 0})
+    print(json.dumps(report['checks'][-1]), flush=True)
+    if not python_ok:
+        print('Use o Python 3.11 do ambiente revisado (ex.: .venv\\Scripts\\python.exe).', flush=True)
     for name, command in commands:
         started = time.monotonic()
         with (logs / (name + '.txt')).open('w', encoding='utf-8') as log:
@@ -105,7 +115,9 @@ def main():
             print(excerpt, flush=True)
             if os.environ.get('GITHUB_ACTIONS'):
                 # Anotacao aparece na pagina publica da execucao, sem login
-                body = excerpt[-3500:].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+                # As linhas FAIL vêm primeiro: a anotação é cortada e o corte perdia justamente o motivo
+                fails = [line for line in excerpt.splitlines() if line.startswith(('FAIL', 'ERROR'))]
+                body = ('\n'.join(fails) + '\n---\n' + excerpt)[:3500].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
                 print(f'::error title=Gate: {name}::{body}', flush=True)
     deleted = subprocess.check_output(['git', 'diff', 'HEAD', '--name-only', '--diff-filter=D', '-z'], cwd=REPO).decode('utf-8').split('\0')
     deleted = [path for path in deleted if path.startswith('vault/')]

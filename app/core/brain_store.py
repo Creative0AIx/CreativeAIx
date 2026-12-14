@@ -81,6 +81,18 @@ def _plain_below(root: Path, path: Path, folders: Optional[set] = None) -> bool:
     return True
 
 
+def _absent_below_plain(path: Path) -> bool:
+    """Camada ainda não criada (instalação nova): nada abaixo do primeiro nó ausente pode ser link.
+
+    Vale só se o ancestral mais profundo que existe estiver limpo. Se a pasta surgir durante um lote,
+    batch_intact() reconfere a raiz já existente e o lote é descartado se ela for link/junção."""
+    from core.resumable_reads import _plain_source
+    if os.path.lexists(path):
+        return False                              # existe: quem decide é _plain_source(path)
+    existing = next((node for node in path.parents if os.path.lexists(node)), None)
+    return existing is not None and _plain_source(existing)
+
+
 def _stat_identity(path: str) -> tuple | None:
     """verification.file_identity sem realpath (mesma forma da tupla); só para caminhos já provados sem link."""
     try:
@@ -701,7 +713,8 @@ class BrainStore:
 
     def _roots_plain(self) -> bool:
         from core.resumable_reads import _plain_source
-        return _plain_source(self.base) and (not self.personal or _plain_source(self.personal))
+        return _plain_source(self.base) and (not self.personal or _plain_source(self.personal)
+                                             or _absent_below_plain(self.personal))
 
     def _search(self, query: str, limit: int) -> list[dict]:
         words = [w for w in re.findall(r"\w+", _fold(query)) if len(w) >= 2][:8]
