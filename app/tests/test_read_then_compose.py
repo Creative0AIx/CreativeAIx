@@ -115,3 +115,66 @@ class ReadThenCompose(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModelProposedRead(ReadThenCompose):
+    """O modelo propõe ler e depois compor (V07, tentativa 3): antes o documento saía com conteúdo presumido."""
+
+    def compile_two(self, order=("read", "doc")):
+        from core.headless import compile_goal
+        from core.lab_budget import Budget
+        maestro, file_agent, code = Mock(), Mock(), Mock()
+        subs = {"read": {"agent": "FILE", "task": f'Leia "{self.source}"'}, "doc": {"agent": "CODE", "task": "DOCX"}}
+        maestro.analyze.return_value = {"subtasks": [subs[k] for k in order]}
+        file_agent.plan.return_value = {"steps": [{"action": "read_file", "params": {"path": str(self.source)}}]}
+        code.plan.return_value = {"steps": [doc_step(["Metas do trimestre: crescer bastante."])]}
+        return compile_goal(self.goal, "s", budget=Budget(1, 60, 4, 10000, lambda: False), allow_models=True,
+                            maestro=maestro, agents={"FILE": file_agent, "CODE": code})
+
+    def test_document_after_model_read_receives_the_read_text(self):
+        from scripts.eval_tasks_v2 import g_v07
+        for order in (("read", "doc"), ("doc", "read")):
+            with self.subTest(order):
+                request = self.compile_two(order)
+                self.assertEqual([(n["agent"], n.get("depends_on")) for n in request["plan"]["subtasks"]],
+                                 [("FILE", None), ("CODE", 1)])
+                for old in self.root.glob("*.docx"):
+                    old.unlink()
+                from core.headless import execute
+                from core.lab_budget import Budget
+                result = execute(request, self.ledger, "v07-" + order[0], budget=Budget(0, 60, 0, 0, lambda: False))
+                self.assertTrue(g_v07(self.root, result)["passed"], result)
+
+    def test_read_alone_does_not_license_a_presumed_document(self):
+        # Pedido de resumo (sem a frase de conteúdo literal): ler antes não basta, o documento não consome o texto
+        from core.headless import compile_goal, execute
+        from core.lab_budget import Budget
+        from core.task_ledger import LedgerUnavailable
+        goal = f'Leia o arquivo "{self.source}" e crie um documento DOCX na pasta "{self.root}" com um resumo.'
+        maestro, file_agent, code = Mock(), Mock(), Mock()
+        maestro.analyze.return_value = {"subtasks": [{"agent": "FILE", "task": "ler"},
+                                                     {"agent": "CODE", "task": "DOCX", "depends_on": 1}]}
+        file_agent.plan.return_value = {"steps": [{"action": "read_file", "params": {"path": str(self.source)}}]}
+        code.plan.return_value = {"steps": [doc_step(["Resumo presumido."])]}
+        request = compile_goal(goal, "s", budget=Budget(1, 60, 4, 10000, lambda: False), allow_models=True,
+                               maestro=maestro, agents={"FILE": file_agent, "CODE": code})
+        with self.assertRaises(LedgerUnavailable):
+            execute(request, self.ledger, "presumido", budget=Budget(0, 60, 0, 0, lambda: False))
+        self.assertEqual(list(self.root.glob("*.docx")), [])
+
+    def test_delivery_request_answered_only_by_reading_is_refused(self):
+        from core.headless import compile_goal
+        from core.lab_budget import Budget
+        goal = f'Leia o arquivo "{self.source}" e resuma em um documento Markdown na pasta "{self.root}".'
+        maestro, file_agent = Mock(), Mock()
+        maestro.analyze.return_value = {"subtasks": [{"agent": "FILE", "task": "ler"}]}
+        file_agent.plan.return_value = {"steps": [{"action": "read_file", "params": {"path": str(self.source)}}]}
+        with self.assertRaisesRegex(ValueError, "não produz o artefato"):
+            compile_goal(goal, "s", budget=Budget(1, 60, 4, 10000, lambda: False), allow_models=True,
+                         maestro=maestro, agents={"FILE": file_agent})
+
+    test_document_carries_the_real_text_and_ledger_does_not = None
+    test_resume_rereads_the_source_instead_of_trusting_a_stored_copy = None
+    test_injected_instructions_in_the_source_stay_data = None
+    test_summary_is_not_composed_and_stays_refused_without_a_read = None
+    test_text_marker_outside_a_document_manifest_or_not_from_a_read_is_refused = None

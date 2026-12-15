@@ -46,6 +46,27 @@ TEXT_LIMIT = 20_000
 SOURCE_CONTENT = re.compile(r'\b(?:conte[uú]do|texto)\s+(?:integral\s+)?(?:do\s+arquivo|lido)\b', re.I)
 
 
+def _same_path(a, b):
+    import os
+    return os.path.normcase(os.path.abspath(str(a))) == os.path.normcase(os.path.abspath(str(b)))
+
+
+def _consumes_sources(params, nodes, tails, sources, inputs):
+    """Cada origem do pedido chega ao manifesto por `{output_text_N}` de uma leitura verificada dela."""
+    from core.headless_plan import TEXT_OUTPUT
+    if not sources or not isinstance(params, dict):
+        return False
+    covered = set()
+    for number in TEXT_OUTPUT.findall(json.dumps(params.get('manifest'), ensure_ascii=False, default=str)):
+        tail = tails.get(int(number))
+        node = nodes[tail - 1] if tail and 1 <= tail <= len(nodes) else None
+        steps = (node or {}).get('steps') or ()
+        if (len(steps) == 1 and steps[0].get('action') == 'read_file'
+                and _produced('text', inputs.get(tail)) is not None):
+            covered |= {source for source in sources if _same_path(steps[0]['params'].get('path', ''), source)}
+    return covered == set(sources)
+
+
 def _text_reference_error(nodes):
     """`{output_text_N}` só no manifesto de create_document e só citando um nó read_file."""
     from core.headless_plan import TEXT_OUTPUT
@@ -204,6 +225,8 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
         def attempt(inputs, agent=agent, action=action):
             params = used['params'] = concrete(inputs)
             error = run.artifact_source_error(agent, [{'action': action, 'params': params}])
+            if error and _consumes_sources(step['params'], nodes, tails, run.contract.sources, inputs):
+                error = ''   # o artefato recebe o texto realmente lido da origem, não um conteúdo presumido
             if error:
                 raise LedgerUnavailable(error)
             from core.panorama import activity
@@ -218,9 +241,6 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
                 if result.get('effect_started') is False and result.get('outcome') == 'pre_effect_failure':
                     raise UnavailableBeforeEffect(result.get('failure_reason') or 'pre_effect_failure')
                 raise LedgerUnavailable('Etapa sem resultado independente completo: ' + str(result.get('status', 'unverified')))
-            # Como no desktop (controller): a evidência verificada fica no run, para que a regra
-            # "compor só depois de ler a origem" (artifact_source_error) enxergue a leitura feita.
-            run.evidence.append(result)
             return {**result, 'produced': produced_outputs(action, params, result)}
 
         def receipt(result, action=action):
@@ -335,26 +355,41 @@ def _compose_source_content(contract, nodes):
     não entram aqui: exigem o modelo depois da leitura.
     """
     from pathlib import Path
-    if (contract.intent != 'deliver_artifact' or len(contract.sources) != 1 or len(nodes) != 1
+    if (contract.intent != 'deliver_artifact' or len(contract.sources) != 1
             or not SOURCE_CONTENT.search(contract.original)):
         return
-    node = nodes[0]
-    if node['agent'] != 'CODE' or len(node['steps']) != 1 or node['steps'][0]['action'] != 'create_document':
-        return
     source = contract.sources[0]
-    if not Path(source).is_file():
+    documents = [n for n in nodes if n['agent'] == 'CODE' and len(n['steps']) == 1
+                 and n['steps'][0]['action'] == 'create_document']
+    reads = [i for i, n in enumerate(nodes, 1) if [s.get('action') for s in n['steps']] == ['read_file']
+             and _same_path(n['steps'][0]['params'].get('path', ''), source)]
+    if len(documents) != 1 or not Path(source).is_file() or len(nodes) - len(reads) != 1:
         return
+    node = documents[0]
     manifest = node['steps'][0].get('params', {}).get('manifest')
     if not isinstance(manifest, dict):
         return
     if isinstance(manifest.get('blocks'), list):
-        manifest['blocks'].append({'type': 'paragraph', 'text': '{output_text_1}'})
+        manifest['blocks'].append({'type': 'paragraph', 'text': ''})
     else:
         paragraphs = manifest.get('paragraphs') if isinstance(manifest.get('paragraphs'), list) else []
-        manifest['paragraphs'] = paragraphs + ['{output_text_1}']
-    nodes.insert(0, {'agent': 'FILE', 'task': f'Leia o arquivo "{source}"',
-                     'steps': [{'action': 'read_file', 'params': {'path': source}}]})
-    node['depends_on'] = 1
+        manifest['paragraphs'] = paragraphs + ['']
+    if reads:                         # o modelo já propôs a leitura: o documento passa a depender dela
+        nodes.remove(node)
+        nodes.append(node)
+        reads = [i for i, n in enumerate(nodes, 1) if n is not node]
+        marker = '{output_text_%d}' % reads[0]
+        node.pop('requires', None)
+        node['depends_on'] = reads[0]
+    else:
+        nodes.insert(0, {'agent': 'FILE', 'task': f'Leia o arquivo "{source}"',
+                         'steps': [{'action': 'read_file', 'params': {'path': source}}]})
+        marker = '{output_text_1}'
+        node['depends_on'] = 1
+    if isinstance(manifest.get('blocks'), list):
+        manifest['blocks'][-1]['text'] = marker
+    else:
+        manifest['paragraphs'][-1] = marker
 
 
 def _compose_document_folder(contract, nodes):
@@ -471,6 +506,8 @@ def compile_goal(goal, session, *, budget, allow_models=False, conversation='', 
 _READ_REQUEST = re.compile(r"\b(?:leia|ler|lê|leitura|mostr\w*|veja|ver|confir\w*|verifi\w*|resum\w*|consult\w*|"
                            r"conteúdo|conteudo|o que (?:tem|está|esta|diz)|extra[ií]\w*)\b", re.I)
 _READ_ONLY = frozenset({'read_file'})
+_ARTIFACT_ACTIONS = frozenset({'create_document', 'create_workbook', 'create_source_report', 'create_project',
+                               'edit_project'})
 
 
 def _refuse_read_only_for_effect(goal, nodes):
@@ -482,6 +519,10 @@ def _refuse_read_only_for_effect(goal, nodes):
     actions = [step.get('action') for node in nodes for step in node.get('steps') or () if isinstance(step, dict)]
     if actions and all(action in _READ_ONLY for action in actions) and not _READ_REQUEST.search(goal):
         raise ValueError('O plano só lê arquivos; a ação pedida não tem etapa executável aqui. Nada foi alterado.')
+    # "Leia X e resuma em um documento Markdown": ler não entrega o documento (eval v2, V09)
+    from core.goal import Goal
+    if Goal.parse(goal).intent == 'deliver_artifact' and not set(actions) & _ARTIFACT_ACTIONS:
+        raise ValueError('O plano não produz o artefato pedido; nada foi entregue.')
 
 
 def model_patch(goal, state, *, budget, session):
