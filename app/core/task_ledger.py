@@ -257,8 +257,9 @@ class TaskLedger:
             **({"predecessors": list(predecessors)} if predecessors else {}),
         }})
 
-    def note(self, task_id: str, kind: str, **data) -> None:
-        self._write(task_id, {"type": "note", "kind": kind, **data})
+    def note(self, task_id: str, kind: str, *, required: bool = False, **data) -> None:
+        """required=True: a nota precede um efeito externo e falhar em gravá-la impede o efeito."""
+        self._write(task_id, {"type": "note", "kind": kind, **data}, required=required)
 
     def node_output(self, task_id: str, payload: dict, digest: str) -> None:
         """Checkpoint de referências de saída. Falha impede anunciar retomada segura."""
