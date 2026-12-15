@@ -36,7 +36,35 @@ def produced_outputs(action, params, result):
     path = files[0] if len(files) == 1 else (folder if not files else None)
     if path is None and not files and isinstance(declared, str):
         path = declared
-    return {'path': path, 'folder': folder, 'files': files[0] if len(files) == 1 else None}
+    text = None
+    if action == 'read_file' and isinstance(result.get('result'), str) and len(result['result']) <= TEXT_LIMIT:
+        text = result['result']      # dado lido e conferido; só entra em parágrafo de documento, nunca em caminho
+    return {'path': path, 'folder': folder, 'files': files[0] if len(files) == 1 else None, 'text': text}
+
+
+TEXT_LIMIT = 20_000
+SOURCE_CONTENT = re.compile(r'\b(?:conte[uú]do|texto)\s+(?:integral\s+)?(?:do\s+arquivo|lido)\b', re.I)
+
+
+def _text_reference_error(nodes):
+    """`{output_text_N}` só no manifesto de create_document e só citando um nó read_file."""
+    from core.headless_plan import TEXT_OUTPUT
+    for node in nodes:
+        for step in node.get('steps') or ():
+            if not isinstance(step, dict):
+                continue
+            params = step.get('params') if isinstance(step.get('params'), dict) else {}
+            outside = {key: value for key, value in params.items() if key != 'manifest'}
+            inside = json.dumps(params.get('manifest'), ensure_ascii=False, default=str)
+            if TEXT_OUTPUT.search(json.dumps(outside, ensure_ascii=False, default=str)) or (
+                    TEXT_OUTPUT.search(inside) and step.get('action') != 'create_document'):
+                return 'Texto lido só pode entrar no conteúdo de um documento.'
+            for number in TEXT_OUTPUT.findall(inside):
+                index = int(number)
+                source = nodes[index - 1] if 1 <= index <= len(nodes) else None
+                if not source or [s.get('action') for s in source.get('steps') or ()] != ['read_file']:
+                    return 'Texto lido precisa vir de uma leitura verificada.'
+    return ''
 
 
 def _produced(kind, value):
@@ -85,6 +113,9 @@ def prepare(request):
     if not validation.approved:
         raise ValueError(validation.feedback())
     nodes = deepcopy(plan['subtasks'])
+    misuse = _text_reference_error(nodes)
+    if misuse:
+        raise ValueError(misuse)
     from core.handoff import check as check_handoff
     for node in nodes:
         mismatch = check_handoff(goal, node)
@@ -187,13 +218,18 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
                 if result.get('effect_started') is False and result.get('outcome') == 'pre_effect_failure':
                     raise UnavailableBeforeEffect(result.get('failure_reason') or 'pre_effect_failure')
                 raise LedgerUnavailable('Etapa sem resultado independente completo: ' + str(result.get('status', 'unverified')))
+            # Como no desktop (controller): a evidência verificada fica no run, para que a regra
+            # "compor só depois de ler a origem" (artifact_source_error) enxergue a leitura feita.
+            run.evidence.append(result)
             return {**result, 'produced': produced_outputs(action, params, result)}
 
         def receipt(result, action=action):
             params = used.get('params', step['params'])
             # Não persiste textos de arquivos nem respostas completas.
+            produced = dict(result.get('produced') or produced_outputs(action, params, result))
+            produced.pop('text', None)   # o recibo persistente nunca guarda o texto lido; a retomada relê
             value = {'artifacts': result.get('artifacts', {}), 'source_evidence': result.get('source_evidence', {}),
-                     'produced': result.get('produced') or produced_outputs(action, params, result)}
+                     'produced': produced}
             paths = list(value['artifacts'].get('files') or [])
             if value['artifacts'].get('folder'):
                 paths.append(value['artifacts']['folder'])
@@ -290,6 +326,35 @@ def _deliver_requested(run, values, ledger, task_id, cancelled):
 def _handoffs(nodes, values):
     from core.handoff import summary
     return summary(nodes, values)
+
+
+def _compose_source_content(contract, nodes):
+    """"Leia X e crie um documento com o conteúdo do arquivo": o host lê antes e passa o texto como dado.
+
+    Sem isso o planejador compunha sem ter lido e o runtime recusava (artifact_source_error). Resumo ou análise
+    não entram aqui: exigem o modelo depois da leitura.
+    """
+    from pathlib import Path
+    if (contract.intent != 'deliver_artifact' or len(contract.sources) != 1 or len(nodes) != 1
+            or not SOURCE_CONTENT.search(contract.original)):
+        return
+    node = nodes[0]
+    if node['agent'] != 'CODE' or len(node['steps']) != 1 or node['steps'][0]['action'] != 'create_document':
+        return
+    source = contract.sources[0]
+    if not Path(source).is_file():
+        return
+    manifest = node['steps'][0].get('params', {}).get('manifest')
+    if not isinstance(manifest, dict):
+        return
+    if isinstance(manifest.get('blocks'), list):
+        manifest['blocks'].append({'type': 'paragraph', 'text': '{output_text_1}'})
+    else:
+        paragraphs = manifest.get('paragraphs') if isinstance(manifest.get('paragraphs'), list) else []
+        manifest['paragraphs'] = paragraphs + ['{output_text_1}']
+    nodes.insert(0, {'agent': 'FILE', 'task': f'Leia o arquivo "{source}"',
+                     'steps': [{'action': 'read_file', 'params': {'path': source}}]})
+    node['depends_on'] = 1
 
 
 def _compose_document_folder(contract, nodes):
@@ -392,6 +457,7 @@ def compile_goal(goal, session, *, budget, allow_models=False, conversation='', 
                     node[key] = deepcopy(sub[key])
             nodes.append(node)
         _compose_document_folder(contract, nodes)
+        _compose_source_content(contract, nodes)
         from core.handoff import build as build_handoff
         for node in nodes:
             node['handoff'] = build_handoff(goal, contract, node, budget)

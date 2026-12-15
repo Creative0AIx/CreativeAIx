@@ -4,7 +4,9 @@ import json
 import re
 
 # Só artefatos estruturados de um nó anterior; texto lido nunca vira parâmetro de efeito.
-STRUCTURED_OUTPUT = re.compile(r"\{output_(path|folder|files)_(\d+)\}")
+# `text` só vale no manifesto de create_document e só de um nó read_file (conferido em headless.prepare)
+STRUCTURED_OUTPUT = re.compile(r"\{output_(path|folder|files|text)_(\d+)\}")
+TEXT_OUTPUT = re.compile(r"\{output_text_(\d+)\}")
 ANY_OUTPUT = re.compile(r"\{output_[^{}]*\}")
 
 
