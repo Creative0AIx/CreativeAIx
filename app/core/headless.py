@@ -85,7 +85,11 @@ def prepare(request):
     if not validation.approved:
         raise ValueError(validation.feedback())
     nodes = deepcopy(plan['subtasks'])
+    from core.handoff import check as check_handoff
     for node in nodes:
+        mismatch = check_handoff(goal, node)
+        if mismatch:
+            raise ValueError(mismatch)
         steps = node.get('steps')
         if not isinstance(steps, list) or not 1 <= len(steps) <= 40:
             raise ValueError('Cada nó deve declarar de 1 a 40 passos.')
@@ -251,6 +255,7 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
             'nodes': sorted(values), 'actions': run.runtime.actions,
             'artifacts': [value.get('artifacts', {}) for value in values.values()],
             'exported': exported,
+            'handoffs': _handoffs(nodes, values),
             'paid_calls': 0 if budget is None or budget.calls == 0 else None,
             'model_usage': {'admitted_calls': budget.calls if budget else 0,
                             'scope': 'current_process; persistent admission remains task-wide',
@@ -282,6 +287,11 @@ def _deliver_requested(run, values, ledger, task_id, cancelled):
     return [{key: proof[key] for key in ('path', 'size', 'sha256', 'method') if key in proof} for proof in proofs]
 
 
+def _handoffs(nodes, values):
+    from core.handoff import summary
+    return summary(nodes, values)
+
+
 def _compose_document_folder(contract, nodes):
     """Completa apenas uma entrega simples com criação explícita de pasta no pedido."""
     import re
@@ -292,7 +302,7 @@ def _compose_document_folder(contract, nodes):
     if contract.intent != 'deliver_artifact' or not contract.destination or len(nodes) != 1:
         return
     node = nodes[0]
-    if len(node['steps']) != 1 or node['steps'][0]['action'] != 'create_document':
+    if len(node['steps']) != 1 or node['steps'][0]['action'] not in ('create_document', 'create_workbook'):
         return
     match = re.match(r'^\s*((?:crie|cria)\s+a\s+pasta\s+"([^"\r\n]+)")\s+e,?\s+dentro\s+dela,?\s+',
                      contract.original, re.I)
@@ -382,6 +392,9 @@ def compile_goal(goal, session, *, budget, allow_models=False, conversation='', 
                     node[key] = deepcopy(sub[key])
             nodes.append(node)
         _compose_document_folder(contract, nodes)
+        from core.handoff import build as build_handoff
+        for node in nodes:
+            node['handoff'] = build_handoff(goal, contract, node, budget)
         result = {'goal': goal, 'session': session, 'plan': {'subtasks': nodes}}
         prepare(result)
         _refuse_read_only_for_effect(goal, nodes)

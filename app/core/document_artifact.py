@@ -22,7 +22,8 @@ def requested_format(task):
     # também pede o formato; renomear/mover arquivo não (não cita documento/relatório com verbo de conteúdo).
     revision = re.search(r"\b(?:acrescent|ajust|corrij|corrig|revis|reescrev|atualiz)\w*\b[^.;\n]{0,40}?"
                          r"\b(?:documento|relat[oó]rio)\b", task, re.I)
-    if not revision and not re.search(r"\b(cri\w*|ger\w*|produz\w*|elabor\w*|entreg\w*|faça|quero|preciso|analise|audite)\b", task, re.I):
+    # "resuma em um documento Markdown na pasta X" também é entrega (eval v2, V09)
+    if not revision and not re.search(r"\b(cri\w*|ger\w*|produz\w*|elabor\w*|entreg\w*|resum\w*|faça|quero|preciso|analise|audite)\b", task, re.I):
         return ""
     found = requested_formats(task)
     if len(found) == 1:
@@ -39,7 +40,9 @@ _FORMAT_WORDS = (
     # "em PDF e Word" pedia os dois e saía só PDF (geração real, 08/12/2026)
     ("docx", r"\bdocx\b|\b(?:documento|arquivo|formato)\s+(?:do\s+|em\s+)?word\b|\bno\s+word\b|\bem\s+word\b"
              r"|\bpdf\s*(?:e|ou|/|\+)\s*(?:em\s+|no\s+)?(?P<at>word)\b|\bword\s*(?:e|ou|/|\+)\s*(?:em\s+)?pdf\b"),
-    ("xlsx", r"\bxlsx\b"),
+    # "planilha Excel" sem a extensão saía "verified" com a planilha só no armazenamento gerenciado (eval v2, V08)
+    ("xlsx", r"\bxlsx\b|\bplanilha\s+(?:do\s+|em\s+|no\s+)?excel\b|\b(?:arquivo|formato)\s+(?:do\s+|em\s+)?excel\b"
+             r"|\bem\s+excel\b"),
     ("pptx", r"\bpptx\b|\bpower\s*point\b|\bapresenta[cç][aã]o\s+(?:de\s+|em\s+)?slides\b"),
     ("md", r"\bmarkdown\b|\bem\s+md\b"),          # "README.md" num projeto é código
     # CSV e JSON só como exportação de um relatório/documento/tabela: "crie um JSON de configuração" é código
