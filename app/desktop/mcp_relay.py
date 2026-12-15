@@ -42,9 +42,10 @@ class Relay:
     `approve(summary, steps) -> bool`: janela de aprovação do app."""
 
     def __init__(self, settings: dict, handle: Callable[[dict], Optional[dict]],
-                 approve: Callable[[str, list], bool], connect=None):
-        self._url = settings["url"].replace("https://", "wss://", 1) + "/connect"
-        self._secret = settings["secret"]
+                 approve: Callable[[str, list], bool], connect=None,
+                 reload: Optional[Callable[[], Optional[dict]]] = None):
+        self._apply(settings)
+        self._reload = reload
         self._handle, self._approve = handle, approve
         self._connect = connect
         self._stop = threading.Event()
@@ -53,6 +54,10 @@ class Relay:
         self._socket = None
         self.connected = False
         self._thread: Optional[threading.Thread] = None
+
+    def _apply(self, settings: dict) -> None:
+        self._url = settings["url"].replace("https://", "wss://", 1) + "/connect"
+        self._secret = settings["secret"]
 
     def start(self) -> "Relay":
         self._thread = threading.Thread(target=self._loop, daemon=True, name="mcp-relay")
@@ -81,6 +86,10 @@ class Relay:
         backoff = 1
         while not self._stop.is_set():
             try:
+                if self._reload is not None:      # novo deploy ou subdomínio trocado: vale sem reiniciar o app
+                    fresh = self._reload()
+                    if fresh is not None:
+                        self._apply(fresh)
                 self._socket = self._open()
             except Exception as error:
                 print(f"[mcp-relay] sem conexão com o relé: {type(error).__name__}")
@@ -179,7 +188,7 @@ def start(running_gateway) -> Optional[Relay]:
         except ToolRefused:
             return False
     try:
-        return Relay(settings, mcp_server.handle, approve).start()
+        return Relay(settings, mcp_server.handle, approve, reload=load_settings).start()
     except Exception as error:
         print(f"[mcp-relay] indisponível: {type(error).__name__}")
         return None

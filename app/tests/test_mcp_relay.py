@@ -113,6 +113,23 @@ class RelayClientTests(unittest.TestCase):
         time.sleep(0.1)
         self.assertEqual([t for t in sockets[0].sent if t != "ping"], [])
 
+    def test_reconnect_uses_updated_settings(self):
+        sockets, opened = [], []
+        fresh = {"url": "https://mcp.novo.workers.dev", "secret": "n" * 48}
+
+        def connect(url, secret):
+            opened.append((url, secret))
+            socket = FakeSocket()
+            sockets.append(socket)
+            return socket
+        relay = mcp_relay.Relay(SETTINGS, lambda m: None, lambda s, st: False, connect=connect,
+                                reload=lambda: fresh if opened else None).start()
+        self.addCleanup(relay.close)
+        self.assertTrue(wait(lambda: sockets))
+        sockets[0].incoming.put(None)
+        self.assertTrue(wait(lambda: len(opened) >= 2, seconds=8))
+        self.assertEqual(opened[1], ("wss://mcp.novo.workers.dev/connect", "n" * 48))
+
     def test_reconnects_after_drop(self):
         relay, sockets, opened = self.make()
         sockets[0].incoming.put(None)
