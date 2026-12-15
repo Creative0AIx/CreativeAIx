@@ -208,6 +208,44 @@ class WebBridge(Bridge):
         done.wait(timeout)
         return box.get("v")
 
+    def present_mcp_approval(self, token: str, summary: str, steps: list):
+        """Janela nativa (fora da página web) para um pedido do MCP; só o clique resolve o token do gateway.
+        Devolve uma função que fecha a janela (prazo esgotado ou resposta dada)."""
+        holder: dict = {}
+
+        def show() -> None:
+            from desktop import mcp_gateway
+            box = QMessageBox(self._main_view)
+            box.setWindowTitle("Creative AIx — pedido pelo MCP")
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setText(summary)
+            box.setInformativeText("\n\n".join(steps))
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            allow = box.addButton("Aprovar", QMessageBox.ButtonRole.AcceptRole)
+            deny = box.addButton("Recusar", QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(deny)
+            box.setEscapeButton(deny)
+            box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+            box.setModal(False)
+
+            def done(_result) -> None:
+                gateway = getattr(self, "_mcp_gateway", None)
+                if gateway is not None:
+                    gateway.approvals.resolve(token, box.clickedButton() is allow)
+            box.finished.connect(done)
+            holder["box"] = box
+            if self._main_view is not None:
+                Bridge.restoreMain(self)
+            box.show()
+            box.raise_()
+            box.activateWindow()
+
+        self._on_gui(show)
+
+        def close() -> None:
+            self._on_gui(lambda: holder.get("box") is not None and holder["box"].isVisible() and holder["box"].done(0))
+        return close
+
     def attach_mini(self, view) -> None:
         self._mini_view = view
 
@@ -569,6 +607,10 @@ def run() -> int:
         bridge.attach_mini(mini)
         bridge.attach_main(main)
         server.attach(Dispatcher(bridge, RPC_METHODS | HOST_METHODS))
+        from desktop import mcp_gateway
+        bridge._mcp_gateway = mcp_gateway.start(bridge, bridge.present_mcp_approval)
+        if bridge._mcp_gateway is not None:
+            app.aboutToQuit.connect(bridge._mcp_gateway.close)
         app.aboutToQuit.connect(lambda: _shutdown(bridge))
         print(f"[desktop] nucleo pronto em {time.perf_counter() - started:.2f} s")
 

@@ -185,6 +185,12 @@ execution:
   # enforce desde 2026-11-10: em shadow uma mensagem foi enviada varias vezes a uma pessoa real.
   authorization: enforce
 
+# Gateway MCP (desktop/mcp_gateway.py): Claude Desktop, Claude Code, Codex e outros clientes usam a
+# plataforma pelo app aberto (python app/mcp_server.py --gateway). So loopback com token; toda mudanca pede
+# aprovacao numa janela do app; aprovar planos, promover, chaves e seguranca nunca passam pelo MCP.
+mcp:
+  gateway: true
+
 # Claude Code e Codex como agentes do app (core/coding_agents.py). Usam a sessao que voce ja fez nas
 # CLIs oficiais; o app nunca pede, le nem guarda chave ou token. Trabalham so na pasta de projeto
 # que voce cita no pedido, nunca na pasta do proprio Creative AIx.

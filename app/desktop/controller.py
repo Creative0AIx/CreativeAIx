@@ -222,8 +222,9 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             self._run_id += 1
             run_id = self._run_id
 
-        if source == "voice":
-            # A interface observa; a execução não depende de uma chamada de volta do React.
+        if source in ("voice", "mcp"):
+            # A interface observa; a execução não depende de uma chamada de volta do React. Pedido vindo do
+            # MCP (já aprovado pela pessoa na janela do app) aparece na conversa como se tivesse sido digitado.
             bus.emit("voice_command", {"text": task, "heard": heard, "executing": True,
                                        "run_id": run_id, "session_id": self.session.id})
 
