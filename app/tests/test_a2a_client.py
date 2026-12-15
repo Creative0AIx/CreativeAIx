@@ -1,9 +1,11 @@
 """Piloto A2A em loopback: consentimento, ledger, reconciliação, cancelamento, verificação e recusa de host externo."""
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.a2a_client import A2ADelegation, A2ADenied, endpoint_allowed
 from core.task_ledger import LedgerUnavailable, TaskLedger
 from scripts.pilot_a2a import LoopbackPeer, scenarios
