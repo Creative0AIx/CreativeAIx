@@ -121,7 +121,13 @@ def select(items, query: str, *, session: str | None, today: date, k: int = 3, a
     want = _words(query)
     scored = []
     for item in allowed:
-        overlap = len(want & _words(item.text))
+        terms = _words(item.text)
+        # Uma preferência monetária pode citar apenas a unidade. Exigir também
+        # um assunto em comum evita recuperar a nota por moeda isoladamente.
+        if item.kind == "usuario" and "moeda" in want and (want - {"moeda"}) & terms:
+            if re.search(r"\bem (?:reais|dolares|euros|brl|usd|eur)\b", _fold(item.text)):
+                terms.add("moeda")
+        overlap = len(want & terms)
         if overlap >= min_overlap:
             scored.append((overlap, item.id, item))
     scored.sort(key=lambda row: (-row[0], row[1]))

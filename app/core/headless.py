@@ -277,6 +277,34 @@ def _deliver_requested(run, values, ledger, task_id, cancelled):
     return [{key: proof[key] for key in ('path', 'size', 'sha256', 'method') if key in proof} for proof in proofs]
 
 
+def _compose_document_folder(contract, nodes):
+    """Completa apenas uma entrega simples com criação explícita de pasta no pedido."""
+    import re
+    from pathlib import Path
+    from core.artifact_export import check_destination
+    from core.file_contracts import direct_steps
+
+    if contract.intent != 'deliver_artifact' or not contract.destination or len(nodes) != 1:
+        return
+    node = nodes[0]
+    if len(node['steps']) != 1 or node['steps'][0]['action'] != 'create_document':
+        return
+    match = re.match(r'^\s*((?:crie|cria)\s+a\s+pasta\s+"([^"\r\n]+)")\s+e,?\s+dentro\s+dela,?\s+',
+                     contract.original, re.I)
+    if not match or match[2] != contract.destination or contract.sources:
+        return
+    steps = direct_steps(match[1])
+    if not steps:
+        return
+    destination = Path(contract.destination)
+    check_destination(str(destination.parent))
+    if destination.exists():
+        check_destination(str(destination))
+        return
+    nodes.insert(0, {'agent': 'FILE', 'task': match[1], 'steps': steps})
+    node['depends_on'] = 1
+
+
 def compile_goal(goal, session, *, budget, allow_models=False, conversation='', maestro=None, agents=None):
     """O mesmo Maestro/agentes propõe passos; a admissão continua nas políticas do executor."""
     from core.goal import Goal
@@ -348,6 +376,7 @@ def compile_goal(goal, session, *, budget, allow_models=False, conversation='', 
                 if key in sub:
                     node[key] = deepcopy(sub[key])
             nodes.append(node)
+        _compose_document_folder(contract, nodes)
         result = {'goal': goal, 'session': session, 'plan': {'subtasks': nodes}}
         prepare(result)
         return result

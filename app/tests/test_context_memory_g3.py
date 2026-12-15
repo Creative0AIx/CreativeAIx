@@ -206,12 +206,36 @@ class BenchmarkV2Tests(unittest.TestCase):
         self.assertEqual(curve[0.0]["respondiveis_perdidas"], "0/18")
 
     def test_memory_never_leaks_and_embeddings_not_simulated(self):
+        self.assertNotIn("embeddings", self.report["resultados"])
+        self.assertNotIn("rrf_embeddings", self.report["resultados"])
         self.assertEqual(self.report["memoria"]["vazamentos"], 0)
         by_cat = {(c["categoria"], c["sessao"]): c for c in self.report["memoria"]["casos"]}
+        self.assertEqual(self.report["memoria"]["acertos"], "6/6")
         self.assertIsNone(by_cat[("acesso_cruzado", "A")]["obtido"])
         self.assertEqual(by_cat[("acesso_cruzado", "B")]["obtido"], "atlas-b")
         self.assertEqual(self.report["embeddings"]["modo"], "fallback_lexical")
         self.assertIn("pendente", self.report["embeddings"]["validacao"])
+
+    def test_local_model_adds_both_rankers(self):
+        model = mock.Mock(version="fixture", dim=2)
+        model.encode.side_effect = lambda texts: [[1, 0] if "azul" in t else [0, 1] for t in texts]
+        notes = {"a": {"title": "verde", "text": ""}, "b": {"title": "azul", "text": ""}}
+        self.assertEqual(self.bench.SemanticRanker(notes, model)("azul"), ["b", "a"])
+        with mock.patch("core.embeddings.backend", return_value=model):
+            report = self.bench.run_v2()
+        self.assertEqual(report["embeddings"]["versao"], "fixture")
+        for name in ("embeddings", "rrf_embeddings"):
+            self.assertIn("recall@3", report["resultados"][name])
+        self.assertEqual(report["resultados"]["atual"]["mrr"], self.report["resultados"]["atual"]["mrr"])
+
+    def test_invalid_query_vector_cannot_produce_a_ranking(self):
+        model = mock.Mock(version="fixture", dim=2)
+        model.encode.return_value = [[1, 0]]
+        rank = self.bench.SemanticRanker({"a": {"title": "a", "text": ""}}, model)
+        for vector in ([0, 0], [1], [float("nan"), 1]):
+            model.encode.return_value = [vector]
+            with self.assertRaises(ValueError):
+                rank("consulta")
 
 
 if __name__ == "__main__":

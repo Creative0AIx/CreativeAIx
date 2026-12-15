@@ -61,7 +61,7 @@ def _xml(archive, name):
 
 def pdf_window(raw, start, count):
     from PySide6.QtPdf import QPdfDocument
-    from core.document_artifact import _application
+    from core.document_artifact import _application, pdf_page_text
     _application()
     from shiboken6 import delete
     with TemporaryDirectory(prefix='caix-pdf-window-') as temporary:
@@ -78,7 +78,7 @@ def pdf_window(raw, start, count):
                 raise DocumentWindowError(f'página inicial fora do documento ({total} páginas)')
             units, cut = [], False
             for index in range(start - 1, min(total, start - 1 + count)):
-                text = document.getAllText(index).text()
+                text = pdf_page_text(document, index)
                 cut = cut or len(text) > MAX_UNIT_CHARS
                 units.append((f'página {index + 1}', text[:MAX_UNIT_CHARS]))
             return TextWindow(tuple(units), cut or start != 1 or start - 1 + len(units) < total, total)

@@ -1,4 +1,4 @@
-"""Comparação offline (sem custo, sem embeddings) de rankers de procedimentos curados (G3).
+"""Comparação offline de rankers de procedimentos curados (G3).
 
 Rankers sobre vault/30 Tarefas de referencia:
   lexical  core.brain.reference_score (sobreposição, cobertura, termos do caminho)
@@ -6,7 +6,8 @@ Rankers sobre vault/30 Tarefas de referencia:
   atual    lexical + 0.08/(1+posição bm25), a fórmula de find_references hoje
   rrf      Reciprocal Rank Fusion (k=60) das posições lexical e bm25
 Métricas: Recall@1, Recall@3 e MRR no corpus PT-BR de desenvolvimento (tests/fixtures/retrieval_ptbr.json).
-Uso: python app/scripts/retrieval_benchmark.py [--output arquivo.json]
+Uso: python app/scripts/retrieval_benchmark.py [--v2] [--output arquivo.json]
+Com --v2, um modelo local configurado acrescenta cosseno e RRF lexical/BM25/semântico.
 """
 from __future__ import annotations
 
@@ -166,12 +167,33 @@ def _ndcg3(ranking, expected):
     return 0.0
 
 
+class SemanticRanker:
+    def __init__(self, notes, model):
+        from core.embeddings import VectorIndex
+        self.model = model
+        self.index = VectorIndex(model.version, model.dim)
+        texts = [note["title"] + " " + note["text"] for note in notes.values()]
+        for key, vector in zip(notes, self.encode(texts), strict=True):
+            self.index.upsert(key, vector)
+
+    def encode(self, texts):
+        from math import isfinite
+        for vector in self.model.encode(texts):
+            if len(vector) != self.model.dim or not all(map(isfinite, vector)) or not any(vector):
+                raise ValueError("Vetor inválido no benchmark semântico.")
+            yield vector
+
+    def __call__(self, query):
+        vector, = self.encode([query])
+        return [key for key, _ in self.index.search(vector, k=len(self.index.rows))]
+
+
 def run_v2(corpus_path: Path = CORPUS_V2, vault: Path = VAULT) -> dict:
     """Corpus estendido: métricas por ranker e por categoria, abstenção, contexto irrelevante, latência e
     memórias tipadas (contradição, acesso cruzado, sem origem, pessoal). Embeddings: só se houver modelo local."""
     import time
     from datetime import date
-    from core.embeddings import status as embedding_status
+    from core import embeddings
     from core.memory_types import MemoryItem, select
     data = json.loads(corpus_path.read_text(encoding="utf-8"))
     notes = load_notes(vault)
@@ -180,6 +202,17 @@ def run_v2(corpus_path: Path = CORPUS_V2, vault: Path = VAULT) -> dict:
         raise SystemExit("Corpus v2 aponta para notas inexistentes: " + ", ".join(sorted(set(missing))))
     bm25, ngram = Bm25(notes), Ngram(notes)
     names = ("lexical", "bm25", "atual", "rrf", "ngram", "rrf_ngram")
+    model = embeddings.backend()
+    if model is not None:
+        started = time.perf_counter()
+        semantic = SemanticRanker(notes, model)
+        names += ("embeddings", "rrf_embeddings")
+        emb = {"modo": "embeddings", "versao": model.version, "dimensao": model.dim,
+               "indexacao_ms": round(1000 * (time.perf_counter() - started), 3),
+               "validacao": "comparação no corpus de desenvolvimento"}
+    else:
+        emb = {"modo": "fallback_lexical", "motivo": embeddings.status()["reason"],
+               "validacao": "pendente: sem modelo local de embeddings disponível"}
     rows = {name: [] for name in names}
     bests = []
     latency = {name: 0.0 for name in names}
@@ -201,6 +234,10 @@ def run_v2(corpus_path: Path = CORPUS_V2, vault: Path = VAULT) -> dict:
                 rankings[name] = rrf([lexical(query, notes), bm25(query)])
             elif name == "ngram":
                 rankings[name] = ngram(query)
+            elif name == "embeddings":
+                rankings[name] = semantic(query)
+            elif name == "rrf_embeddings":
+                rankings[name] = rrf([lexical(query, notes), bm25(query), semantic(query)])
             else:
                 rankings[name] = rrf([lexical(query, notes), bm25(query), ngram(query)])
             latency[name] += time.perf_counter() - t0
@@ -254,16 +291,13 @@ def run_v2(corpus_path: Path = CORPUS_V2, vault: Path = VAULT) -> dict:
         leaks += len(leak)
         mem_rows.append({"q": case["q"], "categoria": case["categoria"], "sessao": case["session"],
                          "esperado": case["esperado"], "obtido": got, "ok": ok})
-    emb = embedding_status()
     return {"consultas": len(data["consultas"]), "notas": len(notes), "limiar_abstencao": ABSTAIN_BELOW,
             "resultados": results, "curva_abstencao": curve,
             "nota_abstencao": "O limiar 0.25 registrado antes da medição descarta respondíveis demais; nenhum "
                               "limiar foi trocado depois do resultado: a curva mostra o custo de cada um.",
             "memoria": {"acertos": f"{mem_ok}/{len(data['consultas_memoria'])}", "vazamentos": leaks,
                         "casos": mem_rows},
-            "embeddings": {"modo": emb["mode"], "motivo": emb["reason"] or "modelo local disponível",
-                           "validacao": "pendente: sem modelo local de embeddings instalado e autorizado"
-                           if not emb["available"] else "executar comparação semântica"},
+            "embeddings": emb,
             "observacao": "Corpus de desenvolvimento conhecido pelo implementador; não é holdout independente."}
 
 

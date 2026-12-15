@@ -122,6 +122,12 @@ def strip_furniture(page, header="", footer=""):
     return page
 
 
+def pdf_page_text(document, index):
+    # QtPdf/PDFium marca o hífen na quebra de linha com U+FFFE. Restaurá-lo
+    # preserva a identidade de caminhos e símbolos sem ignorar pontuação.
+    return document.getAllText(index).text().replace("\ufffe", "-")
+
+
 def verify_pdf(path, texts=(), furniture=()):
     """Parsing e conteúdo conferidos por QtPdf, independente do renderizador."""
     from PySide6.QtPdf import QPdfDocument
@@ -134,7 +140,7 @@ def verify_pdf(path, texts=(), furniture=()):
         if document.load(str(path)) != QPdfDocument.Error.None_ or not 1 <= document.pageCount() <= 200:
             return False
         header, footer = (list(furniture) + ["", ""])[:2]
-        pages = [strip_furniture(document.getAllText(i).text(), header, footer) for i in range(document.pageCount())]
+        pages = [strip_furniture(pdf_page_text(document, i), header, footer) for i in range(document.pageCount())]
         actual = "".join(pages)
         # Sem espaços: o layout quebra tokens longos (caminhos, arquivo:linha) em células estreitas
         actual = re.sub(r"\s+", "", actual)
@@ -151,7 +157,7 @@ def _unprinted(path, texts, limit=8):
     try:
         if document.load(str(path)) != QPdfDocument.Error.None_:
             return ""
-        actual = "".join(document.getAllText(i).text() for i in range(document.pageCount()))
+        actual = "".join(pdf_page_text(document, i) for i in range(document.pageCount()))
     finally:
         document.close()
     lost = []
@@ -210,7 +216,7 @@ def read_pdf(path, max_chars=12000):
             raise ValueError("PDF inválido ou acima do limite de páginas.")
         parts, length = [], 0
         for index in range(document.pageCount()):
-            text = document.getAllText(index).text()
+            text = pdf_page_text(document, index)
             parts.append(text)
             length += len(text)
             if length > max_chars:

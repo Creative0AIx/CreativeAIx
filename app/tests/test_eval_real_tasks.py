@@ -7,6 +7,18 @@ from unittest.mock import patch
 
 
 class GraderCalibration(unittest.TestCase):
+    def test_compact_candidate_preserves_execution_notes(self):
+        from scripts.eval_real_tasks import evaluation_brain
+        with tempfile.TemporaryDirectory() as tmp:
+            brain = evaluation_brain(Path(tmp), "compact-rules")
+            try:
+                with patch.object(brain, "agent_notes", return_value="Regras:\nConferir o destino."):
+                    text = brain.context_for("FILE", "Crie uma pasta")
+                self.assertIn("Conferir o destino.", text)
+                self.assertLessEqual(len(text), 2200)
+            finally:
+                brain.store.close()
+
     def test_every_grader_accepts_the_golden_state_and_rejects_the_negative_one(self):
         from scripts.eval_real_tasks import calibrate
         result = calibrate()
@@ -66,6 +78,38 @@ class HeadlessMoveIsProven(unittest.TestCase):
 
 class HeadlessDeliversToRequestedFolder(unittest.TestCase):
     """Antes: a planilha ficava só no armazenamento gerenciado e o headless respondia "verified"."""
+
+    def test_missing_folder_step_is_composed_and_docx_is_reopened(self):
+        from unittest.mock import Mock
+        from core.headless import compile_goal, execute
+        from core.lab_budget import Budget
+        from core.task_ledger import TaskLedger
+        from scripts.eval_real_tasks import g_composed
+        base = Path(__file__).resolve().parents[1] / "memory" / "test_tmp"
+        base.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base) as tmp:
+            root = Path(tmp)
+            folder = root / "relatorios"
+            goal = f'Crie a pasta "{folder}" e, dentro dela, um documento DOCX com o título "Resumo".'
+            maestro, agent = Mock(), Mock()
+            maestro.analyze.return_value = {"subtasks": [{"agent": "CODE", "task": "Crie um DOCX"}]}
+            agent.plan.return_value = {"steps": [{"action": "create_document", "params": {
+                "format": "docx", "manifest": {"name": "resumo", "title": "Resumo",
+                                              "paragraphs": ["Conteúdo da entrega."]}}}]}
+            def compile_request(task):
+                return compile_goal(task, "s", budget=Budget(1, 60, 2, 10000, lambda: False),
+                                    allow_models=True, maestro=maestro, agents={"CODE": agent})
+            ordinary = compile_request(f'Crie um DOCX na pasta "{folder}".')
+            self.assertEqual(len(ordinary["plan"]["subtasks"]), 1)
+            request = compile_request(goal)
+            self.assertFalse(folder.exists())
+            self.assertEqual(request["plan"]["subtasks"][1]["depends_on"], 1)
+            ledger = TaskLedger(root / "ledger")
+            env = {"CREATIVE_AIX_ACTION_LOG": str(root / "a.jsonl"), "LOCALAPPDATA": str(root / "local")}
+            with patch.dict(os.environ, env), patch("core.task_ledger.get_ledger", return_value=ledger):
+                result = execute(request, ledger, "c01", budget=Budget(0, 60, 0, 0, lambda: False))
+            self.assertTrue(g_composed(root, result)["passed"], result)
+            self.assertEqual(len(compile_request(goal)["plan"]["subtasks"]), 1)
 
     def test_workbook_lands_in_the_requested_folder_with_proof(self):
         import hashlib

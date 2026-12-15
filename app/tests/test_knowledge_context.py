@@ -40,6 +40,15 @@ class KnowledgeContextTests(unittest.TestCase):
         self.assertEqual(len(packet.render(1)), 0)
         self.assertLessEqual(len(packet.render(400).encode('utf-8')), 400)
 
+    def test_provenance_only_lists_evidence_that_fit_the_prompt(self):
+        from core.knowledge_context import KnowledgePacket
+        packet = KnowledgePacket(({"source": "grande", "text": "x" * 3000},
+                                  {"source": "curta", "text": "Nexo"}), ())
+        with patch.object(self.brain, "knowledge_packet", return_value=packet):
+            result = self.brain.context_packet("FILE", "Nexo")
+        self.assertIn("curta", result.sources)
+        self.assertNotIn("grande", result.sources)
+
     def test_conflicts_abstain_instead_of_picking_claimed_newest(self):
         self.note('Nexo A', 'Orçamento Nexo aprovado: 9600.', fact_key='nexo.budget', fact_value='9600')
         self.note('Nexo B', 'Orçamento Nexo aprovado: 15000.', fact_key='nexo.budget', fact_value='15000', updated_at='2099-01-01')

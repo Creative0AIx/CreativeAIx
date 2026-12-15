@@ -376,16 +376,27 @@ def calibrate() -> dict:
 
 def _brain_base(root: Path, brain: str) -> Path:
     """Ablação: "factory" usa o vault de fábrica; "off" um Cérebro vazio (mesmo código, sem conhecimento)."""
-    if brain == "factory":
+    if brain in ("factory", "compact-rules"):
         return REPO / "vault"
     empty = root / "ledger" / "fabrica-vazia"
     empty.mkdir(parents=True, exist_ok=True)
     return empty
 
 
+def evaluation_brain(root, mode):
+    """Candidata isolada da configuração do app. Mantém as notas integrais do modo full."""
+    from core.brain import Brain
+
+    class CompactRulesBrain(Brain):
+        def context_for(self, agent, task, compact=False):
+            return self.context_packet(agent, task, compact=True, preserve_rules=True).render()
+
+    cls = CompactRulesBrain if mode == "compact-rules" else Brain
+    return cls(str(_brain_base(root, mode)), str(root / "ledger" / "pessoal"))
+
+
 def run_trial(task: Task, budget, *, allow_models: bool, brain: str = "factory") -> dict:
     from unittest.mock import patch
-    from core.brain import Brain
     from core.cli_context import conversation_context
     from core.headless import compile_goal, execute
     from core.lab_budget import budget_scope
@@ -399,13 +410,12 @@ def run_trial(task: Task, budget, *, allow_models: bool, brain: str = "factory")
         goal = task.goal.format(root=root)
         calls0, spent0, started = budget.calls, budget.spent, time.monotonic()
         outcome, error, detail = {"status": "error"}, None, ""
-        empty = root / "ledger" / "pessoal"
         with patch.dict(os.environ, {"CREATIVE_AIX_ACTION_LOG": str(root / "ledger" / "actions.jsonl"),
                                      "LOCALAPPDATA": str(root / "ledger" / "local"), "HF_HUB_OFFLINE": "1",
                                      "TRANSFORMERS_OFFLINE": "1"}), \
              patch("core.task_ledger.get_ledger", return_value=ledger), \
              patch("core.artifact_builder._default_root", return_value=root / "_projetos_gerenciados"), \
-             patch("core.brain.get_brain", return_value=Brain(str(_brain_base(root, brain)), str(empty))):
+             patch("core.brain.get_brain", return_value=evaluation_brain(root, brain)):
             try:
                 request = compile_goal(goal, "eval-" + task.id, budget=budget, allow_models=allow_models,
                                        conversation=conversation_context(ledger, "eval-" + task.id))
@@ -493,7 +503,7 @@ def main(argv=None) -> int:
     parser.add_argument("--price-in", type=float, help="US$ por milhão de tokens de entrada (página oficial)")
     parser.add_argument("--price-out", type=float, help="US$ por milhão de tokens de saída (página oficial)")
     parser.add_argument("--context", type=int, default=400000)
-    parser.add_argument("--brain", choices=("factory", "off"), default="factory",
+    parser.add_argument("--brain", choices=("factory", "off", "compact-rules"), default="factory",
                         help="ablação: off roda com o Cérebro vazio (mesmo harness, sem conhecimento)")
     parser.add_argument("--only", default="", help="ids separados por vírgula")
     parser.add_argument("--label", default="baseline")
