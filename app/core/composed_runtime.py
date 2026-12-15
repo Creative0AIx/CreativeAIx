@@ -15,6 +15,11 @@ class UnavailableBeforeEffect(RuntimeError):
     """Pré-condição comprovadamente indisponível antes de qualquer efeito."""
 
 
+class RefusedBeforeEffect(PermissionError):
+    """Recusa de política ou de contrato antes de qualquer efeito. É recusa, não falha de registro:
+    fica gravada como falha pré-efeito para que a retomada não a trate como estado incerto."""
+
+
 class StageOutcome(Enum):
     """Resultados do adaptador convencional sem recibo reutilizável."""
     FAILED = "failed"
@@ -136,6 +141,10 @@ def execute_graph(run, subtasks, stages, *, on_replan=lambda node, ordinal: None
                 checkpoint.record("graph_intent", node=node.id)
             try:
                 value = attempt(dict(inputs))
+            except RefusedBeforeEffect:
+                if checkpoint:
+                    checkpoint.record("graph_pre_effect_failure", node=node.id)
+                raise
             except UnavailableBeforeEffect as failure:
                 if checkpoint:
                     checkpoint.record("graph_pre_effect_failure", node=node.id)

@@ -5,7 +5,7 @@ import re
 import stat
 
 from core.action_policy import authorize
-from core.composed_runtime import Stage, UnavailableBeforeEffect, execute_graph, open_graph
+from core.composed_runtime import RefusedBeforeEffect, Stage, UnavailableBeforeEffect, execute_graph, open_graph
 from core.headless_plan import STRUCTURED_OUTPUT, output_references
 from core.plan_validator import validate_plan, validate_steps
 from core.run_context import RunContext
@@ -217,7 +217,7 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
             again = validate_steps(agent, node, [{'action': action, 'params': value}], goal)
             denied = authorize(agent, goal, action, value)
             if not again.approved or denied:
-                raise LedgerUnavailable('Valor materializado recusado pela política: ' + (denied or again.feedback()))
+                raise RefusedBeforeEffect('Valor materializado recusado pela política: ' + (denied or again.feedback()))
             return value
 
         used = {}  # parâmetros concretos da última tentativa, para o recibo desta etapa
@@ -228,7 +228,7 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
             if error and _consumes_sources(step['params'], nodes, tails, run.contract.sources, inputs):
                 error = ''   # o artefato recebe o texto realmente lido da origem, não um conteúdo presumido
             if error:
-                raise LedgerUnavailable(error)
+                raise RefusedBeforeEffect(error)      # nada foi executado: é recusa, não falha de registro
             from core.panorama import activity
             executor.current_agent = agent
             activity("execution", agent=agent, action=action, status="started")

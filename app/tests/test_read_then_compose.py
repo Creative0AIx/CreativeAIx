@@ -92,10 +92,13 @@ class ReadThenCompose(unittest.TestCase):
             "name": "resumo", "title": "Resumo", "paragraphs": ["Resumo presumido."]}}}
         request = self.compile(goal, step)
         self.assertEqual(len(request["plan"]["subtasks"]), 1)
-        from core.task_ledger import LedgerUnavailable
-        with self.assertRaises(LedgerUnavailable):
+        from core.composed_runtime import RefusedBeforeEffect
+        # Recusa antes do efeito é recusa (PermissionError), não falha de registro; o ledger a grava como pré-efeito
+        with self.assertRaises(RefusedBeforeEffect):
             self.execute(request)
         self.assertEqual(list(self.root.glob("*.md")), [])
+        events = [e.get("type") for e in self.ledger.events("v07")]
+        self.assertIn("graph_pre_effect_failure", str(self.ledger.events("v07")), events)
 
     def test_text_marker_outside_a_document_manifest_or_not_from_a_read_is_refused(self):
         from core.headless import prepare
@@ -158,7 +161,8 @@ class ModelProposedRead(ReadThenCompose):
         code.plan.return_value = {"steps": [doc_step(["Resumo presumido."])]}
         request = compile_goal(goal, "s", budget=Budget(1, 60, 4, 10000, lambda: False), allow_models=True,
                                maestro=maestro, agents={"FILE": file_agent, "CODE": code})
-        with self.assertRaises(LedgerUnavailable):
+        from core.composed_runtime import RefusedBeforeEffect
+        with self.assertRaises(RefusedBeforeEffect):
             execute(request, self.ledger, "presumido", budget=Budget(0, 60, 0, 0, lambda: False))
         self.assertEqual(list(self.root.glob("*.docx")), [])
 
