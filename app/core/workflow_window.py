@@ -22,15 +22,33 @@ def record_run(entry: dict, run_id: str, binding: str, replayed: bool, max_runs:
     return True
 
 
-def make_room(entries: dict, expired) -> bool:
+def make_room(entries: dict, now: float) -> bool:
     """Abre espaço removendo só registros vencidos (idade ou ambiente). Bloqueados e vigentes ficam.
 
-    expired(key, entry) decide com a mesma regra da seleção. Remove o mais antigo primeiro.
+    A coleção é compartilhada. Cada registro usa o validador do seu próprio contrato.
     """
     if len(entries) < MAX_ENTRIES:
         return True
-    stale = [(entry.get('verified_at') or 0, key) for key, entry in entries.items()
-             if isinstance(entry, dict) and entry.get('status') != 'blocked' and expired(key, entry)]
-    for _, key in sorted(stale)[:len(entries) - MAX_ENTRIES + 1]:
+    from core.learned_workflows import _entry_state, environment_version
+    from core.native_workflows import _state, environment
+    version = environment_version()
+    native_version = environment()
+    if not version or not native_version:
+        return False
+    stale = []
+    for key, entry in entries.items():
+        if not isinstance(entry, dict) or entry.get('status') == 'blocked':
+            continue
+        if entry.get('native_schema') == 1:
+            state = _state(entry, key, now, current_version=native_version)
+        else:
+            state = _entry_state(entry, key, version, now)
+        at = entry.get('verified_at')
+        if state == 'deprecated' and type(at) in (float, int) and 0 < at <= now:
+            stale.append((at, key))
+    needed = len(entries) - MAX_ENTRIES + 1
+    if len(stale) < needed:
+        return False
+    for _, key in sorted(stale)[:needed]:
         entries.pop(key)
-    return len(entries) < MAX_ENTRIES
+    return True

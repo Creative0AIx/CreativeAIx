@@ -157,8 +157,7 @@ def observe(data, task, plan, run, steps, *, success, replayed=False):
         return None
     if entry is None or prior_state == 'deprecated':
         from core.workflow_window import make_room
-        if entry is None and not make_room(
-                workflows, lambda k, e: _entry_state(e, k, version, now) == 'deprecated'):
+        if entry is None and not make_room(workflows, now):
             return None
         entry = workflows[key] = {**deepcopy(CONTRACT), 'id': key, 'template': template,
                                   'environment': version, 'status': 'observed',

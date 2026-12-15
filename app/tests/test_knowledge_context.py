@@ -49,6 +49,18 @@ class KnowledgeContextTests(unittest.TestCase):
         self.assertIn("curta", result.sources)
         self.assertNotIn("grande", result.sources)
 
+    def test_shadow_compares_selected_sources_without_exporting_text(self):
+        from scripts.replay_context import replay
+        self.note("Nexo A", "Projeto Nexo escolhido pela equipe de engenharia.")
+        self.note("Nexo B", "Projeto Nexo com revisão em março.")
+        candidate = dict(agent="FILE", baseline="file-v1", category="context", strategy="compact",
+                         max_sources=1, max_bytes=1000, hypothesis="Limitar fontes reduz o tamanho.")
+        report = replay(self.brain, ["Projeto Nexo"] * 2, candidate)
+        self.assertEqual([r["lost"] for r in report["rows"]], [1, 1])
+        self.assertNotIn("Nexo", json.dumps(report))
+        self.assertFalse(report["promotion"])
+        self.assertEqual(len(self.brain.knowledge_packet("FILE", "Projeto Nexo").evidence), 2)
+
     def test_conflicts_abstain_instead_of_picking_claimed_newest(self):
         self.note('Nexo A', 'Orçamento Nexo aprovado: 9600.', fact_key='nexo.budget', fact_value='9600')
         self.note('Nexo B', 'Orçamento Nexo aprovado: 15000.', fact_key='nexo.budget', fact_value='15000', updated_at='2099-01-01')

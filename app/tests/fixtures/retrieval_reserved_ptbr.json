@@ -1,0 +1,117 @@
+{
+  "schema": 2,
+  "descricao": "Consultas reservadas antes da comparação. Mesmas classes da v2, redação nova. Sem ajuste após medição.",
+  "consultas": [
+    {
+      "categoria": "sinonimo",
+      "q": "O programa em Python já está pronto. Ajuste o trecho que lança a exceção.",
+      "esperado": "Code/022 - Editar arquivo existente.md"
+    },
+    {
+      "categoria": "sinonimo",
+      "q": "Preciso de um Excel com o orçamento doméstico e uma visualização das despesas.",
+      "esperado": "Criar planilha de gastos com grafico.md"
+    },
+    {
+      "categoria": "sinonimo",
+      "q": "Escreva uma rotina em Python que mude os nomes de um lote de fotos.",
+      "esperado": "Criar script Python.md"
+    },
+    {
+      "categoria": "sinonimo",
+      "q": "Construa um site para divulgar um festival de teatro.",
+      "esperado": "Criar site sobre um tema.md"
+    },
+    {
+      "categoria": "sinonimo",
+      "q": "Quero abrir o Notepad do Windows.",
+      "esperado": "Desktop/001 - Abrir o Bloco de Notas.md"
+    },
+    {
+      "categoria": "sinonimo",
+      "q": "Use a calculadora para descobrir quanto dá 81 vezes 17.",
+      "esperado": "Desktop/018 - Calcular na calculadora.md"
+    },
+    {
+      "categoria": "sinonimo",
+      "q": "Feche a janela do aplicativo em primeiro plano.",
+      "esperado": "Desktop/030 - Fechar aplicativo.md"
+    },
+    {
+      "categoria": "sinonimo",
+      "q": "Mostre o painel de configurações do sistema Windows.",
+      "esperado": "Desktop/032 - Abrir configurações do Windows.md"
+    },
+    {
+      "categoria": "sinonimo",
+      "q": "Distribua os arquivos de Downloads de acordo com a extensão.",
+      "esperado": "File/001 - Organizar Downloads por tipo.md"
+    },
+    {
+      "categoria": "sinonimo",
+      "q": "Em que pasta está o arquivo proposta-final.pdf?",
+      "esperado": "File/009 - Encontrar arquivo por nome.md"
+    },
+    {
+      "categoria": "sinonimo",
+      "q": "Busque no Google a programação do museu.",
+      "esperado": "Pesquisar no Google.md"
+    },
+    {
+      "categoria": "sinonimo",
+      "q": "No YouTube procure aulas de teclado e reproduza o primeiro vídeo.",
+      "esperado": "Pesquisar no YouTube e abrir o primeiro.md"
+    },
+    {
+      "categoria": "follow_up",
+      "anterior": "Já abriu o Bloco de Notas.",
+      "q": "Digite ali um convite para a festa.",
+      "esperado": "Escrever conteúdo gerado no Bloco de Notas.md"
+    },
+    {
+      "categoria": "follow_up",
+      "anterior": "Gere uma planilha de gastos de viagem.",
+      "q": "Adicione uma visualização por categoria.",
+      "esperado": "Criar planilha de gastos com grafico.md"
+    },
+    {
+      "categoria": "follow_up",
+      "anterior": "Pesquise jardinagem no YouTube.",
+      "q": "Quero assistir ao primeiro da lista.",
+      "esperado": "Pesquisar no YouTube e abrir o primeiro.md"
+    },
+    {
+      "categoria": "follow_up",
+      "anterior": "Tenho um script Python existente.",
+      "q": "Corrija a função que quebrou.",
+      "esperado": "Code/022 - Editar arquivo existente.md"
+    },
+    {
+      "categoria": "artefato",
+      "q": "Recupere a planilha com gráfico de despesas do trimestre.",
+      "esperado": "Criar planilha de gastos com grafico.md"
+    },
+    {
+      "categoria": "artefato",
+      "q": "Altere o arquivo util.py do meu projeto sem criar outro.",
+      "esperado": "Code/022 - Editar arquivo existente.md"
+    },
+    {
+      "categoria": "sem_resposta",
+      "q": "Quem escreveu Dom Casmurro?",
+      "esperado": null
+    },
+    {
+      "categoria": "sem_resposta",
+      "q": "O que significa fotossíntese?",
+      "esperado": null
+    },
+    {
+      "categoria": "sem_resposta",
+      "q": "Quantas luas Marte possui?",
+      "esperado": null
+    }
+  ],
+  "memorias": [],
+  "consultas_memoria": []
+}

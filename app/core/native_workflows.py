@@ -87,7 +87,7 @@ def _shape(request):
     return {k: deepcopy(request[k]) for k in ('schema', 'contract', 'template', 'graph')}
 
 
-def _state(entry, key, now):
+def _state(entry, key, now, *, current_version=None):
     if not isinstance(entry, dict) or entry.get('native_schema') != 1 or entry.get('id') != key:
         return None
     shape = entry.get('shape')
@@ -108,7 +108,7 @@ def _state(entry, key, now):
         return None
     at = entry.get('verified_at')
     if (type(at) not in (int, float) or not 0 < at <= now or now - at > TTL
-            or entry.get('environment') != environment()):
+            or entry.get('environment') != (current_version or environment())):
         return 'deprecated'
     return status
 
@@ -167,7 +167,7 @@ def observe(data, task, plan, run, steps, *, success, replayed=False):
         return None
     if entry is None or prior == 'deprecated':
         from core.workflow_window import make_room
-        if entry is None and not make_room(entries, lambda k, e: _state(e, k, now) == 'deprecated'):
+        if entry is None and not make_room(entries, now):
             return None
         entry = entries[key] = {'native_schema': 1, 'id': key, 'shape': _shape(request),
             'environment': environment(), 'status': 'candidate', 'runs': [], 'bindings': [],

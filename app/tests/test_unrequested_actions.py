@@ -28,8 +28,8 @@ def fixed_llm(payload: dict):
     return lambda system, user: json.dumps(payload)
 
 
-def code_session() -> Session:
-    folder = tempfile.mkdtemp()
+def code_session(case: unittest.TestCase) -> Session:
+    folder = case.enterContext(tempfile.TemporaryDirectory())
     Path(folder, "index.html").write_text("<html></html>", encoding="utf-8")
     s = Session()
     s.remember_code(folder, ["index.html"])
@@ -51,31 +51,31 @@ class C1_CommentNeverActs(unittest.TestCase):
         llm = fixed_llm({"kind": "question", "task": "revisar o site e ajustar o layout",
                          "answer": "Que bom que gostou!", "target": "code"})
         for said in self.COMMENTS:
-            res = resolve(said, code_session(), llm=llm)
+            res = resolve(said, code_session(self), llm=llm)
             self.assertEqual(res["kind"], "question", said)
             self.assertNotIn("ajustar o layout", res["task"], said)
             self.assertTrue(res["answer"], said)
 
     def test_explicit_chat_kind_never_acts(self):
         llm = fixed_llm({"kind": "chat", "task": "trocar a cor para azul", "answer": "Também gosto!", "target": "code"})
-        res = resolve("gostei do azul", code_session(), llm=llm)
+        res = resolve("gostei do azul", code_session(self), llm=llm)
         self.assertEqual((res["kind"], res["answer"]), ("question", "Também gosto!"))
 
     def test_common_praise_is_answered_without_the_model(self):
         for said in ("legal, ficou bom", "que legal", "ficou lindo demais", "muito bom, valeu"):
-            res = resolve(said, code_session(), llm=no_llm)
+            res = resolve(said, code_session(self), llm=no_llm)
             self.assertEqual((res["kind"], res["via"]), ("question", "papo"), said)
 
     def test_a_command_mislabeled_as_question_still_acts(self):
         llm = fixed_llm({"kind": "question", "task": "trocar a cor dos botões para azul",
                          "answer": "Já está azul.", "target": "code"})
-        res = resolve("troca a cor dos botões pra azul", code_session(), llm=llm)
+        res = resolve("troca a cor dos botões pra azul", code_session(self), llm=llm)
         self.assertEqual(res["kind"], "continue")
         self.assertEqual(res["target"], "code")
 
     def test_a_real_question_is_still_answered(self):
         llm = fixed_llm({"kind": "question", "task": "", "answer": "Ficou em C:/site.", "target": "none"})
-        res = resolve("onde ficou o site?", code_session(), llm=llm)
+        res = resolve("onde ficou o site?", code_session(self), llm=llm)
         self.assertEqual((res["kind"], res["answer"]), ("question", "Ficou em C:/site."))
 
 

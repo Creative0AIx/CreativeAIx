@@ -10,8 +10,18 @@ Roda: python scripts/smoke_code_agent.py
 
 import os
 import sys
+from contextlib import ExitStack
+from functools import wraps
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def with_scratch(test):
+    @wraps(test)
+    def run():
+        with ExitStack() as scratch:
+            return test(scratch)
+    return run
 
 
 def test_maestro_ambiguity_gate():
@@ -866,7 +876,8 @@ def test_browser_pilot():
     return passed == total
 
 
-def test_conversation_session():
+@with_scratch
+def test_conversation_session(_scratch):
     """Sessao: fala solta vira pedido completo; alvo certo chega ao agente; desfazer funciona."""
     print("\n=== Conversa continua (sessao) ===")
     import json as _json
@@ -943,7 +954,7 @@ def test_conversation_session():
           len(ps) == 1 and ps[0]["action"] == "browser_task" and ps[0]["params"]["resume"]["hwnd"] == 111
           and ps[0]["params"]["start_url"] == "")
 
-    d = tempfile.mkdtemp()
+    d = _scratch.enter_context(tempfile.TemporaryDirectory())
     open(os.path.join(d, "index.html"), "w", encoding="utf-8").write("<h1>Cafe</h1>")
     r1 = apply_edit(d, [{"path": "index.html", "content": "<h1>Café Novo</h1>"},
                         {"path": "script.js", "content": "console.log(1)"}])
@@ -1089,7 +1100,8 @@ def test_voice_mode():
     return passed == total
 
 
-def test_root_causes_round3():
+@with_scratch
+def test_root_causes_round3(_scratch):
     """Causas de fundo dos erros vistos em uso real (Configuracoes, Excel, Bloco de Notas, historico)."""
     print("\n=== Causas de fundo (rodada 3) ===")
     import tempfile
@@ -1130,7 +1142,7 @@ def test_root_causes_round3():
           st[-1]["action"] == "app_task" and st[-1]["params"]["app"] == "excel")
     check("so abrir o Excel nao chama o piloto", _then_do_rest(list(opened), "excel", "abrir o Excel", {}) == opened)
 
-    d = Path(tempfile.mkdtemp())
+    d = Path(_scratch.enter_context(tempfile.TemporaryDirectory()))
     s = Session()
     s.add_turn("abre o youtube", "abrir o youtube", "new", ["WEB"], True, "YouTube aberto")
     s.set_last_reply("Prontinho, o YouTube tá aberto.")
@@ -2833,7 +2845,8 @@ def test_round6_conversation_memory_vault():
     return passed == total
 
 
-def test_round7_fluid_conversation():
+@with_scratch
+def test_round7_fluid_conversation(_scratch):
     """Rodada 7: continuar sem o Maestro, perguntas sobre arquivos criados, resposta do piloto,
     Office em branco, prontidao tolerante, voz que age no palpite, transcricao antecipada."""
     print("\n=== Rodada 7: conversa fluida e rapida ===")
@@ -2883,7 +2896,7 @@ def test_round7_fluid_conversation():
 
     # ── perguntas sobre o que foi criado: le o arquivo ────────────────
     from core import artifact_qa as Q
-    d = tempfile.mkdtemp()
+    d = _scratch.enter_context(tempfile.TemporaryDirectory())
     xlsx, html = _os.path.join(d, "fluxo.xlsx"), _os.path.join(d, "index.html")
     from openpyxl import Workbook
     wb = Workbook(); ws = wb.active; ws.title = "Lançamentos"
@@ -3017,7 +3030,8 @@ def test_round7_fluid_conversation():
     return passed == total
 
 
-def test_round8_spreadsheet_reader():
+@with_scratch
+def test_round8_spreadsheet_reader(_scratch):
     """Rodada 8: resumo de planilha grande (dois anos) — totais calculados pelo app e resposta garantida."""
     print("\n=== Rodada 8: leitura de planilha ===")
     import inspect
@@ -3033,7 +3047,7 @@ def test_round8_spreadsheet_reader():
         passed += bool(ok)
         print(f"{'OK  ' if ok else 'FAIL'} | {label}")
 
-    d = tempfile.mkdtemp()
+    d = _scratch.enter_context(tempfile.TemporaryDirectory())
     x = _os.path.join(d, "fluxo_2025_2026.xlsx")
     wb = Workbook()
     for yi, year in enumerate((2025, 2026)):
@@ -3071,7 +3085,8 @@ def test_round8_spreadsheet_reader():
     return passed == total
 
 
-def test_round9_brain_speed_app():
+@with_scratch
+def test_round9_brain_speed_app(_scratch):
     """Rodada 9: raciocinio por agente, plano enxuto, memoria verificada, funcoes do app."""
     print("\n=== Rodada 9: velocidade, memoria verificada e app ===")
     import inspect
@@ -3202,8 +3217,9 @@ def test_round9_brain_speed_app():
     from desktop.controller import Controller
     ctl = Controller.__new__(Controller)
     ctl.session = Session()
-    with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as f:
-        real = f.name
+    real = os.path.join(_scratch.enter_context(tempfile.TemporaryDirectory()), "anexo.csv")
+    with open(real, "wb"):
+        pass
     check("anexo: so arquivo que existe entra na conversa",
           ctl.attach_files([real, "C:/nao/existe.xlsx"]) == [real] and ctl.session.files == [real])
     run_src = inspect.getsource(Controller._run_inner)

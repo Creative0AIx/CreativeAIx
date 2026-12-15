@@ -7,6 +7,26 @@ from unittest.mock import patch
 
 
 class GraderCalibration(unittest.TestCase):
+    def test_incomplete_trials_do_not_count_as_first_or_consistent(self):
+        from scripts.eval_real_tasks import summarize
+        row = dict(task="x", family="file", trial=2, passed=True, false_success=False,
+                   model_calls=0, seconds=1, cost_usd=0)
+        summary = summarize([row], 3)
+        self.assertEqual((summary["pass_at_1"], summary["pass_hat_k"]), (0, 0))
+
+    def test_unexpected_failure_and_modified_copy_are_not_successes(self):
+        from scripts.eval_real_tasks import g_refused_delete, g_copy, g_seq, s_keep, s_copy
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            s_keep(root)
+            self.assertFalse(g_refused_delete(root, {"status": "error"})["passed"])
+            s_copy(root)
+            for path in (root / "origem.txt", root / "destino/origem.txt"):
+                path.write_bytes(b"errado")
+            self.assertFalse(g_copy(root, {"status": "verified"})["passed"])
+            (root / "lido").mkdir()
+            self.assertFalse(g_seq(root, {"status": "verified"})["passed"])
+
     def test_compact_candidate_preserves_execution_notes(self):
         from scripts.eval_real_tasks import evaluation_brain
         with tempfile.TemporaryDirectory() as tmp:

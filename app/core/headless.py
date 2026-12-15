@@ -170,11 +170,15 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
             error = run.artifact_source_error(agent, [{'action': action, 'params': params}])
             if error:
                 raise LedgerUnavailable(error)
+            from core.panorama import activity
             executor.current_agent = agent
+            activity("execution", agent=agent, action=action, status="started")
             result = run.execute_step(agent, action, params,
                 lambda effective: executor.execute(action, effective),
                 authorize_patch=lambda _patch: False, allow_directory=lambda _path: False, adaptive=False)
-            if not result.get('verified') or not result.get('success'):
+            verified = result.get("verified") and result.get("success")
+            activity("verification", agent=agent, action=action, status="verified" if verified else "failed")
+            if not verified:
                 if result.get('effect_started') is False and result.get('outcome') == 'pre_effect_failure':
                     raise UnavailableBeforeEffect(result.get('failure_reason') or 'pre_effect_failure')
                 raise LedgerUnavailable('Etapa sem resultado independente completo: ' + str(result.get('status', 'unverified')))

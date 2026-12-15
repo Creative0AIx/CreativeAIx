@@ -75,6 +75,19 @@ class NativeWorkflowTests(TestCase):
         self.assertNotIn(str(self.root), stored)
         self.assertNotIn('dados públicos', stored)
 
+    def test_shared_window_reclaims_expired_native_entries_only(self):
+        from core.workflow_window import make_room
+        from core.native_workflows import observe
+        task, plan, run, steps = self.teach("folder")
+        data = {}
+        observe(data, task, plan, run, steps, success=True)
+        entries = data["workflows"]
+        entry, = entries.values()
+        with patch("core.workflow_window.MAX_ENTRIES", 1):
+            self.assertFalse(make_room(entries, entry["verified_at"] + 1))
+            self.assertTrue(make_room(entries, entry["verified_at"] + TTL + 1))
+            self.assertFalse(entries)
+
     def test_sequence_has_dependencies_and_real_postconditions(self):
         for index in range(3):
             source = self.root / f'input-{index}.txt'

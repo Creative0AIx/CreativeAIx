@@ -12,6 +12,7 @@ Com --v2, um modelo local configurado acrescenta cosseno e RRF lexical/BM25/sem�
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -188,21 +189,30 @@ class SemanticRanker:
         return [key for key, _ in self.index.search(vector, k=len(self.index.rows))]
 
 
-def run_v2(corpus_path: Path = CORPUS_V2, vault: Path = VAULT) -> dict:
+RESERVED = CORPUS_V2.with_name("retrieval_reserved_ptbr.json")
+RESERVED_SHA256 = "f0486337a45f2246ebe228111c552443b8953003974cfe2e24b1ac7fdacb3bb0"
+
+
+def run_v2(corpus_path: Path = CORPUS_V2, vault: Path = VAULT, *, onnx_folder=None) -> dict:
     """Corpus estendido: métricas por ranker e por categoria, abstenção, contexto irrelevante, latência e
     memórias tipadas (contradição, acesso cruzado, sem origem, pessoal). Embeddings: só se houver modelo local."""
     import time
     from datetime import date
     from core import embeddings
     from core.memory_types import MemoryItem, select
-    data = json.loads(corpus_path.read_text(encoding="utf-8"))
+    raw = corpus_path.read_text(encoding="utf-8")
+    corpus_hash = hashlib.sha256(raw.encode()).hexdigest()
+    reserved = corpus_path == RESERVED
+    if reserved and corpus_hash != RESERVED_SHA256:
+        raise ValueError("Corpus reservado divergente.")
+    data = json.loads(raw)
     notes = load_notes(vault)
     missing = [c["esperado"] for c in data["consultas"] if c["esperado"] and c["esperado"] not in notes]
     if missing:
         raise SystemExit("Corpus v2 aponta para notas inexistentes: " + ", ".join(sorted(set(missing))))
     bm25, ngram = Bm25(notes), Ngram(notes)
     names = ("lexical", "bm25", "atual", "rrf", "ngram", "rrf_ngram")
-    model = embeddings.backend()
+    model = embeddings.backend(onnx_folder) if onnx_folder else embeddings.backend()
     if model is not None:
         started = time.perf_counter()
         semantic = SemanticRanker(notes, model)
@@ -292,21 +302,26 @@ def run_v2(corpus_path: Path = CORPUS_V2, vault: Path = VAULT) -> dict:
         mem_rows.append({"q": case["q"], "categoria": case["categoria"], "sessao": case["session"],
                          "esperado": case["esperado"], "obtido": got, "ok": ok})
     return {"consultas": len(data["consultas"]), "notas": len(notes), "limiar_abstencao": ABSTAIN_BELOW,
+            "corpus_sha256": corpus_hash,
             "resultados": results, "curva_abstencao": curve,
             "nota_abstencao": "O limiar 0.25 registrado antes da medição descarta respondíveis demais; nenhum "
                               "limiar foi trocado depois do resultado: a curva mostra o custo de cada um.",
             "memoria": {"acertos": f"{mem_ok}/{len(data['consultas_memoria'])}", "vazamentos": leaks,
                         "casos": mem_rows},
             "embeddings": emb,
-            "observacao": "Corpus de desenvolvimento conhecido pelo implementador; não é holdout independente."}
+            "observacao": data.get("descricao", "")}
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output")
     parser.add_argument("--v2", action="store_true", help="corpus estendido com categorias e memórias")
+    parser.add_argument("--reserved", action="store_true", help="consultas reservadas com hash fixado")
+    parser.add_argument("--onnx-folder", type=Path, help="modelo ONNX local para esta execução")
     args = parser.parse_args()
-    report = run_v2() if args.v2 else run()
+    if args.reserved or args.onnx_folder:
+        args.v2 = True
+    report = run_v2(RESERVED if args.reserved else CORPUS_V2, onnx_folder=args.onnx_folder) if args.v2 else run()
     print(f"{'ranker':8} {'R@1':>6} {'R@3':>6} {'MRR':>6} {'vazio':>6}")
     for name, m in report["resultados"].items():
         print(f"{name:8} {m['recall@1']:>6} {m['recall@3']:>6} {m['mrr']:>6} {m.get('sem_resultado', '-'):>6}")

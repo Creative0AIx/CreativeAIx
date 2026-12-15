@@ -149,6 +149,20 @@ class EmbeddingsTests(unittest.TestCase):
         self.assertIn(info["reason"], ("pasta do modelo ausente ou incompleta", "pacote sentence-transformers ausente"))
         self.assertEqual(info["mode"], "fallback_lexical")
 
+    def test_onnx_masks_padding_and_normalizes(self):
+        import numpy as np
+        encoder = embeddings.LocalOnnx.__new__(embeddings.LocalOnnx)
+        encoder.inputs = {"input_ids", "attention_mask"}
+        encoder.output = "last_hidden_state"
+        encoder.tokenizer = mock.Mock()
+        encoder.tokenizer.encode_batch.return_value = [mock.Mock(ids=[1, 0], attention_mask=[1, 0])]
+        encoder.session = mock.Mock()
+        encoder.session.run.return_value = [np.array([[[3., 4.], [100., -100.]]])]
+        np.testing.assert_allclose(encoder.encode(["texto"]), [[0.6, 0.8]])
+        encoder.session.run.return_value = [np.zeros((1, 2, 2))]
+        with self.assertRaises(ValueError):
+            encoder.encode(["texto"])
+
     def test_vector_index_is_versioned(self):
         index = embeddings.VectorIndex("modelo-a", 3)
         index.upsert("x", [1, 0, 0])

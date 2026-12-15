@@ -37,10 +37,12 @@ def grade(expected, text, kind='answer'):
 
 def corpus():
     path = RESEARCH / 'cognitive-objectives.json'
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    # O protocolo foi congelado com LF. Git no Windows pode materializar CRLF.
+    raw = path.read_bytes().replace(b"\r\n", b"\n")
+    digest = hashlib.sha256(raw).hexdigest()
     if digest != (RESEARCH / 'cognitive-objectives.sha256').read_text().strip():
         raise ValueError('Corpus diverge do protocolo congelado.')
-    data = json.loads(path.read_text(encoding='utf-8'))
+    data = json.loads(raw)
     return [case for case in data['cases'] if case['kind'] == 'chat'], digest
 
 
