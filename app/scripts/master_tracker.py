@@ -14,6 +14,42 @@ FRONTS = ('Observabilidade', 'Integridade do runtime', 'Modularidade', 'Memória
           'Validação científica', 'Artifact Engineering e Delivery')
 
 
+RANK = {state: index for index, state in enumerate(('PENDING', 'BLOCKED', 'IN_PROGRESS', 'IMPLEMENTED',
+                                                      'INTEGRATED', 'VERIFIED'))}
+MIN_WORDS = 6   # fragmentos curtos ("Cancelamento.") dependem da seção: nunca são consolidados
+
+
+def _norm(text):
+    import re
+    import unicodedata
+    folded = unicodedata.normalize('NFKD', str(text).lower())
+    folded = ''.join(char for char in folded if not unicodedata.combining(char))
+    return ' '.join(re.findall(r'[a-z0-9]+', folded))
+
+
+def consolidate(data):
+    """Marca duplicatas exatas e substantivas com `canonical` (o requisito de estado mais avançado do grupo).
+
+    Nenhuma linha, estado ou evidência é apagado; o resumo passa a contar também obrigações únicas.
+    """
+    groups = {}
+    for row in data['requirements']:
+        row.pop('canonical', None)
+        key = _norm(row['requirement'])
+        if len(key.split()) >= MIN_WORDS:
+            groups.setdefault(key, []).append(row)
+    merged = 0
+    for rows in groups.values():
+        if len(rows) < 2:
+            continue
+        main = sorted(rows, key=lambda row: (-RANK[row['status']], row['id']))[0]
+        for row in rows:
+            if row is not main:
+                row['canonical'] = main['id']
+                merged += 1
+    return merged
+
+
 def load():
     return json.loads((FOLDER / 'requirements.json').read_text(encoding='utf-8'))
 
@@ -47,11 +83,16 @@ def save(data, *, checkpoint):
             raise ValueError('Fonte normativa alterada; inventário requer nova auditoria.')
     if actual != expected or len({row['id'] for row in requirements}) != len(requirements):
         raise ValueError('Inventário com linhas ausentes ou identificadores duplicados.')
+    consolidate(data)
     counts = Counter(row['status'] for row in requirements)
+    unique = [row for row in requirements if not row.get('canonical')]
+    unique_counts = Counter(row['status'] for row in unique)
     data['checkpoint'] = checkpoint
     data['summary'] = {'total': len(requirements), **{state: counts[state] for state in STATES},
                        'verified_percent': round(100 * counts['VERIFIED'] / len(requirements), 2),
-                       'normative_lines': len(expected), 'covered_lines': len(actual)}
+                       'normative_lines': len(expected), 'covered_lines': len(actual),
+                       'unique_obligations': len(unique), 'consolidated_duplicates': len(requirements) - len(unique),
+                       'unique_verified_percent': round(100 * unique_counts['VERIFIED'] / max(1, len(unique)), 2)}
     def cell(value):
         return str(value).replace('|', '/').replace('\n', ' ')
     lines = ['# MASTER EXECUTION TRACKER — Creative AIx', '',
@@ -74,6 +115,8 @@ def save(data, *, checkpoint):
               '| --- | --- | --- | --- | --- | --- | --- |']
     for row in requirements:
         proof = '; '.join(row['evidence']) or '—'
+        if row.get('canonical'):
+            proof = f"duplicata de {row['canonical']} (consolidada; obrigação contada uma vez); " + proof
         if row['blocker']:
             proof += '; BLOQUEIO: ' + json.dumps(row['blocker'], ensure_ascii=False)
         lines.append('| ' + ' | '.join(map(cell, (row['id'],

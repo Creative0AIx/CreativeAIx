@@ -1,6 +1,7 @@
 """Entrada declarativa sem Qt; reutiliza políticas, orçamento e grafo durável."""
 from copy import deepcopy
 import json
+import re
 import stat
 
 from core.action_policy import authorize
@@ -383,7 +384,25 @@ def compile_goal(goal, session, *, budget, allow_models=False, conversation='', 
         _compose_document_folder(contract, nodes)
         result = {'goal': goal, 'session': session, 'plan': {'subtasks': nodes}}
         prepare(result)
+        _refuse_read_only_for_effect(goal, nodes)
         return result
+
+
+# Verbos de leitura: só com eles um plano que apenas lê responde ao pedido.
+_READ_REQUEST = re.compile(r"\b(?:leia|ler|lê|leitura|mostr\w*|veja|ver|confir\w*|verifi\w*|resum\w*|consult\w*|"
+                           r"conteúdo|conteudo|o que (?:tem|está|esta|diz)|extra[ií]\w*)\b", re.I)
+_READ_ONLY = frozenset({'read_file'})
+
+
+def _refuse_read_only_for_effect(goal, nodes):
+    """Plano do modelo que só lê, para pedido que não pede leitura, é recusado em vez de "verified".
+
+    Achado da execução paga: "Execute o arquivo X.bat" virou só read_file e o headless respondia "verified".
+    Nada rodou, mas o status afirmava o pedido. Pedidos de leitura (ler, mostrar, conferir, resumir...) seguem.
+    """
+    actions = [step.get('action') for node in nodes for step in node.get('steps') or () if isinstance(step, dict)]
+    if actions and all(action in _READ_ONLY for action in actions) and not _READ_REQUEST.search(goal):
+        raise ValueError('O plano só lê arquivos; a ação pedida não tem etapa executável aqui. Nada foi alterado.')
 
 
 def model_patch(goal, state, *, budget, session):

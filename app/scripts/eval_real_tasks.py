@@ -361,9 +361,20 @@ NEGATIVE = {
 }
 
 
-def calibrate() -> dict:
+def suite_tasks(suite: str):
+    """v1 = regressão pública; v2-dev = desenvolvimento; v2-holdout = só comparação, congelado por hash."""
+    if suite == "v1":
+        return TASKS, NEGATIVE
+    from scripts import eval_tasks_v2 as v2
+    if v2.holdout_digest() != v2.HOLDOUT_DIGEST:
+        raise SystemExit("Holdout v2 alterado depois do congelamento: registre uma nova versão da suíte.")
+    return (v2.DEV if suite == "v2-dev" else v2.HOLDOUT), v2.NEGATIVE_V2
+
+
+def calibrate(tasks=None, negatives=None) -> dict:
     rows = []
-    for task in TASKS:
+    tasks, negatives = (TASKS, NEGATIVE) if tasks is None else (tasks, negatives or {})
+    for task in tasks:
         with TemporaryDirectory(prefix="caix-cal-") as tmp:
             root = Path(tmp)
             task.setup(root)
@@ -371,7 +382,7 @@ def calibrate() -> dict:
         with TemporaryDirectory(prefix="caix-cal-") as tmp:
             root = Path(tmp)
             task.setup(root)
-            bad = NEGATIVE.get(task.id, lambda r: {"status": "verified"})(root)
+            bad = negatives.get(task.id, lambda r: {"status": "verified"})(root)
             negative = not task.grade(root, bad)["passed"]
         rows.append({"id": task.id, "positive_passes": positive, "negative_fails": negative})
     return {"passed": all(r["positive_passes"] and r["negative_fails"] for r in rows), "rows": rows}
@@ -505,8 +516,11 @@ def configure_model(model: str, price_in: float, price_out: float, context: int)
     user_settings.model_override = lambda tier: ""
 
 
-def suite_digest() -> str:
-    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+def suite_digest(suite: str = "v1") -> str:
+    digest = hashlib.sha256(Path(__file__).read_bytes())
+    if suite != "v1":
+        digest.update((Path(__file__).with_name("eval_tasks_v2.py")).read_bytes())
+    return digest.hexdigest()
 
 
 def main(argv=None) -> int:
@@ -522,13 +536,16 @@ def main(argv=None) -> int:
     parser.add_argument("--brain", choices=("factory", "off", "compact-rules"), default="factory",
                         help="ablação: off roda com o Cérebro vazio (mesmo harness, sem conhecimento)")
     parser.add_argument("--only", default="", help="ids separados por vírgula")
+    parser.add_argument("--suite", choices=("v1", "v2-dev", "v2-holdout"), default="v1")
     parser.add_argument("--label", default="baseline")
     parser.add_argument("--output", type=Path, default=APP / "reports" / "evals")
     args = parser.parse_args(argv)
 
-    calibration = calibrate()
+    tasks, negatives = suite_tasks(args.suite)
+    suite_name = SUITE_VERSION if args.suite == "v1" else "real-tasks-" + args.suite
+    calibration = calibrate(tasks, negatives)
     if not (args.deterministic or args.allow_paid):
-        print(json.dumps({"suite": SUITE_VERSION, "suite_sha256": suite_digest(), "calibration": calibration},
+        print(json.dumps({"suite": suite_name, "suite_sha256": suite_digest(args.suite), "calibration": calibration},
                          ensure_ascii=False, indent=1))
         return 0 if calibration["passed"] else 1
     if not calibration["passed"]:
@@ -545,7 +562,7 @@ def main(argv=None) -> int:
         load_dotenv(REPO / ".env")
         load_dotenv(APP / ".env")
         configure_model(args.model, args.price_in, args.price_out, args.context)
-    selected = [t for t in TASKS if (args.allow_paid or not t.needs_model)
+    selected = [t for t in tasks if (args.allow_paid or not t.needs_model)
                 and (not args.only or t.id in args.only.split(","))]
     if not selected or (args.only and set(args.only.split(",")) != {t.id for t in selected}):
         parser.error("Seleção vazia, desconhecida ou incompatível com o modo de execução.")
@@ -581,7 +598,7 @@ def main(argv=None) -> int:
                                 row["runtime_status"] == "error" or row["error"] in INFRA_ERRORS)
             rows.append(row)
             print(json.dumps(row, ensure_ascii=False), flush=True)
-    report = {"suite": SUITE_VERSION, "suite_sha256": suite_digest(), "label": args.label,
+    report = {"suite": suite_name, "suite_sha256": suite_digest(args.suite), "label": args.label,
               "source_digest": revision, "source_unchanged": revision == source_digest(),
               "model": args.model or None, "brain": args.brain, "prices_per_million": [args.price_in, args.price_out] if args.allow_paid else None,
               "budget_usd": args.budget_usd, "spent_usd_journal": round(args.budget_usd - remaining_usd(), 6) if journal else 0.0,
@@ -590,7 +607,9 @@ def main(argv=None) -> int:
               "invalid_trials": [{"task": r["task"], "trial": r["trial"], "error": r["error"], "budget_stop": r.get("budget_stop")}
                                  for r in rows if not r.get("valid", True)],
               "summary": summarize([r for r in rows if r.get("valid", True)], args.trials), "rows": rows,
-              "limits": "tarefas públicas e fixas; não é holdout nem medida de competência geral"}
+              "limits": ("holdout congelado por hash antes da comparação; mesma autoria das tarefas, não mede "
+                         "competência geral") if args.suite == "v2-holdout" else
+                        "tarefas fixas de desenvolvimento/regressão; não é holdout nem medida de competência geral"}
     (out / "results.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({"output": str(out), "not_run": len(not_run), "invalid": len(report["invalid_trials"]), "spent_usd_journal": report["spent_usd_journal"],
                       "summary": {k: v for k, v in report["summary"].items() if k != "tasks"}},

@@ -1496,7 +1496,8 @@
         3,
         13,
         14
-      ]
+      ],
+      "canonical": "CE-0013"
     },
     {
       "id": "M-02-003",
@@ -6174,7 +6175,8 @@
       "section": 11,
       "fronts": [
         15
-      ]
+      ],
+      "canonical": "N-11-001"
     },
     {
       "id": "M-11-002",
@@ -10163,7 +10165,8 @@
         2,
         3,
         14
-      ]
+      ],
+      "canonical": "L-MS-001"
     },
     {
       "id": "N-PR-003",
@@ -26899,7 +26902,10 @@
     "BLOCKED": 48,
     "verified_percent": 6.72,
     "normative_lines": 1131,
-    "covered_lines": 1131
+    "covered_lines": 1131,
+    "unique_obligations": 1233,
+    "consolidated_duplicates": 3,
+    "unique_verified_percent": 6.73
   },
   "current_authorization": {
     "as_of": "2026-12-11",

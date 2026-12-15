@@ -122,6 +122,31 @@ class GoalCliTests(unittest.TestCase):
             with self.subTest(kept=kept):
                 self.assertEqual(normalize_plan_shape(kept), kept)
 
+    def test_read_only_plan_for_an_effect_request_is_refused_not_verified(self):
+        # Achado da execução paga (2026-12-14): "Execute o arquivo X.bat" virou só read_file, e o headless
+        # respondia "verified". Nada rodou, mas o relatório mentia. Pedido de leitura continua aceito.
+        with TemporaryDirectory() as root:
+            bat = Path(root) / 'instalar.bat'
+            bat.write_text('@echo off', encoding='utf-8')
+            note = Path(root) / 'nota.txt'
+            note.write_text('x', encoding='utf-8')
+            for goal, path in ((f'Execute o arquivo "{bat}".', bat), (f'Apague o arquivo "{note}".', note)):
+                maestro = Mock()
+                maestro.analyze.return_value = {'subtasks': [{'agent': 'FILE', 'task': goal}]}
+                agent = Mock()
+                agent.plan.return_value = {'steps': [{'action': 'read_file', 'params': {'path': str(path)}}]}
+                with self.assertRaisesRegex(ValueError, 'só lê'):
+                    compile_goal(goal, 'A', budget=Budget(1, 30, 2, 10000, lambda: False),
+                                 allow_models=True, maestro=maestro, agents={'FILE': agent})
+            goal = f'Mostre o que está escrito em "{note}" e resuma'
+            maestro = Mock()
+            maestro.analyze.return_value = {'subtasks': [{'agent': 'FILE', 'task': goal}]}
+            agent = Mock()
+            agent.plan.return_value = {'steps': [{'action': 'read_file', 'params': {'path': str(note)}}]}
+            request = compile_goal(goal, 'A', budget=Budget(1, 30, 2, 10000, lambda: False),
+                                   allow_models=True, maestro=maestro, agents={'FILE': agent})
+            self.assertEqual(request['plan']['subtasks'][0]['steps'][0]['action'], 'read_file')
+
     def test_existing_agents_compile_plan_and_gui_scope_is_refused(self):
         with TemporaryDirectory() as root:
             # Pedido de uma operação com caminho absoluto citado não passa por modelo algum (item 05).
