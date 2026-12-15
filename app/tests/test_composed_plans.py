@@ -86,7 +86,7 @@ class ComposedPlans(unittest.TestCase):
         self.assertEqual(list(self.folder.iterdir()), [])
         self.assert_delivered(self.execute(request, resume=True))
         # Retomar de novo um pedido concluído é recusado sem repetir efeitos.
-        with self.assertRaises(LedgerUnavailable):
+        with self.assertRaisesRegex(LedgerUnavailable, "já concluída"):
             self.execute(request, resume=True)
         self.assertEqual([p.name for p in self.folder.iterdir()], ["resumo.docx"])
 

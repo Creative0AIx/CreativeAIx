@@ -316,11 +316,13 @@ def open_graph(run, ledger, task_id, subtasks, stages, *, scope, resume=False, p
             pending = None
             failed_before_effect = None
             replans = 0
+            completed = False
             default_order = tuple(node.id for node in schedule.nodes)
             for event in events[1:]:
                 if event['type'] == 'headless_completed':
                     if pending is not None or set(checkpoint.saved) != set(checkpoint.order or default_order):
                         raise LedgerUnavailable('Conclusão registrada antes do fim do grafo.')
+                    completed = True
                     continue
                 if event['type'] == 'graph_patch':
                     from core.graph_patch import MAX_PATCHES, GraphPatch, graph_digest
@@ -350,7 +352,9 @@ def open_graph(run, ledger, task_id, subtasks, stages, *, scope, resume=False, p
                 order = checkpoint.order or default_order
                 progress = len(checkpoint.saved)
                 if type(node) is not int or progress >= len(order) or node != order[progress]:
-                    raise LedgerUnavailable("Histórico composto fora de ordem.")
+                    # Depois da conclusão a recusa é a mesma; só a explicação fica clara
+                    raise LedgerUnavailable("Tarefa já concluída; nada foi repetido." if completed
+                                            else "Histórico composto fora de ordem.")
                 stage = stages[node - 1]
                 if event["type"] == "graph_pre_effect_failure" and (stage.read_only or pending == node):
                     pending = None
