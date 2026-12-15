@@ -161,7 +161,8 @@ def main(argv=None) -> int:
             if not done.wait(300):
                 results.append({"id": request["id"], "error": "tempo esgotado"})
                 continue
-            time.sleep(0.5)
+            # A resposta final sai em segundo plano e pode regravar a execução (mesmo id): espera antes de ler
+            time.sleep(6)
             from desktop.bridge_core import BridgeCore
             panorama = json.loads(BridgeCore.harnessPanorama(BridgeCore.__new__(BridgeCore)))
             entry = entry_box.get("entry") or {}
@@ -169,7 +170,6 @@ def main(argv=None) -> int:
             if run is None:
                 results.append({"id": request["id"], "error": "execução ausente no Panorama"})
                 continue
-            time.sleep(4)        # a resposta ao usuário sai em segundo plano depois do registro
             at = entry_box.get("at", len(live))
             after = live[at:]
             row = compare(run, live[:at], entry, dict(sent_sources), digest)
@@ -184,7 +184,7 @@ def main(argv=None) -> int:
             spent += float(row.get("cost_usd") or 0.0) + row["after_record_tokens"] * args.price_out / 1e6
             results.append(row)
     import shutil
-    for _ in range(10):          # o executor pode segurar a pasta por instantes depois da tarefa
+    for _ in range(40):          # o Windows pode segurar a pasta por alguns segundos depois da tarefa
         shutil.rmtree(root, ignore_errors=True)
         if not root.exists():
             break
