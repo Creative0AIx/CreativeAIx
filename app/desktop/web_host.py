@@ -611,6 +611,10 @@ def run() -> int:
         bridge._mcp_gateway = mcp_gateway.start(bridge, bridge.present_mcp_approval)
         if bridge._mcp_gateway is not None:
             app.aboutToQuit.connect(bridge._mcp_gateway.close)
+            from desktop import mcp_relay
+            bridge._mcp_relay = mcp_relay.start(bridge._mcp_gateway)
+            if bridge._mcp_relay is not None:
+                app.aboutToQuit.connect(bridge._mcp_relay.close)
         app.aboutToQuit.connect(lambda: _shutdown(bridge))
         print(f"[desktop] nucleo pronto em {time.perf_counter() - started:.2f} s")
 
