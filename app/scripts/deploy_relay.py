@@ -122,7 +122,13 @@ def deploy() -> str:
         metadata.pop("migrations")                 # já migrado numa publicação anterior
         body, kind = multipart(metadata, source)
         call(token, "PUT", path, body, kind)
-    call(token, "POST", path + "/subdomain", json.dumps({"enabled": True, "previews_enabled": False}).encode())
+    if not call(token, "GET", path + "/subdomain")["result"].get("enabled"):
+        try:
+            call(token, "POST", path + "/subdomain", json.dumps({"enabled": True}).encode())
+        except DeployError:
+            # Alguns tokens publicam o Worker mas não podem ligar a rota workers.dev (a API responde 10013).
+            print(f"Ligue o endereço no painel: Workers & Pages > {NAME} > Settings > Domains & Routes > "
+                  "workers.dev > Enable. Depois rode este script com --check.")
     subdomain = call(token, "GET", f"/accounts/{account}/workers/subdomain")["result"].get("subdomain")
     if not subdomain:
         raise DeployError("A conta não tem subdomínio workers.dev; crie um em Workers & Pages no painel da Cloudflare.")
@@ -133,7 +139,9 @@ def deploy() -> str:
 
 def check(url: str) -> bool:
     try:
-        with urllib.request.urlopen(url + "/.well-known/oauth-authorization-server", timeout=20) as response:
+        request = urllib.request.Request(url + "/.well-known/oauth-authorization-server",
+                                         headers={"User-Agent": "CreativeAIx-relay/1.0"})   # o UA padrão do Python é bloqueado (1010)
+        with urllib.request.urlopen(request, timeout=20) as response:
             return json.loads(response.read().decode("utf-8")).get("issuer") == url
     except (OSError, ValueError):
         return False

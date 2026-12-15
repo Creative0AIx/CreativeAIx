@@ -74,7 +74,8 @@ class Relay:
             return self._connect(self._url, self._secret)
         from websockets.sync.client import connect
         return connect(self._url, additional_headers={"Authorization": "Bearer " + self._secret},
-                       max_size=MAX_MESSAGE, open_timeout=15, ping_interval=None, proxy=None)
+                       max_size=MAX_MESSAGE, open_timeout=15, ping_interval=None, proxy=None,
+                       user_agent_header="CreativeAIx-relay/1.0")      # UA padrão do Python é bloqueado na Cloudflare
 
     def _loop(self) -> None:
         backoff = 1
