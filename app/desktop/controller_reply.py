@@ -93,8 +93,12 @@ class ReplyMixin:
                     from core.reply import compose
                     with self._session_lock:
                         recent = [t.reply for t in self.session.turns[-4:] if t.reply]
+                    from core.lab_budget import current as current_budget
+                    budget = current_budget.get()       # orçamento desta execução (contexto copiado)
+                    before = (budget.spent, budget.tokens, budget.calls) if budget is not None else None
                     r = compose(said, task, turn.get("summary", ""), bool(entry.get("success")), err, recent)
                     reply, speak = noted(r["text"]), r["speak"] or bool(note)
+                    self._record_reply_usage(entry, budget, before)
                     bus.emit("assistant_message", {"said": said, "text": reply, "speak": speak,
                                                    "success": bool(entry.get("success")),
                                                    "run_id": reply_run_id, "session_id": reply_session_id})
@@ -107,6 +111,32 @@ class ReplyMixin:
         from contextvars import copy_context
         reply_context = copy_context()
         threading.Thread(target=lambda: reply_context.run(work), daemon=True, name="assistant-reply").start()
+
+    @staticmethod
+    def _record_reply_usage(entry: dict, budget, before) -> None:
+        """A resposta sai depois do registro da execução. Se ela chamou o modelo, regrava a mesma entrada (mesmo id:
+        a leitura do histórico fica com a última) com o custo e os tokens medidos pelo orçamento da execução e com
+        o trace completo, para o Histórico e o Panorama não omitirem essa chamada."""
+        if budget is None or before is None or budget.calls <= before[2] or not entry.get("id"):
+            return
+        try:
+            from core.panorama import _trace
+            from desktop import history_store
+            metrics = dict(entry.get("metrics") or {})
+            reply = {"calls": budget.calls - before[2], "tokens": budget.tokens - before[1],
+                     "cost_usd": round(budget.spent - before[0], 6)}
+            if type(metrics.get("cost_usd")) in (int, float):
+                metrics["cost_usd"] = round(metrics["cost_usd"] + reply["cost_usd"], 6)
+            metrics["reply"] = reply
+            updated = {**entry, "metrics": metrics}
+            trace = _trace.get()
+            if trace is not None:
+                updated["cognitive"] = list(trace.events)
+                updated["cognitive_dropped"] = trace.dropped
+            history_store.append(updated)
+            bus.emit("history_changed", {"entry": updated})
+        except Exception as error:          # o complemento nunca derruba a resposta já entregue
+            print(f"  [Historico] complemento da resposta falhou: {type(error).__name__}")
 
     def _run_undo(self, dry_run: bool, turn: dict) -> bool:
         """"desfaz": volta a versao anterior do projeto de codigo da conversa."""

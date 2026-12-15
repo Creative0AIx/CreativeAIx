@@ -52,6 +52,8 @@ def compare(run: dict, live: list[dict], entry: dict, sent_sources: dict, digest
     model_tokens = sum(e.get("count", 0) for e in run["events"] if e["stage"] == "model" and e["status"] == "completed")
     metrics = entry.get("metrics") or {}
     recorded_tokens = int(metrics.get("input_tokens", 0)) + int(metrics.get("output_tokens", 0))
+    # A resposta final complementa a execução (mesmo id) com os tokens medidos pelo orçamento da execução
+    recorded_tokens += int((metrics.get("reply") or {}).get("tokens", 0))
     final = next((e["status"] for e in reversed(run["events"]) if e["stage"] == "verification"), None)
     checks = {
         "eventos_iguais_ao_vivo": shown == published and not run.get("dropped"),

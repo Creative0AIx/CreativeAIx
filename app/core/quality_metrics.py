@@ -110,5 +110,13 @@ def compute(history: Iterable[dict], authz: Iterable[dict], last: int = 200) -> 
     }
 
 
+def latest_by_id(rows: list[dict]) -> list[dict]:
+    """Histórico só-anexação: uma execução pode ser regravada com o mesmo id (complemento da resposta).
+    Fica a última gravação de cada id, na posição da última; linhas sem id passam como estão."""
+    last = {row["id"]: index for index, row in enumerate(rows) if isinstance(row.get("id"), str)}
+    return [row for index, row in enumerate(rows)
+            if not isinstance(row.get("id"), str) or last[row["id"]] == index]
+
+
 def snapshot(last: int = 200, history_path: Path = HISTORY, authz_path: Path = AUTHZ) -> dict:
-    return compute(_rows(history_path), _rows(authz_path), last=last)
+    return compute(latest_by_id(_rows(history_path)), _rows(authz_path), last=last)
