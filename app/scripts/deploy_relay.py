@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "app"))
 API = "https://api.cloudflare.com/client/v4"
 WORKER = ROOT / "relay" / "worker.js"
-NAME = "creative-aix-mcp"
+NAME = "mcp"
 COMPATIBILITY_DATE = "2025-09-01"
 
 
