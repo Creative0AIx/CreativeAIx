@@ -275,7 +275,7 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
         def reconcile(saved, inputs, action=action, attempt=attempt):
             try:
                 params = concrete(inputs)
-            except (UnavailableBeforeEffect, LedgerUnavailable):
+            except (UnavailableBeforeEffect, RefusedBeforeEffect, LedgerUnavailable):
                 return None  # sem a saída verificada do nó anterior não há como provar este passo
             for binding in saved.get('bindings', ()):
                 identity = file_identity(binding['path'])

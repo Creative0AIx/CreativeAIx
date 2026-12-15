@@ -146,7 +146,8 @@ class StructuredOutputTests(unittest.TestCase):
     def test_concrete_value_outside_the_request_scope_is_denied_before_the_copy(self):
         with TemporaryDirectory() as root:
             request = self.request(root, '{output_folder_1}/../../fora-do-escopo.txt')
-            with self.assertRaises(LedgerUnavailable):
+            from core.composed_runtime import RefusedBeforeEffect
+            with self.assertRaises(RefusedBeforeEffect):       # recusa antes do efeito, não falha de registro
                 execute(request, TaskLedger(Path(root) / 'ledger'), 'structured-escape')
             self.assertFalse((Path(root).parent / 'fora-do-escopo.txt').exists())
 
