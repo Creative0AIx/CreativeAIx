@@ -101,3 +101,46 @@ class FileEgressTests(TestCase):
         with egress.scope(restored, lambda _: True):
             with self.assertRaises(EgressDenied):
                 egress.require_permission(self.model)
+
+
+class SearchIndexIsNotTransmissionTests(TestCase):
+    """Ler notas pessoais para montar o índice ou ranquear não é transmitir; só o trecho devolvido conta."""
+
+    def setUp(self):
+        from core.brain_store import BrainStore
+        self.temp = TemporaryDirectory(prefix='egress-index-', dir=Path.cwd())
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        (root / 'base').mkdir()
+        (root / 'pessoal').mkdir()
+        self.session = Session()
+        self.addCleanup(egress.revoke, self.session)
+        self.store = BrainStore(root / 'base', root / 'pessoal')
+        self.rel = '40 Execucoes/Planos/2026-12-15 120000 - planilha de estoque.md'
+        content = '---\ntipo: plano-de-acao\n---\n# Plano — planilha de estoque\n\nplanilha estoque cafe\n'
+        from core.memory_types import access_scope
+        # Mesmo escopo do Controller: a nota de execução é desta conversa
+        scope = access_scope(self.session.id, allow_personal=False)
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        with egress.scope(self.session):
+            self.store.write(self.rel, content)
+            self.store._grant_retrieval(self.rel, content)
+
+    def test_ranking_and_filtered_reads_do_not_register_sources(self):
+        with egress.scope(self.session):
+            ranked = self.store.search_memory('planilha estoque', limit=5, ranking_only=True)
+            self.assertEqual([self.rel], [row['rel'] for row in ranked])
+            self.assertNotIn('snippet', ranked[0])
+            # Filtro que descarta a nota: lida para decidir, nunca devolvida
+            self.assertEqual([], self.store.search_memory('planilha estoque', limit=5, accept=lambda rel, text: False))
+            self.assertFalse(self.session.local_file_sources)
+            egress.require_permission('claude-haiku-5-5')
+
+    def test_returned_snippet_still_requires_consent(self):
+        with egress.scope(self.session):
+            rows = self.store.search_memory('planilha estoque', limit=5)
+            self.assertEqual([self.rel], [row['rel'] for row in rows])
+            self.assertTrue(self.session.local_file_sources)
+            with self.assertRaises(EgressDenied):
+                egress.require_permission('claude-haiku-5-5')

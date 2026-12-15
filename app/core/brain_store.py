@@ -279,8 +279,11 @@ class BrainStore:
         except (OSError, UnicodeDecodeError):
             return ""
 
-    def read_memory(self, rel: str) -> str:
-        """Leitura para agentes, distinta da leitura do editor; revalida os bytes atuais."""
+    def read_memory(self, rel: str, *, track: bool = True) -> str:
+        """Leitura para agentes, distinta da leitura do editor; revalida os bytes atuais.
+
+        track=False só para leitura que não sai do processo (montar o índice da busca): a nota pessoal não entra
+        no inventário de fontes a transmitir. Quem devolve conteúdo ao modelo relê com track=True."""
         from core.memory_retrieval import note_eligible, prompt_text
         from core.resumable_reads import _plain_source
         from core.verification import file_identity
@@ -323,7 +326,7 @@ class BrainStore:
             if not note_eligible(rel, text, personal=personal, approved=receipt is not None,
                                  origin_session=receipt.get('session') if receipt else None):
                 return ""
-            if personal:
+            if personal and track:
                 from core.file_egress import track
                 import hashlib
                 track(str(path), identity=before, content_digest=hashlib.sha256(raw).hexdigest())
@@ -650,7 +653,7 @@ class BrainStore:
                 if owned:
                     self.close()
 
-    def search_memory(self, query: str, limit: int = 30, *, accept=None) -> list[dict]:
+    def search_memory(self, query: str, limit: int = 30, *, accept=None, ranking_only=False) -> list[dict]:
         """Mesmo FTS/BM25, com corpus elegível por chamada e sem cache entre sessões.
 
         O índice da interface contém notas privadas e não pode determinar nem o bônus
@@ -659,9 +662,12 @@ class BrainStore:
         if limit <= 0 or not any(len(word) >= 2 for word in re.findall(r"\w+", _fold(query))):
             return []
         with self.reading_batch() as ready:
-            return self._search_batch(query, limit, accept) if ready else []
+            return self._search_batch(query, limit, accept, ranking_only) if ready else []
 
-    def _search_batch(self, query: str, limit: int, accept) -> list[dict]:
+    def _search_batch(self, query: str, limit: int, accept, ranking_only=False) -> list[dict]:
+        """Indexa sem registrar fontes: ler para ranquear ou descartar não é transmitir.
+        Só as notas devolvidas com trecho entram no inventário de consentimento (relidas e revalidadas);
+        ranking_only devolve apenas caminhos e posições, sem título nem trecho, e não registra nada."""
         db = sqlite3.connect(':memory:')
         try:
             try:
@@ -673,12 +679,20 @@ class BrainStore:
                 fts = False
             from core.memory_retrieval import prompt_text
             for rel, _ in self.files():
-                text = self.read_memory(rel)
+                text = self.read_memory(rel, track=False)
                 if text and (accept is None or accept(rel, text)):
                     db.execute("INSERT INTO notas VALUES (?, ?, ?)",
                                (rel, prompt_text(_title_of(rel)), text))
             # Raiz ou pasta trocada por link/junção durante a busca: nada do lote vale
-            return self._query_index(db, query, limit, fts) if self.batch_intact() else []
+            rows = self._query_index(db, query, limit, fts) if self.batch_intact() else []
+            if ranking_only:
+                return [{"rel": row["rel"], "layer": row["layer"]} for row in rows]
+            kept = []
+            for row in rows:
+                # Trecho de nota pessoal vai para quem chamou: registra a fonte com os bytes atuais
+                if row["layer"] == "base" or self.read_memory(row["rel"]):
+                    kept.append(row)
+            return kept
         finally:
             db.close()
 

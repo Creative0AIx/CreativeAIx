@@ -39,3 +39,19 @@ def source_digest(root=None):
         digest.update(curation.read_bytes())
     return digest.hexdigest()
 
+
+
+_REVISION = None
+
+
+def current_revision():
+    """Versão que produziu uma execução: id da distribuição instalada ou digest das fontes (16 hex), em cache."""
+    global _REVISION
+    if _REVISION is None:
+        import os
+        release = os.environ.get('CREATIVE_AIX_RELEASE_ID', '')
+        try:
+            _REVISION = ('release-' + release[:16]) if release else source_digest()[:16]
+        except OSError:
+            _REVISION = ''
+    return _REVISION

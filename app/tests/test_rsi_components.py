@@ -236,3 +236,43 @@ class RsiComponentTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ProcedureConsumerTests(unittest.TestCase):
+    """A orientação de procedimento só chega ao planejador da candidata em avaliação; a baseline isolada não a vê."""
+
+    MUTATION = {'schema_version': 1, 'agent': 'DATA', 'baseline': 'data-v1', 'hypothesis': 'teste de consumo',
+                'category': 'procedure', 'name': 'artifact-content',
+                'guidance': 'Confira que totais e médias pedidos estão no manifesto antes de propor.'}
+
+    def _system_prompt(self):
+        from agents.artifact_planner import plan_artifact
+        client = Mock()
+        client.message.side_effect = RuntimeError('parar depois de capturar o prompt')
+        client.metrics = {}
+        agent = Mock(name='agent')
+        agent.name, agent.model, agent.effort, agent._client = 'DATA', 'modelo-teste', 'low', client
+        agent._extract_task_text = lambda task: task['task']
+        with patch('agents.artifact_planner.brain_guide', return_value=''):
+            try:
+                plan_artifact(agent, {'task': 'Crie uma planilha XLSX com a média de vendas'})
+            except Exception:
+                pass
+        return client.message.call_args.kwargs['system'] if client.message.call_args else ''
+
+    def test_candidate_guidance_reaches_planner_only_in_scope(self):
+        from core.rsi_components import evaluation_scope
+        with evaluation_scope(self.MUTATION):
+            candidate = self._system_prompt()
+        with evaluation_scope(None):
+            baseline = self._system_prompt()
+        self.assertIn('totais e médias pedidos', candidate)
+        self.assertIn('Procedimento aprovado (artifact-content, RSI ', candidate)
+        self.assertNotIn('Procedimento aprovado', baseline)
+
+    def test_other_agent_or_category_does_not_leak(self):
+        from core.rsi_components import evaluation_scope, procedure_guidance
+        with evaluation_scope(self.MUTATION):
+            self.assertEqual('', procedure_guidance('CODE'))
+        with evaluation_scope(dict(self.MUTATION, category='skill')):
+            self.assertEqual('', procedure_guidance('DATA'))

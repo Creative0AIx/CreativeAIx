@@ -95,6 +95,11 @@ def plan_artifact(agent, task, context=None, *, lab=None):
     guide = brain_guide(kind, task_text) if lab is None else ''
     if lab is not None:
         system += '\n\nInstruções da versão avaliada: ' + lab['instructions']
+    else:
+        from core.rsi_components import procedure_guidance
+        procedure = procedure_guidance(kind)
+        if procedure:
+            system += '\n\n' + procedure
     if kind == 'CODE' and lab is None:
         from agents.code_skills import analyze
         skills = analyze(task_text)

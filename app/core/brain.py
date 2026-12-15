@@ -246,7 +246,7 @@ class Brain:
 
     def _index_rank(self, task):
         try:
-            return {row["rel"]: index for index, row in enumerate(self.store.search_memory(task, limit=24))}
+            return {row["rel"]: index for index, row in enumerate(self.store.search_memory(task, limit=24, ranking_only=True))}
         except (OSError, sqlite3.Error):
             return {}
 

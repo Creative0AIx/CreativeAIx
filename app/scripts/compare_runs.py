@@ -105,8 +105,10 @@ def main(argv=None) -> int:
         result["attribution"] = {}
         for name, report in (("baseline", baseline), ("candidate", candidate)):
             found = attribute_run(report["rows"])
+            # As hipóteses leem os traces das falhas (agente dono); as linhas saem do relatório depois
+            proposed = hypotheses(found, baselines={})
             found.pop("_rows")
-            result["attribution"][name] = {**found, "hypotheses": hypotheses(found, baselines={})}
+            result["attribution"][name] = {**found, "hypotheses": proposed}
     print(json.dumps(result, ensure_ascii=False, indent=1))
     return 0
 

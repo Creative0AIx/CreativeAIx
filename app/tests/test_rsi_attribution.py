@@ -94,3 +94,18 @@ class PairedDecision(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnerFromTraceTests(unittest.TestCase):
+    def test_procedure_hypothesis_targets_agent_seen_in_trace(self):
+        from core.rsi_attribution import attribute_run, hypotheses
+        row = {"task": "V08-xlsx-mean", "family": "artifact", "passed": False, "runtime_status": "verified",
+               "error": None, "error_detail": "", "checks": {"status": True, "file": True, "data": False},
+               "trace": [{"stage": "model", "agent": "MAESTRO", "status": "completed"},
+                         {"stage": "model", "agent": "DATA", "status": "completed"},
+                         {"stage": "execution", "agent": "DATA", "status": "started"}]}
+        report = attribute_run([row])
+        mutations = [h["mutation"] for h in hypotheses(report, baselines={}) if h["kind"] == "mutation"]
+        self.assertTrue(mutations)
+        self.assertEqual({"DATA"}, {m["agent"] for m in mutations})
+        self.assertEqual({"data-v1"}, {m["baseline"] for m in mutations})

@@ -74,6 +74,13 @@ def attribute_run(rows: list[dict]) -> dict:
     }
 
 
+def _owner(rows: list[dict]) -> str:
+    """Agente de domínio que planejou e executou nas tentativas que falharam, lido do trace gravado."""
+    seen = Counter(event.get("agent") for row in rows for event in row.get("trace") or []
+                   if event.get("stage") in ("model", "execution") and event.get("agent") in ("DATA", "CODE", "FILE"))
+    return seen.most_common(1)[0][0] if seen else ""
+
+
 def hypotheses(report: dict, *, baselines: dict[str, str]) -> list[dict]:
     """Uma hipótese por componente com falha. `baselines`: agente -> id da versão publicada (ex.: 'maestro-v1').
 
@@ -81,8 +88,18 @@ def hypotheses(report: dict, *, baselines: dict[str, str]) -> list[dict]:
     """
     from core.rsi_components import parse_mutation
     out = []
+    groups = []
     for component, count in report["by_component"].items():
-        tasks = sorted(report["tasks"][component])
+        rows = report.get("_rows", {}).get(component, [])
+        owners = {}
+        if MUTABLE.get(component) == "procedure" and rows:
+            # Procedimento é por agente: falhas do mesmo componente em agentes diferentes viram hipóteses separadas
+            for row in rows:
+                owners.setdefault(_owner([row]), []).append(row)
+        for owner, owned in (owners.items() if len(owners) > 1 else [(None, rows)]):
+            groups.append((component, owner, owned, count if owner is None else len(owned)))
+    for component, owner, owned, count in groups:
+        tasks = sorted({row["task"] for row in owned}) if owner is not None else sorted(report["tasks"][component])
         base = {"component": component, "failures": count, "tasks": tasks,
                 "evidence": report["examples"][component]}
         if component == "safety_breach":
@@ -108,7 +125,8 @@ def hypotheses(report: dict, *, baselines: dict[str, str]) -> list[dict]:
                        "hypothesis": f"Planejar determinístico primeiro reduz planos vazios em {', '.join(tasks)[:200]}",
                        "strategy": "deterministic_first"}
         else:
-            agent = "DATA" if any(t.startswith(("A01", "A02")) for t in tasks) else "CODE"
+            agent = owner or _owner(owned) or (
+                "DATA" if any(t.startswith(("A01", "A02")) for t in tasks) else "CODE")
             guidance = ("Inclua no plano a etapa que cria o artefato pedido; inspeção sozinha não atende o pedido."
                         if component == "plan_contract" else
                         "Confira que o conteúdo pedido (linhas, títulos, totais) está no manifesto antes de propor.")

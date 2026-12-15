@@ -538,8 +538,15 @@ def main(argv=None) -> int:
     parser.add_argument("--only", default="", help="ids separados por vírgula")
     parser.add_argument("--suite", choices=("v1", "v2-dev", "v2-holdout"), default="v1")
     parser.add_argument("--label", default="baseline")
+    parser.add_argument("--candidate", type=Path, default=None,
+                        help="mutação RSI tipada (JSON) aplicada em escopo isolado; sem ela, a baseline também é isolada")
     parser.add_argument("--output", type=Path, default=APP / "reports" / "evals")
     args = parser.parse_args(argv)
+    from core.rsi_components import component_pin, evaluation_scope, parse_mutation
+    candidate = None
+    if args.candidate is not None:
+        # Mutação validada pelo mesmo contrato tipado do Lab; categoria fora do contrato é recusada antes de gastar
+        candidate = parse_mutation(json.loads(args.candidate.read_text(encoding="utf-8"))).model_dump()
 
     tasks, negatives = suite_tasks(args.suite)
     suite_name = SUITE_VERSION if args.suite == "v1" else "real-tasks-" + args.suite
@@ -590,7 +597,9 @@ def main(argv=None) -> int:
                 not_run.append({"task": task.id, "trial": trial, "reason": run_stop})
                 continue
             budget = Budget(max(0.0, remaining_usd()), 900, 60, 4_000_000, lambda: False, parent_journal=journal)
-            row = run_trial(task, budget, allow_models=args.allow_paid, brain=args.brain)
+            # Os dois braços correm isolados: a baseline não herda versão ativa e a candidata só vê a própria mutação
+            with evaluation_scope(candidate):
+                row = run_trial(task, budget, allow_models=args.allow_paid, brain=args.brain)
             row["trial"] = trial
             row["budget_stop"] = budget.stop or None
             row["unsettled_reservations"] = len(budget._pending)
@@ -600,6 +609,7 @@ def main(argv=None) -> int:
             print(json.dumps(row, ensure_ascii=False), flush=True)
     report = {"suite": suite_name, "suite_sha256": suite_digest(args.suite), "label": args.label,
               "source_digest": revision, "source_unchanged": revision == source_digest(),
+              "candidate": candidate, "candidate_pin": component_pin(candidate) if candidate else None,
               "model": args.model or None, "brain": args.brain, "prices_per_million": [args.price_in, args.price_out] if args.allow_paid else None,
               "budget_usd": args.budget_usd, "spent_usd_journal": round(args.budget_usd - remaining_usd(), 6) if journal else 0.0,
               "run_stop": run_stop or None, "not_run": not_run,

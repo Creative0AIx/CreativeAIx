@@ -1474,6 +1474,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 # Metricas REAIS desta execucao (delta do AIClient)
                 entry["metrics"] = self._metrics_delta(
                     metrics_before, self._ai_client.metrics)
+                from core.source_revision import current_revision
+                entry["revision"] = current_revision()       # versão exibida no Panorama
                 try:
                     trace = getattr(self._tls, "cognitive_trace", None)
                     if trace is not None:

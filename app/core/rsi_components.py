@@ -137,6 +137,25 @@ def _workflow_allowed(mutation, learned=None):
         raise ValueError('Workflow sem contrato aprovado e vigente.')
 
 
+def component_pin(mutation):
+    """Impressão digital estável do componente tipado (o mesmo pino que compile_instructions grava)."""
+    payload = json.dumps(parse_mutation(mutation).model_dump(), sort_keys=True, ensure_ascii=True)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def procedure_guidance(agent):
+    """Orientação de procedimento da candidata em avaliação ou da versão ativa supervisionada; '' se não houver.
+    É texto de orientação ao planejador: validação, políticas e verificação continuam em código."""
+    mutation = operational_component(agent, 'procedure')
+    if not mutation:
+        return ''
+    try:
+        parsed = parse_mutation(mutation)
+    except ValueError:
+        return ''
+    return f'Procedimento aprovado ({parsed.name}, RSI {component_pin(parsed)[:12]}): {parsed.guidance}'
+
+
 def compile_instructions(mutation, baseline):
     mutation = parse_mutation(mutation)
     if mutation.agent != baseline.get('agent') or mutation.baseline != baseline.get('id'):

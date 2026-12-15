@@ -105,9 +105,13 @@ def recorded_runs(history):
             if not isinstance(e, dict) or e.get("stage") not in STAGES or e.get("status") not in STATES:
                 continue
             events.append({k: e[k] for k in ("seq", "ms", "stage", "agent", "status", "count", "refs", "action") if k in e})
+        metrics = row.get("metrics") if isinstance(row.get("metrics"), dict) else {}
         out.append({"id": str(row.get("id") or ""), "when": str(row.get("started_at") or ""),
                     "ok": bool(row.get("success")), "route": _route_of_entry(row), "events": events,
-                    "dropped": row.get("cognitive_dropped", 0)})
+                    "dropped": row.get("cognitive_dropped", 0),
+                    # Custo e versão vêm do registro da execução, nunca estimados aqui
+                    "cost_usd": metrics.get("cost_usd"), "revision": str(row.get("revision") or "")[:24],
+                    "error": str(row.get("error") or "")[:160]})
         if len(out) == 12:
             break
     return out
