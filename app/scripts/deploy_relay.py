@@ -30,15 +30,25 @@ class DeployError(Exception):
     pass
 
 
-def api_token() -> str:
-    token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
-    if not token:
+def env_value(name: str) -> str:
+    """Variável do ambiente ou do .env da raiz; nunca impressa."""
+    value = os.environ.get(name, "")
+    if not value:
         env = ROOT / ".env"
         if env.exists():
-            for line in env.read_text(encoding="utf-8").splitlines():
-                key, _, value = line.partition("=")
-                if key.strip() == "CLOUDFLARE_API_TOKEN":
-                    token = value.strip().strip('"').strip("'")
+            for line in env.read_text(encoding="utf-8-sig").splitlines():
+                key, _, raw = line.partition("=")
+                if key.strip() == name:
+                    value = raw.strip().strip('"').strip("'")
+    return value
+
+
+# Textos públicos do relé (opcionais): contato nas páginas e token de verificação de domínio da OpenAI
+PUBLIC_VARS = ("RELAY_SUPPORT_CONTACT", "RELAY_OPENAI_APPS_CHALLENGE")
+
+
+def api_token() -> str:
+    token = env_value("CLOUDFLARE_API_TOKEN")
     if not token:
         raise DeployError("Coloque o token em CLOUDFLARE_API_TOKEN no .env da raiz do projeto.")
     return token
@@ -107,7 +117,9 @@ def deploy() -> str:
         "main_module": "worker.js",
         "compatibility_date": COMPATIBILITY_DATE,
         "bindings": [{"type": "durable_object_namespace", "name": "RELAY", "class_name": "Relay"},
-                     {"type": "secret_text", "name": "RELAY_SECRET", "text": secret}],
+                     {"type": "secret_text", "name": "RELAY_SECRET", "text": secret},
+                     *({"type": "plain_text", "name": name.removeprefix("RELAY_"), "text": env_value(name)[:500]}
+                       for name in PUBLIC_VARS if env_value(name))],
         "migrations": {"new_tag": "v1", "new_sqlite_classes": ["Relay"]},
         "observability": {"enabled": False},
     }

@@ -197,7 +197,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
 
     def execute_task(self, task: str, dry_run: bool = False,
                      generate_report: bool = True, *, source: str = "text", heard: str = "",
-                     session_id: Optional[str] = None) -> bool:
+                     session_id: Optional[str] = None, external_plan: Optional[dict] = None) -> bool:
         """Dispara execucao em thread separada."""
         task = (task or "").strip()
         if not task:
@@ -231,9 +231,18 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         queued_at = time.perf_counter()
 
         def run():
+            from core.ai_client import block_models
             self._tls.voice = source == "voice"
             self._tls.queued_at = queued_at          # C6: tempo de fila até a thread começar
-            self._run(task, dry_run, generate_report, run_id)
+            # Plano externo (Claude pelo MCP, core/external_plan.py): o cérebro é o cliente; o app valida e executa
+            # sem chamar modelo nenhum nesta thread (uma chamada escondida falha em vez de gastar API).
+            self._tls.external_plan = external_plan
+            block_models(external_plan is not None)
+            try:
+                self._run(task, dry_run, generate_report, run_id)
+            finally:
+                self._tls.external_plan = None
+                block_models(False)
 
         threading.Thread(target=run, daemon=True).start()
         return True
@@ -364,7 +373,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 "primary_path": extracted.get("primary_path"), "url": extracted.get("url")}
 
     @staticmethod
-    def _agent_plan(agent, agent_name, agent_task, original_task, subtask_params, legacy_ctx, *, workflow=None):
+    def _agent_plan(agent, agent_name, agent_task, original_task, subtask_params, legacy_ctx, *, workflow=None,
+                    external_steps=None):
+        if external_steps is not None:
+            # Passos vindos do cérebro externo: passam pelo mesmo validate_steps e portas de efeito que os do agente
+            import copy as _copy
+            return {'steps': _copy.deepcopy(external_steps), 'agent': agent_name, 'external': True}
         if workflow is not None and agent_name == 'FILE':
             from core.learned_workflows import replay_steps
             steps = replay_steps(workflow, original_task)
@@ -691,6 +705,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         said = task
         turn = {"kind": "new", "agents": [], "summary": "", "recorded": False, "content": ""}
         turn["voice"] = voice_source
+        external_plan = getattr(self._tls, "external_plan", None)
+        turn["external"] = external_plan is not None
         entry["session_id"] = self.session.id
         # Onde o tempo foi (ms por fase): base para medir latencia (scripts/latency_report.py)
         timing = {"resolve": 0, "maestro": 0, "agent_plan": 0, "steps": 0}
@@ -745,7 +761,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 self._ledger_call(ledger.note, task_id, "resumes", source=resume.task_id,
                                   done=sorted(resume.done), rerun=sorted(resume.rerun))
                 self._log("INFO", "MAESTRO", f"Retomando {resume.task_id}: {resume.summary()}")
-            if document_request or read_request or artifact_format or resume:
+            if external_plan is not None or document_request or read_request or artifact_format or resume:
                 res = {"kind": "new", "target": "", "task": said}
             else:
                 res = from_hint(said, self.session, self._voice_hints.pop(said.strip(), None)) \
@@ -771,7 +787,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             # Pergunta que o resolvedor respondeu so com o resumo da conversa: com a conversa ligada, quem
             # responde e ela (historico inteiro + leitura de arquivos). Papo e confirmacao seguem sem modelo.
             chat_on = self._chat_enabled(dry_run, from_voice)
-            if not (document_request or read_request or artifact_format) and self._answer_without_running(res, said, task, target, entry, turn, ledger, task_id, dry_run,
+            if external_plan is None and not (document_request or read_request or artifact_format) and self._answer_without_running(res, said, task, target, entry, turn, ledger, task_id, dry_run,
                                             from_voice, chat_on):
                 entry.setdefault("route", "resposta")          # panorama do harness (core/panorama.py)
                 return
@@ -817,7 +833,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 entry['rsi_workflow'] = selected_workflow['workflow_id']
                 preferred_workflow_plan = learned_workflow['plan']
             rsi_route = route_plan(route_task) if kind == 'new' and not target else None
-            plan = resume_plan or (resumable_reads.plan(read_request[1]) if read_request else None) \
+            plan = external_plan or resume_plan or (resumable_reads.plan(read_request[1]) if read_request else None) \
                 or (document_workbook.plan() if document_request else None) or ext_plan or artifact_plan \
                 or preferred_workflow_plan or vault_plan(route_task) or rsi_route or existing_plan(route_task, self.session) \
                 or continue_plan(route_task, kind, target, self.session) \
@@ -1103,6 +1119,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                         document_parent_missing.append(document_parent)
 
                 workflow_args = {'workflow': learned_workflow} if learned_workflow is not None else {}
+                if plan.get("external"):
+                    workflow_args = {'external_steps': subtask.get("steps") or []}
                 agent_plan = self._agent_plan(agent, agent_name, agent_task, original_task, subtask_params, legacy_ctx,
                                               **workflow_args)
                 if objective_replan:

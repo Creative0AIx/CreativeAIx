@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -50,8 +51,9 @@ class FakeController:
     def __init__(self, accept=True):
         self.accept, self.tasks, self._run_id, self._plan_token = accept, [], 7, ""
 
-    def execute_task(self, text, dry_run=False, generate_report=True, source="text"):
+    def execute_task(self, text, dry_run=False, generate_report=True, source="text", external_plan=None):
         self.tasks.append((text, source))
+        self.plans = getattr(self, "plans", []) + [external_plan]
         return self.accept
 
 
@@ -141,16 +143,90 @@ class GatewayCallTests(unittest.TestCase):
         gateway = g.Gateway(FakeBridge(), FakeApprovals(True),
                             history_wait=lambda run_id, s: waits.append((run_id, s)) or {"run_id": run_id, "success": True})
         gateway.bridge._controller = FakeController()
-        result = json.loads(gateway.call("use_coding_agent", {"agent": "claude", "folder": "C:/p", "prompt": "x",
-                                                              "wait_seconds": 30}))
+        folder = tempfile.mkdtemp()
+        # A pasta temporária do gate fica dentro do repositório, que a POL-010 recusa para o agente externo (com
+        # razão); aqui só se testa o roteamento, então a checagem de passos aprova. Políticas: ExternalPlanToolTests.
+        approved = mock.Mock(approved=True, violations=[])
+        with mock.patch("core.plan_validator.validate_steps", return_value=approved):
+            result = json.loads(gateway.call("use_coding_agent", {"agent": "claude", "folder": folder, "prompt": "x",
+                                                                  "wait_seconds": 30}))
         self.assertEqual((result["status"], result["run_id"]), ("finished", 7))
         self.assertEqual(waits, [(7, 30)])
         self.assertIn("Claude Code", gateway.bridge._controller.tasks[0][0])
+        plan = gateway.bridge._controller.plans[0]                     # direto ao EXTCODE, sem Maestro
+        self.assertEqual(plan["subtasks"][0]["steps"][0]["action"], "ext_code_task")
+        self.assertTrue(plan["external"])
 
     def test_large_result_is_truncated_with_notice(self):
         text = g._fit({"x": "a" * (g.RESULT_LIMIT * 2)})
         self.assertLessEqual(len(text.encode("utf-8")), g.RESULT_LIMIT + 100)
         self.assertTrue(json.loads(text)["truncated"])
+
+
+class ExternalPlanToolTests(unittest.TestCase):
+    def setUp(self):
+        self.bridge, self.approvals = FakeBridge(), FakeApprovals(True)
+        self.bridge._controller = FakeController()
+        self.gateway = g.Gateway(self.bridge, self.approvals)
+
+    def plan(self, action="create_workbook"):
+        manifest = {"name": "gastos", "sheets": [{"title": "Dados", "rows": [["Item", "Valor"], ["Luz", 100]], "charts": []}]}
+        return {"goal": "Crie uma planilha de gastos", "summary": "planilha",
+                "subtasks": [{"agent": "DATA", "task": "Criar a planilha de gastos",
+                              "steps": [{"action": action, "params": {"manifest": manifest}}]}]}
+
+    def test_catalog_lists_agents_and_manifests(self):
+        data = json.loads(self.gateway.call("agents_catalog", {}))
+        self.assertIn("create_workbook", data["agents"]["DATA"]["actions"])
+        self.assertIn("workbook", data["manifests"])
+        self.assertNotIn("browser_task", json.dumps(data))           # ações que chamam modelo no app ficam de fora
+
+    def test_valid_plan_is_approved_then_sent_as_external(self):
+        result = json.loads(self.gateway.call("agents_run_plan", self.plan()))
+        self.assertEqual(result["status"], "submitted")
+        sent = self.bridge._controller.plans[0]
+        self.assertTrue(sent["external"])
+        self.assertEqual(sent["subtasks"][0]["steps"][0]["action"], "create_workbook")
+        self.assertIn("sem chamar modelo", self.approvals.asked[0][0])
+
+    def test_action_outside_catalog_is_refused_before_approval(self):
+        with self.assertRaises(g.ToolRefused):
+            self.gateway.call("agents_run_plan", self.plan(action="run_python"))
+        self.assertEqual(self.approvals.asked, [])
+        self.assertEqual(self.bridge._controller.tasks, [])
+
+    def test_refusal_in_app_runs_nothing(self):
+        self.approvals.answer = False
+        with self.assertRaises(g.ToolRefused):
+            self.gateway.call("agents_run_plan", self.plan())
+        self.assertEqual(self.bridge._controller.tasks, [])
+
+    def test_subtasks_must_be_objects(self):
+        with self.assertRaises(g.ToolRefused):
+            self.gateway.call("agents_run_plan", {"goal": "x", "subtasks": ["texto"]})
+
+
+class DirectoryModeTests(unittest.TestCase):
+    def test_directory_mode_hides_generic_tools_and_all_tools_are_annotated(self):
+        typed = {t["name"] for t in g.tool_definitions(generic=False)}
+        self.assertFalse(typed & g.GENERIC_TOOLS)
+        self.assertIn("agents_run_plan", typed)
+        for tool in g.tool_definitions(generic=True) + mcp_server.TOOLS:
+            notes = tool["annotations"]
+            self.assertTrue(tool.get("title") and notes.get("title"), tool["name"])
+            self.assertIn("readOnlyHint", notes)
+            self.assertIn("destructiveHint", notes)
+            self.assertLessEqual(len(tool["name"]), 64)
+
+    def test_model_calls_are_blocked_in_external_runs(self):
+        from core import ai_client
+        ai_client.block_models(True)
+        try:
+            with self.assertRaises(ai_client.ModelCallBlocked):
+                ai_client._gate("claude-sonnet-5", "teste")
+        finally:
+            ai_client.block_models(False)
+        self.assertFalse(ai_client.models_blocked())
 
 
 class ApprovalTests(unittest.TestCase):

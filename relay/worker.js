@@ -30,6 +30,59 @@ export default {
 
 const enc = new TextEncoder();
 
+const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#14161c"/>
+<path d="M20 22h24M20 32h16M20 42h24" stroke="#7ce0c3" stroke-width="5" stroke-linecap="round"/><circle cx="46" cy="32" r="4" fill="#7ce0c3"/></svg>`;
+
+function contact(env) {
+  const value = env.SUPPORT_CONTACT || "";
+  if (!value) return "pelo repositório do projeto";
+  return value.includes("@") ? `<a href="mailto:${escapeHtml(value)}">${escapeHtml(value)}</a>` : `<a href="${escapeHtml(value)}">${escapeHtml(value)}</a>`;
+}
+
+function privacyHtml(origin, env) {
+  return `<p>Última atualização: 15/12/2026.</p>
+  <h2>O que é</h2><p>O Creative AIx é um assistente que roda no computador da própria pessoa. Este conector
+  (${escapeHtml(origin)}) é só um relé: repassa as chamadas de ferramentas do seu cliente de IA (Claude, ChatGPT e
+  outros) para o app aberto no seu computador e devolve a resposta.</p>
+  <h2>O que o relé guarda</h2><ul>
+  <li>Registro do cliente OAuth (nome do cliente e endereços de retorno).</li>
+  <li>Somente o hash SHA-256 dos tokens de acesso (1 hora) e de renovação (30 dias). Os tokens em si não ficam guardados.</li>
+  </ul><p>O relé não guarda o conteúdo das chamadas, dos arquivos nem das respostas, e não usa cookies, rastreadores ou
+  análise de uso. O conteúdo passa pela infraestrutura da Cloudflare só durante a chamada.</p>
+  <h2>O que fica no seu computador</h2><p>O app executa as ações localmente e registra o histórico das tarefas no
+  próprio computador. Cada mudança pedida por um cliente de IA aparece numa janela do app para você aprovar ou
+  recusar. Aprovar planos, promover versões, chaves e configurações de segurança nunca passam pelo conector.</p>
+  <h2>Compartilhamento</h2><p>Nenhum dado é vendido ou compartilhado com terceiros. O que você pede ao cliente de IA
+  segue a política do provedor desse cliente.</p>
+  <h2>Seus controles</h2><p>Remova o conector no seu cliente de IA a qualquer momento; feche o app para cortar o
+  acesso na hora. Todos os tokens podem ser revogados pelo app.</p>
+  <h2>Contato</h2><p>Dúvidas ou pedidos sobre dados: ${contact(env)}.</p>`;
+}
+
+function termsHtml(env) {
+  return `<p>Última atualização: 15/12/2026.</p>
+  <p>O conector é oferecido como está, para uso pessoal com o app Creative AIx instalado no seu computador. Você é
+  responsável pelas ações que aprovar no app. Não use o conector para atividades ilegais, para acessar computadores
+  de terceiros nem para contornar as aprovações do app. O serviço pode ficar indisponível ou mudar sem aviso; quando
+  o app está fechado, as ferramentas não funcionam. Contato: ${contact(env)}.</p>`;
+}
+
+function docsHtml(origin, env) {
+  return `<p>Conecte o Creative AIx ao Claude, ao ChatGPT ou a outro cliente MCP usando a URL
+  <code>${escapeHtml(origin)}/mcp</code>.</p>
+  <ol><li>Instale e abra o Creative AIx no seu computador (Windows).</li>
+  <li>No cliente de IA, adicione um conector personalizado com a URL acima.</li>
+  <li>Na página de login, confira o código e aprove a conexão na janela do app.</li></ol>
+  <h2>Ferramentas</h2><ul>
+  <li><b>agents_catalog</b> e <b>agents_run_plan</b>: o seu assistente planeja e os agentes do app (arquivos,
+  planilhas, documentos, projetos, navegador, programas do Windows, Claude Code e Codex) executam, sem o app chamar
+  modelo de IA.</li>
+  <li><b>harness_update</b> e <b>brain_note_create</b>: ajustes no harness e notas no Cérebro, com aprovação no app.</li>
+  <li><b>run_task</b>: pedido em linguagem natural para os modelos do próprio app.</li>
+  <li>Consultas só de leitura: Cérebro de fábrica, capacidades, workflows aprovados e resultado das tarefas.</li></ul>
+  <p>Toda ação com efeito pede aprovação no app. Suporte: ${contact(env)}.</p>`;
+}
+
 export function b64url(bytes) {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
@@ -128,6 +181,10 @@ export class Relay {
           code_challenge_methods_supported: ["S256"],
           token_endpoint_auth_methods_supported: ["none"],
           scopes_supported: ["mcp"],
+          authorization_response_iss_parameter_supported: true,
+          service_documentation: origin + "/docs",
+          op_policy_uri: origin + "/privacidade",
+          op_tos_uri: origin + "/termos",
         });
       }
       if (path === "/register" && request.method === "POST") return this.register(request);
@@ -136,6 +193,15 @@ export class Relay {
       if (path === "/token" && request.method === "POST") return this.token(request);
       if (path === "/revoke" && request.method === "POST") return this.revoke(request);
       if (path === "/mcp") return this.mcp(request, origin);
+      if (path === "/.well-known/openai-apps-challenge" && this.env.OPENAI_APPS_CHALLENGE) {
+        return new Response(this.env.OPENAI_APPS_CHALLENGE, { headers: { "content-type": "text/plain" } });
+      }
+      if (path === "/privacidade" || path === "/privacy") return this.page("Política de privacidade — Creative AIx", privacyHtml(origin, this.env), 200);
+      if (path === "/termos" || path === "/terms") return this.page("Termos de uso — Creative AIx", termsHtml(this.env), 200);
+      if (path === "/docs") return this.page("Creative AIx — conector MCP", docsHtml(origin, this.env), 200);
+      if (path === "/icon.svg") {
+        return new Response(ICON, { headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" } });
+      }
       if (path === "/" && request.method === "GET") {
         return new Response("Creative AIx — relé MCP. Adicione " + origin + "/mcp como conector.", {
           headers: { "content-type": "text/plain; charset=utf-8" },
@@ -228,7 +294,7 @@ export class Relay {
     }
     if (p.get("response_type") !== "code" || p.get("code_challenge_method") !== "S256"
         || !/^[A-Za-z0-9_-]{43,128}$/.test(p.get("code_challenge") || "")) {
-      return this.backWithError(redirect, p.get("state"), "invalid_request");
+      return this.backWithError(redirect, p.get("state"), "invalid_request", url.origin);
     }
     const app = this.appSocket();
     if (!app) return this.page("O Creative AIx não está conectado", "<p>Abra o Creative AIx no seu computador e tente de novo.</p>", 503);
@@ -276,6 +342,7 @@ export class Relay {
     const target = new URL(pair.redirect_uri);
     target.searchParams.set("code", code);
     if (pair.state) target.searchParams.set("state", pair.state);
+    target.searchParams.set("iss", url.origin);                       // RFC 9207 (exigido pelo ChatGPT)
     return json({ status: "approved", redirect: target.toString() });
   }
 
@@ -286,10 +353,11 @@ export class Relay {
     }
   }
 
-  backWithError(redirect, state, error) {
+  backWithError(redirect, state, error, issuer) {
     const target = new URL(redirect);
     target.searchParams.set("error", error);
     if (state) target.searchParams.set("state", state);
+    if (issuer) target.searchParams.set("iss", issuer);
     return Response.redirect(target.toString(), 302);
   }
 

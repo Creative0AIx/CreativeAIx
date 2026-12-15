@@ -73,6 +73,12 @@ class ReplyMixin:
                             if self.session.id == reply_session_id else ""
                 elif err.startswith("limitation"):
                     reply = err.split(":", 1)[-1].strip()
+                elif turn.get("external") and kind != "cancel":
+                    # Plano do Claude pelo MCP: resposta determinística, sem outra chamada a modelo
+                    reply = noted(str(turn.get("say") or turn.get("summary") or err or "Execução concluída."))
+                    bus.emit("assistant_message", {"said": said, "text": reply, "speak": False,
+                             "success": bool(entry.get("success")), "verified": bool(entry.get("verified")),
+                             "run_id": reply_run_id, "session_id": reply_session_id, "source": "external_plan"})
                 elif turn.get("voice") and kind != "cancel":
                     # O GPT-Live já conversa e formula a fala: recebe o resultado diretamente,
                     # sem outra chamada ao modelo apenas para reescrever a mesma informação.

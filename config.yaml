@@ -191,6 +191,7 @@ execution:
 mcp:
   gateway: true
   relay: true      # conexao de saida com o rele na Cloudflare (so depois de scripts/deploy_relay.py)
+  generic_tools: true   # platform_read/platform_change; false = so ferramentas tipadas (exigido pelos diretorios)
 
 # Claude Code e Codex como agentes do app (core/coding_agents.py). Usam a sessao que voce ja fez nas
 # CLIs oficiais; o app nunca pede, le nem guarda chave ou token. Trabalham so na pasta de projeto

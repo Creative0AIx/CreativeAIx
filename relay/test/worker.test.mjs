@@ -149,3 +149,18 @@ test("limite de pedidos de login pendentes", async () => {
   for (let i = 0; i < 3; i++) assert.equal((await call(r, "/authorize?" + q)).status, 200);
   assert.equal((await call(r, "/authorize?" + q)).status, 429);
 });
+
+test("retorno do login leva iss (RFC 9207) e páginas públicas existem", async () => {
+  const { r, socket } = relay();
+  const { status } = await login(r, socket);
+  assert.equal(new URL(status.redirect).searchParams.get("iss"), ORIGIN);
+  const meta = await (await call(r, "/.well-known/oauth-authorization-server")).json();
+  assert.equal(meta.authorization_response_iss_parameter_supported, true);
+  for (const path of ["/privacidade", "/termos", "/docs"]) {
+    const res = await call(r, path);
+    assert.equal(res.status, 200, path);
+    assert.match(res.headers.get("content-type"), /text\/html/);
+  }
+  assert.match(await (await call(r, "/icon.svg")).text(), /<svg/);
+  assert.equal((await call(r, "/.well-known/openai-apps-challenge")).status, 404);   // só com o token configurado
+});

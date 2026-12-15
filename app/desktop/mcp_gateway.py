@@ -121,8 +121,27 @@ def _signature(target, name):
     return [{"name": p.name, "type": getattr(p.annotation, "__name__", str(p.annotation))} for p in params]
 
 
-def tool_definitions() -> list[dict]:
+GENERIC_TOOLS = frozenset({"platform_methods", "platform_read", "platform_change"})
+
+
+def generic_enabled() -> bool:
+    """mcp.generic_tools: false = modo diretório (só ferramentas tipadas; o diretório do Claude recusa pega-tudo)."""
+    try:
+        from core.config import get_config
+        return get_config().get("mcp.generic_tools", True) is not False
+    except Exception:
+        return True
+
+
+def tool_definitions(generic: Optional[bool] = None) -> list[dict]:
     """Contrato anunciado (também pelo proxy stdio quando o app está fechado)."""
+    tools = _all_tools()
+    if generic is None:
+        generic = generic_enabled()
+    return tools if generic else [tool for tool in tools if tool["name"] not in GENERIC_TOOLS]
+
+
+def _all_tools() -> list[dict]:
     text = {"type": "string", "maxLength": 8000}
     seconds = {"type": "integer", "minimum": 0, "maximum": WAIT_MAX_S}
     params = {"type": "string", "maxLength": 60000, "description": "Lista JSON com os argumentos posicionais do método."}
@@ -147,8 +166,9 @@ def tool_definitions() -> list[dict]:
              "RSI, chaves, consentimentos e segurança não estão disponíveis pelo MCP.",
              {"method": text, "params": params, "reason": text}, ["method", "reason"], False),
         tool("run_task", "Executar um pedido no app",
-             "Envia um pedido em linguagem natural ao Creative AIx, como se a pessoa digitasse. Pede aprovação no app; "
-             "depois as políticas, revisões de plano e confirmações normais continuam valendo.",
+             "Envia um pedido em linguagem natural ao Creative AIx, como se a pessoa digitasse; os modelos do próprio "
+             "app planejam (usa a API configurada no app). Para você planejar sem custo no app, use agents_run_plan. "
+             "Pede aprovação no app; revisões de plano e confirmações normais continuam valendo.",
              {"text": text, "wait_seconds": seconds}, ["text"], False),
         tool("use_coding_agent", "Usar Claude Code ou Codex dentro do app",
              "Pede ao app para usar o Claude Code ou o Codex numa pasta de projeto (nunca a pasta do próprio app), "
@@ -158,17 +178,38 @@ def tool_definitions() -> list[dict]:
         tool("task_result", "Resultado das últimas tarefas",
              "Últimas execuções registradas no app (estado, erro, arquivos, custo).",
              {"limit": {"type": "integer", "minimum": 1, "maximum": 20}}, [], True),
+        tool("agents_catalog", "Catálogo dos agentes do app",
+             "Agentes do Creative AIx (FILE, DATA, CODE, WEB, DESKTOP, EXTCODE), as ações que cada um executa, os "
+             "parâmetros e os esquemas de planilha, documento e projeto. Use antes de agents_run_plan.",
+             {}, [], True),
+        tool("agents_run_plan", "Executar um plano com os agentes do app",
+             "Você planeja; os agentes do app executam, sem o app chamar modelo de IA (não gasta API do app). O plano "
+             "passa pelas mesmas políticas de um plano interno, a pessoa aprova no app e as confirmações de efeito "
+             "continuam valendo. Todo texto e conteúdo deve vir pronto nos passos.",
+             {"goal": text, "summary": text, "wait_seconds": seconds,
+              "subtasks": {"type": "array", "maxItems": 5, "items": {"type": "object"},
+                           "description": "Lista de {agent, task, steps: [{action, params}], depends_on?}; "
+                                          "veja agents_catalog."}},
+             ["goal", "subtasks"], False),
+        tool("harness_update", "Ajustar o harness",
+             "Aplica uma mudança parcial no harness (instruções por agente, padrão das respostas, aparência, módulos). "
+             "O harness guarda versões para desfazer. A pessoa aprova no app.",
+             {"changes": {"type": "string", "maxLength": 60000, "description": "Objeto JSON parcial do harness."},
+              "label": text, "reason": text}, ["changes", "reason"], False),
+        tool("brain_note_create", "Criar nota no Cérebro",
+             "Cria uma nota Markdown no Cérebro pessoal (por exemplo em \"05 Inbox/\"). A pessoa aprova no app.",
+             {"path": text, "text": {"type": "string", "maxLength": 60000}}, ["path", "text"], False),
     ]
 
 
-TOOL_NAMES = frozenset(tool["name"] for tool in tool_definitions())
+TOOL_NAMES = frozenset(tool["name"] for tool in _all_tools())
 
 
 def validate(name: str, args: Any) -> dict:
     """Confere os argumentos contra o contrato antes de qualquer efeito."""
     tool = next((t for t in tool_definitions() if t["name"] == name), None)
     if tool is None:
-        raise ToolRefused("Ferramenta desconhecida.")
+        raise ToolRefused("Ferramenta desconhecida ou desligada neste app (mcp.generic_tools).")
     schema = tool["inputSchema"]
     if not isinstance(args, dict) or set(args) - set(schema["properties"]):
         raise ToolRefused("Argumentos inválidos para a ferramenta.")
@@ -176,6 +217,12 @@ def validate(name: str, args: Any) -> dict:
         raise ToolRefused("Argumento obrigatório ausente.")
     for key, value in args.items():
         field = schema["properties"][key]
+        if field["type"] == "array":
+            if not isinstance(value, list) or len(value) > field.get("maxItems", 50) \
+                    or not all(isinstance(item, dict) for item in value) \
+                    or len(json.dumps(value, ensure_ascii=False, default=str)) > 200000:
+                raise ToolRefused(f"Argumento {key} deve ser uma lista de objetos dentro do limite.")
+            continue
         if field["type"] == "string":
             if not isinstance(value, str) or len(value) > field.get("maxLength", 8000):
                 raise ToolRefused(f"Argumento {key} inválido ou longo demais.")
@@ -223,9 +270,32 @@ class Gateway:
         if name == "run_task":
             return self._task(args["text"], args.get("wait_seconds", 0))
         if name == "use_coding_agent":
+            # Vai direto ao agente EXTCODE como plano externo: sem Maestro nem modelo do app no caminho
             tool = "Claude Code" if args["agent"] == "claude" else "Codex"
-            text = f'Use o {tool} na pasta "{args["folder"]}" para: {args["prompt"]}'
-            return self._task(text, args.get("wait_seconds", 0))
+            goal = f'Use o {tool} na pasta "{args["folder"]}" para: {args["prompt"]}'
+            return self._run_plan(goal, f"{tool} em {args['folder']}", [{
+                "agent": "EXTCODE", "task": goal, "steps": [{"action": "ext_code_task", "params": {
+                    "tool": args["agent"], "folder": args["folder"], "prompt": args["prompt"]}}]}],
+                args.get("wait_seconds", 0))
+        if name == "agents_catalog":
+            from core.external_plan import catalog
+            return _fit(catalog())
+        if name == "agents_run_plan":
+            return self._run_plan(args["goal"], args.get("summary", ""), args["subtasks"], args.get("wait_seconds", 0))
+        if name == "harness_update":
+            try:
+                changes = json.loads(args["changes"])
+            except ValueError:
+                raise ToolRefused("changes deve ser um objeto JSON.") from None
+            if not isinstance(changes, dict):
+                raise ToolRefused("changes deve ser um objeto JSON.")
+            self._approve("Um agente conectado por MCP quer ajustar o harness.",
+                          ["Motivo: " + args["reason"], "Mudança: " + _preview(changes)])
+            return self._invoke("harnessPatch", [json.dumps(changes, ensure_ascii=False), args.get("label") or "via MCP"])
+        if name == "brain_note_create":
+            self._approve("Um agente conectado por MCP quer criar uma nota no Cérebro.",
+                          ["Nota: " + args["path"], "Início: " + args["text"][:300]])
+            return self._invoke("brainCreate", [args["path"], args["text"]])
         from desktop import history_store
         rows = history_store.list_all(limit=args.get("limit", 5))
         return _fit({"tasks": [_summary(row) for row in rows]})
@@ -240,6 +310,28 @@ class Gateway:
             message = str(((reply or {}).get("error") or {}).get("message", ""))[:200]
             raise ToolRefused("Chamada recusada pelo app: " + message)
         return _fit(reply.get("result"))
+
+    def _run_plan(self, goal, summary, subtasks, wait_seconds):
+        from core.external_plan import ExternalPlanError, build
+        controller = getattr(self.bridge, "_controller", None)
+        if controller is None:
+            raise ToolRefused("O núcleo do app ainda não carregou.")
+        try:
+            plan = build(goal, summary, subtasks)
+        except ExternalPlanError as error:
+            raise ToolRefused(str(error)) from None
+        lines = [f"{i}. {sub['agent']}: {sub['task']} ({', '.join(st['action'] for st in sub['steps'])})"
+                 for i, sub in enumerate(plan["subtasks"], 1)]
+        self._approve("O Claude quer executar um plano com os agentes do app (sem chamar modelo no app).",
+                      ["Objetivo: " + goal, *lines, "Confirmações de efeito continuam valendo."])
+        if not controller.execute_task(goal, dry_run=False, generate_report=False, source="mcp", external_plan=plan):
+            raise ToolRefused("O app já está executando outra tarefa; tente de novo depois.")
+        run_id = getattr(controller, "_run_id", None)
+        if wait_seconds and self._history_wait is not None:
+            entry = self._history_wait(run_id, min(int(wait_seconds), WAIT_MAX_S))
+            if entry is not None:
+                return _fit({"status": "finished", **_summary(entry)})
+        return _fit({"status": "submitted", "run_id": run_id, "hint": "Use task_result para acompanhar."})
 
     def _task(self, text, wait_seconds):
         if not text.strip():
@@ -292,9 +384,14 @@ def _summary(row: dict) -> dict:
     metrics = row.get("metrics") or {}
     artifacts = row.get("artifacts") or {}
     return {"id": row.get("id"), "run_id": row.get("run_id"), "task": str(row.get("task") or "")[:300],
-            "success": bool(row.get("success")), "run_status": row.get("status"),
+            "success": bool(row.get("success")), "verified": bool(row.get("verified")), "outcome": row.get("outcome"),
             "error": str(row.get("error") or "")[:300], "started_at": row.get("started_at"),
-            "files": [str(f) for f in (artifacts.get("files") or [])][:10], "cost_usd": metrics.get("cost_usd")}
+            "duration_ms": row.get("duration_ms"), "route": row.get("route"),
+            "subtasks": [{"agent": s.get("agent"), "task": str(s.get("task") or "")[:200]}
+                         for s in (row.get("subtasks") or [])[:5] if isinstance(s, dict)],
+            "tools": row.get("tools") or {},
+            "files": [str(f) for f in (artifacts.get("files") or [])][:10],
+            "app_model_calls": metrics.get("api_calls"), "cost_usd": metrics.get("cost_usd")}
 
 
 class HistoryWaiter:

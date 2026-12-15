@@ -255,6 +255,19 @@ def bind_cancel(should_stop) -> None:
     _scope.should_stop = should_stop
 
 
+class ModelCallBlocked(RuntimeError):
+    """Execução dirigida por um cérebro externo (Claude pelo MCP): o app não chama modelo nenhum."""
+
+
+def block_models(blocked: bool) -> None:
+    """A thread atual passa a recusar qualquer chamada a modelo (True) ou volta ao normal (False)."""
+    _scope.models_blocked = bool(blocked)
+
+
+def models_blocked() -> bool:
+    return bool(getattr(_scope, "models_blocked", False))
+
+
 def call_limit_s() -> float:
     try:
         from core.config import get_config
@@ -266,6 +279,8 @@ def call_limit_s() -> float:
 def _gate(model: str, service: str) -> str:
     """Provedor do modelo. O modo offline estrito bloqueia todos (loopback não prova que o servidor local não
     usa a rede); privacy.allow_local_models libera só os provedores locais, por escolha explícita."""
+    if models_blocked():
+        raise ModelCallBlocked("Execução dirigida pelo Claude: o app não chama modelo (" + service + ").")
     from core.config import get_config
     from core.egress import require_online
     from core.provider_registry import provider_of
