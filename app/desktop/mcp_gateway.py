@@ -45,7 +45,7 @@ SENSITIVE = frozenset({
 })
 WRITE = frozenset({
     "brainCreate", "brainCreateFolder", "brainDelete", "brainRename", "brainRestore", "brainSave",
-    "creatorDiscard", "creatorPropose", "deleteConversation", "devPropose", "executeTask", "forceStop", "harnessPatch",
+    "creatorDiscard", "creatorPropose", "deleteConversation", "devPropose", "executeTask", "executeWithTool", "forceStop", "harnessPatch",
     "harnessRestore", "harnessSave", "journalDelete", "journalSave", "journalSummarize", "journalUseInBrain",
     "labArchive", "labCancel", "labCreateVariant", "labDraftRoute", "labFeedback", "labObserve", "labResearch",
     "labRun", "labTraining", "newSession", "openConversation", "renameConversation",

@@ -23,7 +23,6 @@ CATALOG: dict[str, dict[str, dict[str, str]]] = {
         "list_files": {"path": "pasta"},
         "find_files": {"path": "pasta", "pattern": "padrão (ex.: *.pdf)"},
         "read_file": {"path": "arquivo de texto"},
-        "write_file": {"path": "arquivo", "content": "texto completo"},
         "create_folder": {"path": "pasta nova"},
         "copy_file": {"source": "origem", "destination": "destino"},
         "move_file": {"source": "origem", "destination": "destino"},
@@ -77,7 +76,9 @@ def catalog() -> dict[str, Any]:
     return {"agents": {agent: {"actions": copy.deepcopy(actions)} for agent, actions in CATALOG.items()},
             "manifests": {"workbook": WORKBOOK_SCHEMA, "document": DOCUMENT_SCHEMA, "project": PROJECT_SCHEMA},
             "limits": {"subtasks": 5, "steps_per_plan": MAX_STEPS},
-            "notes": ["Cada subtarefa tem agent, task (o que ela faz, em português) e steps [{action, params}].",
+            "notes": ["FILE só opera caminhos absolutos citados no pedido da pessoa e não grava texto; para criar "
+                      "conteúdo use DATA (planilha/documento) ou CODE (projeto de arquivos de texto).",
+                      "Excluir (delete_file) só quando a pessoa pediu explicitamente para excluir.","Cada subtarefa tem agent, task (o que ela faz, em português) e steps [{action, params}].",
                       "O app valida a forma e as políticas, mostra o plano para a pessoa aprovar e executa.",
                       "O app não chama modelo nesta execução: todo texto e conteúdo vem pronto no plano."]}
 

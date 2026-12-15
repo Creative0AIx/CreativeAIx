@@ -75,7 +75,8 @@ class ReplyMixin:
                     reply = err.split(":", 1)[-1].strip()
                 elif turn.get("external") and kind != "cancel":
                     # Plano do Claude pelo MCP: resposta determinística, sem outra chamada a modelo
-                    reply = noted(str(turn.get("say") or turn.get("summary") or err or "Execução concluída."))
+                    brain = turn.get("brain_reply") if entry.get("success") else ""    # /claude: a frase do Claude
+                    reply = noted(str(turn.get("say") or brain or turn.get("summary") or err or "Execução concluída."))
                     bus.emit("assistant_message", {"said": said, "text": reply, "speak": False,
                              "success": bool(entry.get("success")), "verified": bool(entry.get("verified")),
                              "run_id": reply_run_id, "session_id": reply_session_id, "source": "external_plan"})

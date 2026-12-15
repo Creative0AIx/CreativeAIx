@@ -206,6 +206,20 @@ class ExternalPlanToolTests(unittest.TestCase):
             self.gateway.call("agents_run_plan", {"goal": "x", "subtasks": ["texto"]})
 
 
+class CatalogPolicyTests(unittest.TestCase):
+    def test_catalog_only_offers_actions_the_policies_accept(self):
+        from core.external_plan import CATALOG
+        from core.file_contracts import FIELDS
+        self.assertLessEqual(set(CATALOG["FILE"]), set(FIELDS))
+        self.assertLessEqual(set(CATALOG["CODE"]), {"create_project", "create_document", "create_source_report",
+                                                    "edit_project", "revert_project"})
+        self.assertLessEqual(set(CATALOG["DATA"]), {"create_workbook", "create_document"})
+        self.assertEqual(set(CATALOG["EXTCODE"]), {"ext_code_task"})
+        blocked = {"run_python", "run_command", "pip_install", "browser_task", "app_task"}
+        for agent, actions in CATALOG.items():
+            self.assertFalse(blocked & set(actions), agent)
+
+
 class DirectoryModeTests(unittest.TestCase):
     def test_directory_mode_hides_generic_tools_and_all_tools_are_annotated(self):
         typed = {t["name"] for t in g.tool_definitions(generic=False)}

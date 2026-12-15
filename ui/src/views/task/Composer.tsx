@@ -3,7 +3,7 @@ import { Hint, Icon, IconButton, TogglePill } from "../../components/ui";
 import { cn } from "../../lib/cn";
 import { useVoice } from "../../lib/stores";
 import { core, inApp, pickFiles, pickFolder } from "../../lib/host";
-import { parseSlash, SLASH_COMMANDS, slashMatches, toolName, withTool, type SlashTool } from "../../lib/slash";
+import { parseSlash, SLASH_COMMANDS, slashMatches, toolName, type SlashTool } from "../../lib/slash";
 import { AttachmentError, messageWithAttachments } from "../../lib/messageAttachments";
 
 // Editor da memoria dos agentes (o mesmo do Lab), carregado so quando a pessoa abre: nao pesa na conversa
@@ -50,6 +50,10 @@ const AUTH: Record<AuthMode, { icon: "hand" | "shield" | "eye"; label: string; h
 export interface ComposerOptions {
   dryRun: boolean;
   report: boolean;
+  /** /claude ou /codex: vai à parte do texto (o pedido aparece como foi digitado). Sem pasta, a CLI planeja
+   *  com os agentes do app; com pasta, trabalha no projeto. */
+  tool?: SlashTool | null;
+  folder?: string;
 }
 
 const baseName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
@@ -168,9 +172,9 @@ export function Composer({
     setSending(true);
     setSendError("");
     try {
-      const t = await messageWithAttachments(withTool(text, tool, folder), attachments,
+      const t = await messageWithAttachments(text.trim(), attachments,
         (paths) => core().call("attachFiles", JSON.stringify(paths)));
-      await onSubmit(t, { dryRun, report });
+      await onSubmit(t, { dryRun, report, tool, folder: tool ? folder : "" });
       setAttachments([]);
       setText("");
       // A ferramenta vale só para este pedido; a pasta continua disponível para o próximo.
@@ -234,11 +238,20 @@ export function Composer({
                 <span className="truncate">{folder ? baseName(folder) : "Selecionar projeto"}</span>
               </button>
               {folder ? (
-                <span className="hidden min-w-0 truncate text-xs leading-6 text-fg-subtle @lg:block" title={folder}>
-                  {folder}
-                </span>
+                <>
+                  <span className="hidden min-w-0 truncate text-xs leading-6 text-fg-subtle @lg:block" title={folder}>
+                    {folder}
+                  </span>
+                  <button type="button" tabIndex={tool ? 0 : -1} aria-label="Tirar a pasta do projeto"
+                    onClick={() => setFolder("")}
+                    className="grid size-6 shrink-0 place-items-center rounded-full text-fg-subtle hover:bg-hover hover:text-fg">
+                    <Icon name="x" size={12} />
+                  </button>
+                </>
               ) : (
-                <span className="hidden truncate text-xs leading-6 text-fg-subtle @lg:block">ou use o projeto desta conversa</span>
+                <span className="hidden truncate text-xs leading-6 text-fg-subtle @lg:block">
+                  ou deixe sem pasta: {tool ? toolName(tool) : "ele"} comanda os agentes do app
+                </span>
               )}
             </div>
           </div>
@@ -313,7 +326,9 @@ export function Composer({
                 voice.live
                   ? "Conversa ao vivo: pode falar (ou digitar)..."
                   : tool
-                    ? `O que o ${toolName(tool)} deve fazer no projeto?`
+                    ? folder
+                      ? `O que o ${toolName(tool)} deve fazer no projeto?`
+                      : `O que o ${toolName(tool)} deve fazer com os agentes do app?`
                     : placeholder
               }
               aria-label="Pedido"

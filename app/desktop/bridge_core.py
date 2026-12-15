@@ -1220,6 +1220,16 @@ class BridgeCore(IntegrationBridge):
         self._controller.execute_task(task, dry_run=dry_run,
                                       generate_report=generate_report)
 
+    def executeWithTool(self, task: str, tool: str, folder: str, dry_run: bool, generate_report: bool) -> None:
+        """/claude ou /codex: o pedido vai como foi digitado; ferramenta e pasta seguem à parte."""
+        tool = (tool or "").lower().strip()
+        if tool not in ("claude", "codex"):
+            from desktop.event_bus import bus
+            bus.emit("error", {"msg": "Ferramenta desconhecida."})
+            return
+        self._controller.execute_task(task, dry_run=dry_run, generate_report=generate_report,
+                                      tool=tool, folder=(folder or "").strip())
+
     def _voice_ctl(self):
         if self._voice is None:
             from core.config import get_config

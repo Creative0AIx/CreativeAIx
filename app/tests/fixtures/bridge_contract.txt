@@ -68,6 +68,7 @@ slot devDiff(QString) -> QString
 slot devList() -> QString
 slot devPropose(QString,QString) -> QString
 slot executeTask(QString,bool,bool) -> void
+slot executeWithTool(QString,QString,QString,bool,bool) -> void
 slot fileEgressRevokeAll() -> QString
 slot fileEgressSet(QString,bool) -> QString
 slot fileEgressStatus() -> QString

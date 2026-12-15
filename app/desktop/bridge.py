@@ -596,6 +596,10 @@ class Bridge(QObject, BridgeCore):
     def executeTask(self, task: str, dry_run: bool, generate_report: bool) -> None:
         BridgeCore.executeTask(self, task, dry_run, generate_report)
 
+    @Slot(str, str, str, bool, bool)
+    def executeWithTool(self, task: str, tool: str, folder: str, dry_run: bool, generate_report: bool) -> None:
+        BridgeCore.executeWithTool(self, task, tool, folder, dry_run, generate_report)
+
     @Slot()
     def voiceRecordToggle(self) -> None:
         BridgeCore.voiceRecordToggle(self)

@@ -15,8 +15,8 @@ export interface SlashCommand {
 }
 
 export const SLASH_COMMANDS: readonly SlashCommand[] = [
-  { tool: "claude", command: "/claude", name: "Claude Code", hint: "O Claude Code trabalha na pasta do projeto", icon: "bolt" },
-  { tool: "codex", command: "/codex", name: "Codex", hint: "O Codex trabalha na pasta do projeto", icon: "terminal" },
+  { tool: "claude", command: "/claude", name: "Claude Code", hint: "O Claude Code comanda os agentes do app, ou trabalha numa pasta de projeto", icon: "bolt" },
+  { tool: "codex", command: "/codex", name: "Codex", hint: "O Codex comanda os agentes do app, ou trabalha numa pasta de projeto", icon: "terminal" },
 ];
 
 export const toolName = (tool: SlashTool) => SLASH_COMMANDS.find((c) => c.tool === tool)!.name;

@@ -35,6 +35,7 @@ export interface Methods {
   devList: [args: [], result: unknown];
   devPropose: [args: [request: string, tool: string], result: unknown];
   executeTask: [args: [task: string, dry_run: boolean, generate_report: boolean], result: null];
+  executeWithTool: [args: [task: string, tool: string, folder: string, dry_run: boolean, generate_report: boolean], result: null];
   fileEgressRevokeAll: [args: [], result: unknown];
   fileEgressSet: [args: [path: unknown, approved: unknown], result: unknown];
   fileEgressStatus: [args: [], result: unknown];

@@ -197,8 +197,11 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
 
     def execute_task(self, task: str, dry_run: bool = False,
                      generate_report: bool = True, *, source: str = "text", heard: str = "",
-                     session_id: Optional[str] = None, external_plan: Optional[dict] = None) -> bool:
-        """Dispara execucao em thread separada."""
+                     session_id: Optional[str] = None, external_plan: Optional[dict] = None,
+                     tool: str = "", folder: str = "") -> bool:
+        """Dispara execucao em thread separada.
+        tool ("claude"/"codex", do /claude ou /codex da caixa): com pasta, a CLI trabalha no projeto; sem pasta, a CLI
+        planeja com os agentes do app (core/brain_planner.py). Nos dois casos o app não chama modelo."""
         task = (task or "").strip()
         if not task:
             bus.emit("error", {"msg": "Tarefa vazia."})
@@ -237,11 +240,13 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             # Plano externo (Claude pelo MCP, core/external_plan.py): o cérebro é o cliente; o app valida e executa
             # sem chamar modelo nenhum nesta thread (uma chamada escondida falha em vez de gastar API).
             self._tls.external_plan = external_plan
-            block_models(external_plan is not None)
+            self._tls.tool_request = {"tool": tool, "folder": folder or ""} if tool else None
+            block_models(external_plan is not None or bool(tool))
             try:
                 self._run(task, dry_run, generate_report, run_id)
             finally:
                 self._tls.external_plan = None
+                self._tls.tool_request = None
                 block_models(False)
 
         threading.Thread(target=run, daemon=True).start()
@@ -677,6 +682,53 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     return
         threading.Thread(target=watch, daemon=True, name="task-watchdog").start()
 
+    def _tool_plan(self, req: dict, task: str, entry: dict, turn: dict) -> Optional[dict]:
+        """Plano do /claude ou /codex. None = já respondeu (conversa, pergunta ou erro) e a execução termina."""
+        from core.coding_agents import NAMES
+        tool, folder = req.get("tool", ""), req.get("folder", "")
+        name = NAMES.get(tool, tool)
+
+        def finish(text: str, ok: bool) -> None:
+            if ok:
+                self._emit("answer", {"msg": text, "run_id": self._tls.run_id})
+            else:
+                self._emit("error", {"msg": text})
+                entry["error"] = text[:300]
+            turn["kind"], turn["summary"] = "question", text
+            entry["success"] = ok
+
+        if folder:
+            from agents.extcode_agent import tool_plan
+            plan = tool_plan(tool, folder, task)
+            if plan.get("question"):
+                finish(plan["question"], False)
+                return None
+            return plan
+        from core import brain_planner
+        from core.external_plan import ExternalPlanError, build
+        self._emit("phase", {"phase": "maestro", "msg": f"{name} está planejando...", "run_id": self._tls.run_id})
+        context = "\n".join(f"Pessoa: {t.said[:300]}\nApp: {(t.reply or t.summary)[:300]}"
+                            for t in self.session.turns[-4:])
+        try:
+            brain = brain_planner.plan(tool, task, context=context,
+                                       on_progress=lambda m: self._log("INFO", "EXTCODE", m),
+                                       should_stop=self._cancel_event.is_set)
+        except brain_planner.BrainError as error:
+            finish(f"{name}: {error}", False)
+            return None
+        entry["brain"] = {"tool": tool, "elapsed_s": brain.get("elapsed_s")}
+        if not brain["subtasks"]:
+            finish(brain["reply"] or "Não há nada a executar.", True)
+            return None
+        try:
+            plan = build(task, brain["summary"] or brain["reply"], brain["subtasks"])
+        except ExternalPlanError as error:
+            finish(f"O plano do {name} foi recusado: {error}", False)
+            return None
+        plan["fast_path"] = tool
+        turn["brain_reply"] = brain["reply"]
+        return plan
+
     def _run_inner(self, task: str, dry_run: bool, gen_report: bool,
                    run_id: int = 0, *, run) -> None:
         all_success = True
@@ -706,7 +758,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         turn = {"kind": "new", "agents": [], "summary": "", "recorded": False, "content": ""}
         turn["voice"] = voice_source
         external_plan = getattr(self._tls, "external_plan", None)
-        turn["external"] = external_plan is not None
+        tool_request = getattr(self._tls, "tool_request", None)
+        turn["external"] = external_plan is not None or tool_request is not None
         entry["session_id"] = self.session.id
         # Onde o tempo foi (ms por fase): base para medir latencia (scripts/latency_report.py)
         timing = {"resolve": 0, "maestro": 0, "agent_plan": 0, "steps": 0}
@@ -761,6 +814,11 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 self._ledger_call(ledger.note, task_id, "resumes", source=resume.task_id,
                                   done=sorted(resume.done), rerun=sorted(resume.rerun))
                 self._log("INFO", "MAESTRO", f"Retomando {resume.task_id}: {resume.summary()}")
+            if tool_request is not None and external_plan is None:
+                # /claude ou /codex: plano montado pela CLI (sem pasta) ou direto para ela (com pasta)
+                external_plan = self._tool_plan(tool_request, task, entry, turn)
+                if external_plan is None:
+                    return
             if external_plan is not None or document_request or read_request or artifact_format or resume:
                 res = {"kind": "new", "target": "", "task": said}
             else:
