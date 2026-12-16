@@ -1311,7 +1311,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     result["graph_node"] = node.id     # fora do recibo; permite separar falha substituída por patch
                     all_records.append(result)
                     outcome = result["outcome"]
-                    activity("verification", agent=agent_name, action=action,
+                    from core.panorama import verification_activity
+                    verification_activity(agent_name, action, result,
                              status=outcome if outcome in ("verified", "observed") else "uncertain" if outcome in ("uncertain", "partial")
                              else "blocked" if result.get("status") in ("rejected", "needs_confirmation")
                              else "completed" if result.get("success") and outcome != "false_success" else "failed")

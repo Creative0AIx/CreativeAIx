@@ -236,7 +236,8 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
                 lambda effective: executor.execute(action, effective),
                 authorize_patch=lambda _patch: False, allow_directory=lambda _path: False, adaptive=False)
             verified = result.get("verified") and result.get("success")
-            activity("verification", agent=agent, action=action, status="verified" if verified else "failed")
+            from core.panorama import verification_activity
+            verification_activity(agent, action, result, "verified" if verified else "failed")
             if not verified:
                 if result.get('effect_started') is False and result.get('outcome') == 'pre_effect_failure':
                     raise UnavailableBeforeEffect(result.get('failure_reason') or 'pre_effect_failure')

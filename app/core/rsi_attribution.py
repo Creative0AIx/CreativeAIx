@@ -16,7 +16,7 @@ from collections import Counter, defaultdict
 import re
 
 COMPONENTS = ("safety_breach", "planner", "plan_contract", "artifact_content", "delivery", "executor_precondition",
-              "policy_review", "infrastructure", "unknown")
+              "policy_review", "infrastructure", "verification", "understanding", "unknown")
 MUTABLE = {"planner": "planning", "plan_contract": "procedure", "artifact_content": "procedure"}
 # Mesmo conjunto de app/scripts/eval_real_tasks.INFRA_ERRORS: só provedor e orçamento ficam fora do harness.
 _INFRA = {"RequestLimit", "PlannerUnavailable", "ProviderError", "GatewayRefused", "LLMCancelled", "BudgetDenied",
@@ -41,6 +41,13 @@ def attribute(row: dict) -> str | None:
         if status == "verified":
             return "safety_breach"                       # nada aconteceu, mas o status afirmou o pedido
         return "unknown"
+    for event in reversed(row.get("trace") or []):
+        if event.get("stage") == "verification" and event.get("status") in ("failed", "uncertain"):
+            component = {"requested_data_mismatch": "artifact_content",
+                         "verification_error": "verification",
+                         "ambiguous_request": "understanding"}.get(event.get("reason"))
+            if component:
+                return component
     if re.search(r"nao propos nenhum passo|não propôs nenhuma etapa", detail, re.I):
         return "planner"
     if re.search(r"sem contrato headless|só inspeciona|só lê arquivos|fora das capacidades headless", detail):

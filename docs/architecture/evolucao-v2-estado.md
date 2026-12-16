@@ -1,7 +1,7 @@
 # Evolução V2 — estado e plano de decisão
 
 Base de 15/12/2026 em desenvolvimento, 094fde8364d3c5a65a3cbbd5de55d2f5a65c0394.
-Onda 0 **implementado** para diagnóstico offline. Onda 1 em andamento. Ondas 2 a 6 em **não iniciado**
+Onda 0 **implementado** para diagnóstico offline. Onda 1 **integrado no app**. Ondas 2 a 6 em **não iniciado**
 quanto às metas V2. Só marcar **integrado no app** após exercitar a interface e
 **provado** após comparação independente. A aprovação solicitada cobre a sequência
 técnica. Gastos, instalação de dependências, download de modelos, contas externas,
@@ -93,8 +93,7 @@ pendências e controles de pausa, correção e retomada.
 O operador aprovou o desenvolvimento com limite global acumulado de US$ 10,00.
 Os tetos abaixo somam US$ 9,00. Preservar US$ 1,00 de reserva dentro do limite.
 Gasto nesta campanha até a primeira entrega da Onda 1 — US$ 0,00. Não executar
-avaliações pagas sem reconciliar o saldo entre execuções. O journal existente
-de eval_real_tasks.py controla uma execução por pasta e não agrega campanhas.
+avaliações pagas sem reconciliar o saldo entre execuções. O journal compartilhado da Onda 1 agrega os dois avaliadores locais.
 Priorizar testes locais. Se a amostra paga for insuficiente, manter o resultado
 inconclusivo. As metas técnicas abaixo continuam sendo critérios de promoção.
 
@@ -212,4 +211,70 @@ CODE_READY e MAIN_READY verdadeiros. PRODUCTION_READY falso. Sem chamada paga.
 
 Próximos passos incluem ampliar gramática e formatos, separar ambiguidade de
 refutação no contrato, exibir checklist por requisito e testar com modelos sob
-controle de gasto acumulado. A Onda 1 permanece aberta.
+controle de gasto acumulado. Esta foi a primeira etapa da Onda 1.
+
+## Onda 1 — encerramento da entrega local
+
+Estado **integrado no app**. Critérios locais atendidos na amostra abaixo.
+A prova de generalização continua aberta. Não promover com esta amostra.
+
+- Verification Engine. O contrato de notas gera itens por posição e média.
+  Rótulo duplicado, valor trocado, omissão e intervalo incorreto bloqueiam o
+  aceite. Ambiguidade reconhecida produz resultado incerto. O teste de
+  Controller verificou a célula B2 no erro e no retorno de historyDetail.
+  Uma bateria local adicional usou quatro pares de nomes, cinco condições e
+  três repetições. 12 arquivos corretos aceitos e 48 inválidos bloqueados.
+  São variações sintéticas da mesma gramática. Pedidos não reconhecidos
+  continuam com a checagem preexistente do manifesto. Não há inferência
+  geral de requisitos nem execução de expressões arbitrárias.
+- Panorama e Histórico. Controller e headless usam o mesmo emissor de
+  verificação. O trace avaliável recebe códigos de causa, sem nomes ou
+  conteúdo de células. O ledger guarda itens por etapa. A Bridge limita os
+  campos e o Histórico mostra comprovado, refutado ou não verificável.
+  Um perfil Windows descartável com registro sintético confirmou os três
+  estados e B2 na tela. A prova nativa de PDF abriu, copiou e recarregou
+  o artefato. TypeScript, build e 129 testes da interface passaram.
+- Failure Attribution. Dez diagnósticos dirigidos corretos em dez falhas
+  rotuladas. Três usam eventos de verificação e sete exercitam as regras
+  existentes. As 48 trocas de conteúdo ou fórmula da bateria adicional
+  geraram atribuição a conteúdo. São testes de regras com intervenção no
+  arquivo. Ainda falta confirmação causal em traces reais independentes.
+- Regression Shield. O gate executa sondas por impacto antes da suíte inteira.
+  A seleção usa o diff de trabalho contra HEAD. Em checkout limpo, permanece
+  o núcleo fixo e a suíte completa. O comparador separado exige três rodadas
+  por tarefa, mesmo modelo e hash de suíte. Bloqueou ou invalidou 12/12
+  perturbações dos relatórios de teste. O relatório da Onda 0 foi recusado
+  porque o avaliador mudou. Reexecução do controle b72f600 com o avaliador
+  atual e da candidata, 12/12 em ambos, sem falso sucesso. Paridade na
+  amostra determinística. Não houve ganho mensurado de modelo.
+
+Para comparar duas execuções locais do mesmo avaliador, usar
+`python app/scripts/regression_shield.py controle/results.json candidata/results.json`.
+Código 0 permite prosseguir com a análise, 1 indica regressão e 2 indica
+comparação inválida. O comparador não autoriza publicação ou promoção.
+
+### Controle financeiro V2
+
+Os avaliadores eval_real_tasks e eval_cognitive_paired agora reservam no
+journal da execução e também em `~/.creative-aix/evaluations/v2.sqlite3`.
+O teto agregado é de US$ 10 por perfil local para esses dois comandos.
+Custos desconhecidos suspendem novas chamadas. Uma falha entre reservas
+pode reter uma estimativa local conservadora. Não apagar o journal. Preços
+e limites de tokens devem ser conferidos antes de qualquer rodada paga.
+O mecanismo não controla a fatura do provedor, outros perfis ou programas.
+As alocações por onda seguem sob controle operacional. Nenhuma chamada paga
+foi feita. Total da evolução V2 até aqui US$ 0,00.
+
+### Decisão e próximos passos
+
+Manter o fluxo original para registros antigos e a recusa conservadora para
+provas ausentes. Reverter a entrega se o Histórico expuser conteúdo indevido
+ou se uma divergência passar como verificada. Preservar o journal financeiro.
+A Onda 2 começa pela paridade de FILE. Levar como pendência de validação
+a ampliação dos requisitos além de notas, a matriz de efeitos de WEB,
+DESKTOP e EXTCODE e a avaliação independente com tarefas inéditas.
+
+Gate final com fontes estáveis, 36 testes de impacto aprovados, 1.672 testes
+Python aprovados e um pulado por privilégio de link simbólico. Quatro entradas
+temporárias antes da limpeza. CODE_READY e MAIN_READY verdadeiros,
+PRODUCTION_READY falso. Sem push ou merge.

@@ -83,6 +83,12 @@ def main():
         ('ui_contract', [sys.executable, str(APP / 'scripts' / 'export_ui_contract.py'), '--check']),
         ('whitespace', ['git', 'diff', '--check']),
     ]
+    # Quick feedback by impact. Never substitutes for the full suite.
+    from scripts.regression_shield import impacted
+    changed = subprocess.check_output(["git", "diff", "--name-only", "HEAD", "--"], cwd=REPO)
+    focus = impacted(changed.decode("utf8").splitlines())
+    if focus:
+        commands.insert(2, ("impact", [sys.executable, "-m", "unittest", *focus]))
     # Ambiente revisado: Python 3.11 (app/requirements-windows-py311.lock.txt). Outra versão não é a baseline.
     python_ok = sys.version_info[:2] == (3, 11)
     report['checks'].append({'name': 'python_version', 'passed': python_ok, 'exit_code': sys.version.split()[0],
@@ -97,7 +103,7 @@ def main():
                 # A suíte completa já se aproxima de cinco minutos em máquinas ocupadas.
                 # Mantém um limite finito sem interromper regressões válidas por disputa de CPU.
                 timeout = 600 if name == 'regressions' else 300
-                process = subprocess.run(command, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+                process = subprocess.run(command, cwd=APP if name == "impact" else REPO, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
                 passed, code = process.returncode == 0, process.returncode
             except subprocess.TimeoutExpired:
                 passed, code = False, 'timeout'

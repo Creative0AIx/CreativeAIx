@@ -91,6 +91,7 @@ def run(args):
     from dotenv import load_dotenv
     load_dotenv(REPO / '.env')
     load_dotenv(REPO / 'app/.env')
+    campaign_dir = Path.home() / ".creative-aix" / "evaluations"
     with tempfile.TemporaryDirectory(prefix='creative-cognitive-') as temporary:
         root = Path(temporary)
         os.environ['CREATIVE_AIX_DATA_DIR'] = str(root)
@@ -114,14 +115,18 @@ def run(args):
         cfg.get_model = lambda _: model
         cfg.get_effort = lambda _: None
         config_module.get_config = lambda: cfg
-        from core.budget_journal import BudgetJournal, Quota
+        from core.budget_journal import Quota
         from core.lab_budget import budget_scope
         # O mesmo harness de admissão, inclusive na baseline; não muda o raciocínio dos agentes.
         spec = importlib.util.spec_from_file_location('campaign_budget', REPO / 'app/core/lab_budget.py')
         harness = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(harness)
         cap = Quota(1000, 220, 1000000, 2870000)
-        journal = BudgetJournal(RESEARCH / 'campaign.sqlite3', 'cognitive-2026-12-05', cap, cap)
+        spec = importlib.util.spec_from_file_location('evaluation_budget', REPO / 'app/core/evaluation_budget.py')
+        evaluation = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(evaluation)
+        journal = evaluation.EvaluationBudget(RESEARCH / 'campaign.sqlite3', 'cognitive-2026-12-05', cap, cap,
+                                              directory=campaign_dir)
         from core.ai_client import AIClient, observe_calls
         from core import ai_client as client_module, brain as brain_module
         from core.memory_types import access_scope
