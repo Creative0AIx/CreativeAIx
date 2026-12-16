@@ -1,4 +1,5 @@
-// Comandos com barra no composer: "/claude ..." chama o Claude Code, "/codex ..." chama o Codex.
+// Comandos com barra no composer: "/claude ..." usa o Claude da assinatura da pessoa (conversa e plano; os agentes
+// do app executam), e numa pasta de projeto ele trabalha como Claude Code. "/codex ..." faz o mesmo com o Codex.
 // Substitui o seletor "Quem atende o pedido" do cabecalho: a ferramenta vale para o pedido em que foi
 // digitada, nunca fica ligada escondida para os proximos.
 
@@ -15,8 +16,8 @@ export interface SlashCommand {
 }
 
 export const SLASH_COMMANDS: readonly SlashCommand[] = [
-  { tool: "claude", command: "/claude", name: "Claude Code", hint: "O Claude Code comanda os agentes do app, ou trabalha numa pasta de projeto", icon: "bolt" },
-  { tool: "codex", command: "/codex", name: "Codex", hint: "O Codex comanda os agentes do app, ou trabalha numa pasta de projeto", icon: "terminal" },
+  { tool: "claude", command: "/claude", name: "Claude", hint: "Pergunte ou peça ao Claude da sua assinatura; numa pasta de projeto ele programa como Claude Code", icon: "bolt" },
+  { tool: "codex", command: "/codex", name: "Codex", hint: "Pergunte ou peça ao Codex da sua conta ChatGPT; numa pasta de projeto ele programa", icon: "terminal" },
 ];
 
 export const toolName = (tool: SlashTool) => SLASH_COMMANDS.find((c) => c.tool === tool)!.name;

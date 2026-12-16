@@ -69,5 +69,31 @@ class BothFormatsAreRequested(unittest.TestCase):
                 self.assertEqual(requested_format(task), expected)
 
 
+class DictatedValuesMustBeInTheSpreadsheet(unittest.TestCase):
+    """V08: planilha íntegra mas com a linha de dados errada saía "verified"."""
+
+    def workbook(self, rows):
+        from core.artifact_builder import build_workbook
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        built = build_workbook({"name": "notas", "sheets": [{"title": "Notas", "rows": rows, "charts": []}]},
+                               root=Path(temporary.name))
+        return built["artifacts"]["files"][0]
+
+    def test_pairs_come_only_from_enumerations(self):
+        from core.document_artifact import requested_pairs
+        self.assertEqual(requested_pairs("as notas Ana 8, Bruno 6 e Carla 10 e uma linha Média"),
+                         [("Ana", 8.0), ("Bruno", 6.0), ("Carla", 10.0)])
+        self.assertEqual(requested_pairs("crie 3 abas com 4 linhas"), [])
+
+    def test_wrong_row_is_reported_and_right_rows_pass(self):
+        from core.document_artifact import missing_pairs
+        pairs = [("Ana", 8.0), ("Bruno", 6.0), ("Carla", 10.0)]
+        good = self.workbook([["Aluno", "Nota"], ["Ana", 8], ["Bruno", 6], ["Carla", 10], ["Média", "=AVERAGE(B2:B4)"]])
+        self.assertEqual(missing_pairs(good, pairs), [])
+        wrong = self.workbook([["Aluno", "Nota"], ["Ana", 8], ["Bruno", 7], ["Carla", 10]])
+        self.assertEqual(missing_pairs(wrong, pairs), [("Bruno", 6.0)])
+
+
 if __name__ == "__main__":
     unittest.main()

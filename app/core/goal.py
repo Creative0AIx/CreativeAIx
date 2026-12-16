@@ -73,6 +73,8 @@ class Goal:
                        ("stable_source", "line_count", "word_count", "reopened_cells"), roots)
         from core.document_artifact import requested_format
         artifact_format = requested_format(task)
+        if not artifact_format and re.search(r"\bplanilha\b", task, re.I) and requested_folder(task):
+            artifact_format = "xlsx"      # "crie uma planilha na pasta X": a entrega no destino também é pedida
         if artifact_format:
             sources, destination = quoted_roles(task)
             from core.artifact_export import requested_destination
@@ -143,6 +145,15 @@ def assess(run, success, *, skipped=False, stop_reason=None):
         if not run.dry_run and run.contract.destination:
             from core.artifact_export import proven as exported
             delivery_missing = delivery_missing or not exported(run)
+        if not run.dry_run and not delivery_missing and "xlsx" in formats_of(run.contract.expected):
+            # Valores ditos no pedido precisam estar na planilha entregue, não só um arquivo íntegro (V08)
+            from core.document_artifact import missing_pairs, requested_pairs
+            pairs = requested_pairs(run.contract.original)
+            try:
+                delivery_missing = any(missing_pairs(path, pairs) for path in files
+                                       if isinstance(path, str) and path.lower().endswith(".xlsx"))
+            except Exception:
+                delivery_missing = bool(pairs)     # sem conseguir reabrir, não há prova do conteúdo
         ok = ok and not delivery_missing
     independent = ok and not (skipped or run.dry_run) and verified_success(live)
     independent = independent and run._receipts == [receipt(row) for row in rows]

@@ -65,6 +65,40 @@ def requested_formats(task):
     return [fmt for _, fmt in sorted(hits)]
 
 
+_PAIR = r"([A-Za-zÀ-ÿ][\wÀ-ÿ]*)\s+(-?\d+(?:[.,]\d+)?)\b"
+
+
+def requested_pairs(task):
+    """Valores que a pessoa ditou: "Ana 8, Bruno 6 e Carla 10" -> [("Ana", 8.0), ...].
+    Só enumerações de 2 ou mais pares ("rótulo número"), nunca um número solto ("crie 3 abas")."""
+    pairs = []
+    for match in re.finditer(rf"{_PAIR}(?:\s*(?:,|;|\be\b)\s*{_PAIR})+", task or ""):
+        pairs += [(label, float(value.replace(",", "."))) for label, value in re.findall(_PAIR, match.group(0))]
+    return pairs
+
+
+def missing_pairs(path, pairs):
+    """Pares ditos que não aparecem numa mesma linha da planilha (rótulo e valor). V08: a planilha era conferida
+    por integridade e saía "verified" com a linha de dados errada."""
+    if not pairs:
+        return []
+    import openpyxl
+    workbook = openpyxl.load_workbook(path, read_only=True)
+    try:
+        rows = [row for sheet in workbook.worksheets for row in sheet.iter_rows(values_only=True)]
+    finally:
+        workbook.close()
+
+    def number(cell):
+        try:
+            return float(str(cell).replace(",", ".")) if not isinstance(cell, bool) else None
+        except ValueError:
+            return None
+    return [(label, value) for label, value in pairs
+            if not any(any(isinstance(c, str) and c.strip().casefold() == label.casefold() for c in row)
+                       and any(number(c) == value for c in row) for row in rows)]
+
+
 def formats_of(expected):
     """'pdf+docx' -> ['pdf', 'docx']."""
     return [f for f in str(expected or "").split("+") if f]

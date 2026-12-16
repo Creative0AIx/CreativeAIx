@@ -364,6 +364,37 @@ class BridgeCore(IntegrationBridge):
             self._emit("codingStatus", _to_json(data))
         threading.Thread(target=run, daemon=True, name="coding-status").start()
 
+    # ── Configuracoes > Conexoes: conector remoto (rele), gateway local e clientes MCP desta maquina ──
+    def connectionsStatus(self) -> str:
+        """Só leitura, sem segredo: o rele so mostra a URL publica; o segredo de conexao nunca sai do nucleo."""
+        from core.config import get_config
+        from desktop.mcp_relay import load_settings
+        from scripts import install_mcp_clients as clients
+        cfg = get_config()
+        settings = load_settings()
+        relay = getattr(self, "_mcp_relay", None)
+        relay_on = cfg.get("mcp.relay", False) is True
+        relay_state = {"enabled": relay_on, "configured": settings is not None,
+                       "connected": bool(relay is not None and getattr(relay, "connected", False)),
+                       "url": (settings["url"] + "/mcp") if settings else "",
+                       "next": "" if settings else "Publique o relé: python app/scripts/deploy_relay.py "
+                                                   "(precisa de CLOUDFLARE_API_TOKEN no .env)."}
+        if settings and relay_on and not relay_state["connected"]:
+            relay_state["next"] = "O app ainda não conectou ao relé; confira a internet ou rode deploy_relay.py --check."
+        return _to_json({"relay": relay_state,
+                         "gateway": {"enabled": cfg.get("mcp.gateway", False) is True,
+                                     "running": getattr(self, "_mcp_gateway", None) is not None},
+                         "clients": clients.local_status(),
+                         "directory_mode": cfg.get("mcp.generic_tools", True) is False})
+
+    def connectLocalClient(self, client: str, remove: bool) -> str:
+        """Liga (ou desliga) o Creative AIx como servidor MCP num cliente desta máquina. AUTHORITY: nunca pelo MCP."""
+        from scripts import install_mcp_clients as clients
+        try:
+            return _to_json({"ok": True, "message": clients.apply(client, remove=bool(remove))})
+        except ValueError as error:
+            return _to_json({"ok": False, "error": str(error)})
+
     # ── Papeis de parede (core/wallpapers.py): catalogo com credito + importados na camada pessoal ──
     def wallpapersList(self) -> str:
         from core import wallpapers
@@ -1217,8 +1248,10 @@ class BridgeCore(IntegrationBridge):
             self._on_execution_finished({"success": False, "status": "rejected"})
 
     def executeTask(self, task: str, dry_run: bool, generate_report: bool) -> None:
-        self._controller.execute_task(task, dry_run=dry_run,
-                                      generate_report=generate_report)
+        # Configurações > Conversa: com o Claude (ou o Codex) como cérebro, todo pedido digitado vai à CLI da pessoa,
+        # como o /claude sem pasta; o app não chama modelo pela API.
+        from core.user_settings import chat_tool
+        self._controller.execute_task(task, dry_run=dry_run, generate_report=generate_report, tool=chat_tool())
 
     def executeWithTool(self, task: str, tool: str, folder: str, dry_run: bool, generate_report: bool) -> None:
         """/claude ou /codex: o pedido vai como foi digitado; ferramenta e pasta seguem à parte."""

@@ -77,6 +77,46 @@ class FolderSuffixIncident(unittest.TestCase):
         self.assertTrue(asked.get("needs_clarification"))
         self.assertFalse(asked.get("subtasks"))
 
+class CreateIsNotOpenTests(unittest.TestCase):
+    """Chat real (15/12/2026): "crie um site ... em C:\\...\\Desktop\\site-novo (index.html...; abre direto no
+    navegador)" caía em "abrir o que existe" e respondia "Não encontrei a pasta" em loop, repetindo a pergunta."""
+
+    def test_creation_request_that_mentions_opening_is_not_an_open_request(self):
+        from core.existing_targets import existing_plan
+        task = (r"Criar um site profissional sobre a Mochi em C:\Users\x\Desktop\site-gata-siamesa-inexistente "
+                r"(index.html, styles.css, script.js; abre direto no navegador, sem build)")
+        self.assertIsNone(existing_plan(task))
+
+    def test_opening_what_was_created_is_still_an_open_request(self):
+        from core.existing_targets import existing_plan
+        plan = existing_plan(r"abra no navegador o site que voce criou em C:\Users\x\Desktop\site-inexistente-xyz")
+        self.assertTrue(plan and plan.get("needs_clarification"))
+
+    def test_question_shows_only_the_path_once(self):
+        from core.existing_targets import _shown
+        raw = r"C:\Users\x\Desktop\site-charlotte (index.html, styles.css), sem build. Confere o caminho"
+        self.assertEqual(_shown(raw), r"C:\Users\x\Desktop\site-charlotte")
+        self.assertEqual(_shown(r"C:\Users\x\Nova pasta (2)"), r"C:\Users\x\Nova pasta (2)")
+
+
+
+class ContinueIsACodeChangeTests(unittest.TestCase):
+    """Chat real (15/12/2026): "continuar criando o site" virou "Continuar e aprimorar o site..." e o agente de código
+    respondia "Não criei nem alterei nada" porque só aceitava uma lista curta de verbos."""
+
+    def test_continuation_and_polish_verbs_change_the_project(self):
+        from agents.code_agent import _CHANGE, _asks_to
+        for text in ("Continuar e aprimorar o site estático já existente", "finalize o site", "refine o layout",
+                     "complete a página de contato", "deixe o design mais avançado"):
+            with self.subTest(text):
+                self.assertTrue(_asks_to(_CHANGE, text))
+
+    def test_viewing_is_still_not_a_change(self):
+        from agents.code_agent import _CHANGE, _asks_to
+        for text in ("abra o site no navegador", "verifique o site", "mostre a pasta do projeto"):
+            with self.subTest(text):
+                self.assertFalse(_asks_to(_CHANGE, text))
+
 
 if __name__ == "__main__":
     unittest.main()

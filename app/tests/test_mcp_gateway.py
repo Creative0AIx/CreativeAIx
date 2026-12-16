@@ -51,7 +51,7 @@ class FakeController:
     def __init__(self, accept=True):
         self.accept, self.tasks, self._run_id, self._plan_token = accept, [], 7, ""
 
-    def execute_task(self, text, dry_run=False, generate_report=True, source="text", external_plan=None):
+    def execute_task(self, text, dry_run=False, generate_report=True, source="text", external_plan=None, tool=""):
         self.tasks.append((text, source))
         self.plans = getattr(self, "plans", []) + [external_plan]
         return self.accept
@@ -66,7 +66,7 @@ class ClassificationTests(unittest.TestCase):
     def test_authority_stays_out_of_reach(self):
         for name in ("approvePlan", "approvePlanSteps", "labPromote", "labPublish", "labRollback", "rsiDecide",
                      "providerKeySave", "fileEgressSet", "saveSettings", "devAct", "creatorApply", "attachFiles",
-                     "mcpClientRegister", "suggestionApprove"):
+                     "mcpClientRegister", "suggestionApprove", "connectLocalClient"):
             self.assertIn(name, g.AUTHORITY)
             self.assertNotIn(name, g.EXPOSED)
 
@@ -218,6 +218,59 @@ class CatalogPolicyTests(unittest.TestCase):
         blocked = {"run_python", "run_command", "pip_install", "browser_task", "app_task"}
         for agent, actions in CATALOG.items():
             self.assertFalse(blocked & set(actions), agent)
+
+
+class ReadableNamesTests(unittest.TestCase):
+    """Teste real com o Claude (15/12/2026): "Lista de Tarefas" e o caminho completo no manifest.name passavam na
+    validação e o construtor recusava na execução ("Nome deve conter apenas letras...")."""
+
+    def test_names_written_by_the_brain_become_valid_file_names(self):
+        from core.external_plan import safe_name
+        cases = {"Lista de Tarefas": "Lista_de_Tarefas", "Relatório de Segurança — 2026": "Relatorio_de_Seguranca_2026",
+                 "C:\\Users\\x\\alvo\\notas.xlsx": "notas", "___": "artefato", "gastos-2026": "gastos-2026"}
+        for raw, expected in cases.items():
+            with self.subTest(raw):
+                self.assertEqual(safe_name(raw), expected)
+
+    def test_build_normalizes_the_manifest_before_approval(self):
+        from core.artifact_builder import _name
+        from core.external_plan import build
+        approved = mock.Mock(approved=True, violations=[])
+        with mock.patch("core.plan_validator.validate_plan", return_value=approved), \
+                mock.patch("core.plan_validator.validate_steps", return_value=approved):
+            plan = build("crie um projeto", "Projeto", [{"agent": "CODE", "task": "criar", "steps": [
+                {"action": "create_project", "params": {"manifest": {"name": "Lista de Tarefas", "files": []}}}]}])
+        name = plan["subtasks"][0]["steps"][0]["params"]["manifest"]["name"]
+        self.assertEqual(_name(name), "Lista_de_Tarefas")
+
+
+class ChartColumnTests(unittest.TestCase):
+    """Teste real com o Claude (15/12/2026): a planilha falhou com "Coluna de grafico invalida"."""
+
+    def test_chart_column_is_counted_from_one_and_values_start_at_two(self):
+        from core.external_plan import _named
+        rows = [["Categoria", "Valor"], ["Aluguel", 1800], ["Total", "=SUM(B2:B2)"]]
+        for given, expected in ((0, 2), (1, 2), (2, 2)):
+            with self.subTest(given):
+                params = _named({"manifest": {"name": "x", "sheets": [
+                    {"title": "A", "rows": [list(r) for r in rows], "charts": [{"type": "bar", "column": given}]}]}})
+                self.assertEqual(params["manifest"]["sheets"][0]["charts"], [{"type": "bar", "column": expected}])
+
+    def test_chart_beyond_the_shortest_row_is_dropped_and_the_workbook_survives(self):
+        from core.artifact_builder import validate_workbook
+        from core.external_plan import _named
+        params = _named({"manifest": {"name": "x", "sheets": [{"title": "A", "rows": [["a", 1, 2], ["b", 3]],
+                                                               "charts": [{"type": "line", "column": 3}]}]}})
+        self.assertEqual(params["manifest"]["sheets"][0]["charts"], [])
+        validate_workbook(params["manifest"])
+
+
+class AnswerInResultTests(unittest.TestCase):
+    def test_task_result_carries_the_answer_of_a_question(self):
+        from desktop.mcp_gateway import _summary
+        self.assertEqual(_summary({"id": "1", "answer": "Use consistência forte para saldo."})["answer"],
+                         "Use consistência forte para saldo.")
+        self.assertNotIn("answer", _summary({"id": "2"}))
 
 
 class DirectoryModeTests(unittest.TestCase):

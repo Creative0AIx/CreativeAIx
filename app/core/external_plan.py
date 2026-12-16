@@ -10,6 +10,8 @@ geração de conteúdo do agente) ficam fora do catálogo, porque o cérebro é 
 from __future__ import annotations
 
 import copy
+import re
+import unicodedata
 from typing import Any
 
 MAX_STEPS = 25
@@ -78,7 +80,13 @@ def catalog() -> dict[str, Any]:
             "limits": {"subtasks": 5, "steps_per_plan": MAX_STEPS},
             "notes": ["FILE só opera caminhos absolutos citados no pedido da pessoa e não grava texto; para criar "
                       "conteúdo use DATA (planilha/documento) ou CODE (projeto de arquivos de texto).",
-                      "Excluir (delete_file) só quando a pessoa pediu explicitamente para excluir.","Cada subtarefa tem agent, task (o que ela faz, em português) e steps [{action, params}].",
+                      "Excluir (delete_file) só quando a pessoa pediu explicitamente para excluir.",
+                      "manifest.name é o nome do arquivo/pasta: ASCII curto com letras, números, _ e - (o app "
+                      "converte nomes com espaço ou acento, ex.: \"Lista de Tarefas\" -> \"Lista_de_Tarefas\"). Não ponha "
+                      "caminho no name: a pasta de entrega é a que a pessoa citou no pedido, e o app entrega lá.",
+             "Planilha: charts[].column conta as colunas a partir de 1; a coluna 1 são os rótulos, então os valores "
+             "começam na 2. Todas as linhas da aba precisam ter pelo menos essa coluna.",
+                      "Cada subtarefa tem agent, task (o que ela faz, em português) e steps [{action, params}].",
                       "O app valida a forma e as políticas, mostra o plano para a pessoa aprovar e executa.",
                       "O app não chama modelo nesta execução: todo texto e conteúdo vem pronto no plano."]}
 
@@ -110,7 +118,7 @@ def build(goal: str, summary: str, subtasks: Any) -> dict:
         if dep is not None and (type(dep) is not int or not 1 <= dep < index):
             raise ExternalPlanError(f"Subtarefa {index}: depends_on precisa apontar para uma subtarefa anterior.")
         item = {"agent": agent, "task": task.strip(), "params": {}, "original_task": goal.strip(),
-                "steps": [{"action": s["action"], "params": copy.deepcopy(s.get("params", {}))} for s in steps]}
+                "steps": [{"action": s["action"], "params": _named(copy.deepcopy(s.get("params", {})))} for s in steps]}
         if dep is not None:
             item["depends_on"] = dep
         out.append(item)
@@ -127,6 +135,51 @@ def build(goal: str, summary: str, subtasks: Any) -> dict:
         if not step_check.approved:
             raise ExternalPlanError(f"Subtarefa {index} recusada pelas políticas: " + "; ".join(_reasons(step_check)))
     return plan
+
+
+def safe_name(name: Any) -> str:
+    """Nome de artefato aceito pelo construtor (core/artifact_builder._name): o cérebro externo escreve nomes
+    legíveis ("Lista de Tarefas"), e o plano passava na validação e falhava na execução."""
+    text = re.split(r"[\\/]", str(name or "").strip().rstrip("\\/"))[-1]       # caminho no nome: fica o último trecho
+    text = re.sub(r"\.(?:xlsx|docx|pdf|pptx|md|csv|json)$", "", text, flags=re.I)
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = re.sub(r"[^A-Za-z0-9_-]+", "_", text).strip("_-")[:64].rstrip("_-")
+    return text if text and text[0].isalnum() else "artefato"
+
+
+def _named(params: dict) -> dict:
+    """Ajustes de forma que o construtor exige e o modelo erra com frequência (nunca mexe no conteúdo)."""
+    manifest = params.get("manifest")
+    if isinstance(manifest, dict) and "name" in manifest:
+        manifest["name"] = safe_name(manifest["name"])
+    if isinstance(manifest, dict) and isinstance(manifest.get("sheets"), list):
+        for sheet in manifest["sheets"]:
+            if isinstance(sheet, dict):
+                _chart_columns(sheet)
+    return params
+
+
+def _chart_columns(sheet: dict) -> None:
+    """Teste real com o Claude (15/12/2026): coluna do gráfico contada a partir de 0 ou 1 ("Coluna de gráfico
+    inválida"). O construtor conta a partir de 1 e a coluna 1 é a dos rótulos: abaixo de 2 vira 2; além da menor
+    linha, o gráfico sai (a planilha ainda é entregue, sem ele)."""
+    rows, charts = sheet.get("rows"), sheet.get("charts")
+    if not isinstance(rows, list) or not isinstance(charts, list) or not rows:
+        return
+    if not all(isinstance(row, list) and row for row in rows):
+        return
+    widest_common = min(len(row) for row in rows)
+    kept = []
+    for chart in charts:
+        if not isinstance(chart, dict) or type(chart.get("column")) is not int:
+            kept.append(chart)                      # forma errada: a validação recusa com a mensagem dela
+            continue
+        if chart["column"] < 2:
+            chart["column"] = 2
+        if chart["column"] <= widest_common:
+            kept.append(chart)
+    sheet["charts"] = kept
 
 
 def _reasons(check) -> list[str]:

@@ -18,9 +18,10 @@ from typing import Callable, Optional
 TIMEOUT_S = 240
 MAX_OUTPUT = 400_000
 
-SCHEMA = {"type": "object", "additionalProperties": False, "required": ["reply", "summary", "subtasks"],
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["reply", "done", "summary", "subtasks"],
           "properties": {
               "reply": {"type": "string", "description": "Resposta curta em português para a pessoa."},
+              "done": {"type": "string", "description": "Frase no passado para quando a execução der certo."},
               "summary": {"type": "string", "description": "O que o plano faz, em uma frase (vazio sem plano)."},
               "subtasks": {"type": "array", "maxItems": 5, "items": {
                   "type": "object", "additionalProperties": False, "required": ["agent", "task", "steps"],
@@ -34,8 +35,9 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["reply",
 RULES = """Você é o cérebro do Creative AIx, um assistente que roda no Windows da pessoa. Você NÃO age no computador:
 você devolve um plano e os agentes do app executam, depois de validar e de a pessoa aprovar quando for preciso.
 
-Responda SOMENTE com um objeto JSON no formato {"reply", "summary", "subtasks"}:
+Responda SOMENTE com um objeto JSON no formato {"reply", "done", "summary", "subtasks"}:
 - reply: frase curta em português do Brasil para a pessoa (o que você vai fazer, ou a resposta se for só conversa).
+- done: a mesma frase no passado, dita só se a execução der certo ("Criei a planilha ..."); "" sem plano.
 - summary: o que o plano faz, em uma frase ("" se não houver plano).
 - subtasks: de 0 a 5 subtarefas {"agent", "task", "steps": [{"action", "params"}]}. Use só os agentes, ações e
   parâmetros do CATÁLOGO, com os nomes exatos. Pergunta ou conversa sem ação: subtasks = [].
@@ -125,8 +127,8 @@ def parse_output(tool: str, lines: list) -> dict:
 def _shape(data) -> dict:
     if not isinstance(data, dict) or not isinstance(data.get("subtasks", []), list):
         raise BrainError("A resposta não veio no formato de plano.")
-    return {"reply": str(data.get("reply") or "").strip()[:4000], "summary": str(data.get("summary") or "").strip()[:4000],
-            "subtasks": data.get("subtasks") or []}
+    return {"reply": str(data.get("reply") or "").strip()[:4000], "done": str(data.get("done") or "").strip()[:4000],
+            "summary": str(data.get("summary") or "").strip()[:4000], "subtasks": data.get("subtasks") or []}
 
 
 def plan(tool: str, task: str, *, context: str = "", on_progress: Optional[Callable[[str], None]] = None,

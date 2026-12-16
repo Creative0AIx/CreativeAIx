@@ -25,6 +25,8 @@ export interface Methods {
   brainSearch: [args: [query: string], result: unknown];
   closeMini: [args: [], result: null];
   codingAgentsCheck: [args: [], result: null];
+  connectLocalClient: [args: [client: string, remove: boolean], result: unknown];
+  connectionsStatus: [args: [], result: unknown];
   creatorApply: [args: [pid: string], result: unknown];
   creatorDiscard: [args: [pid: string], result: null];
   creatorPropose: [args: [text: string], result: null];

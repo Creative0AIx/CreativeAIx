@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { ModelPicker } from "./ModelPicker";
 import { Hint, Icon, IconButton, TogglePill } from "../../components/ui";
 import { cn } from "../../lib/cn";
 import { useVoice } from "../../lib/stores";
@@ -250,7 +251,7 @@ export function Composer({
                 </>
               ) : (
                 <span className="hidden truncate text-xs leading-6 text-fg-subtle @lg:block">
-                  ou deixe sem pasta: {tool ? toolName(tool) : "ele"} comanda os agentes do app
+                  ou deixe sem pasta: {tool ? toolName(tool) : "ele"} responde ou comanda os agentes do app
                 </span>
               )}
             </div>
@@ -328,7 +329,7 @@ export function Composer({
                   : tool
                     ? folder
                       ? `O que o ${toolName(tool)} deve fazer no projeto?`
-                      : `O que o ${toolName(tool)} deve fazer com os agentes do app?`
+                      : `Pergunte ao ${toolName(tool)} ou peça uma tarefa`
                     : placeholder
               }
               aria-label="Pedido"
@@ -389,6 +390,7 @@ export function Composer({
           </TogglePill>
           {voice.queued > 0 && <span className="whitespace-nowrap text-xs text-fg-muted">{voice.queued} na fila</span>}
           <span className="min-w-0 flex-1" />
+          {full && <ModelPicker disabled={sending} />}
           {home && <span className="hidden whitespace-nowrap font-mono text-[11px] text-fg-muted @3xl:inline">↵ envia · ⇧↵ quebra linha</span>}
           <Hint text={voice.hotkey ? `Gravar voz (${voice.hotkey})` : "Gravar voz"}>
             <IconButton

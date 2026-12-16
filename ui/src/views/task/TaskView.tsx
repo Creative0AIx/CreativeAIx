@@ -10,6 +10,7 @@ const Prose = lazy(() => import("../../components/Prose").then((m) => ({ default
 import { phaseIndex, usageLine, type Step, type TaskState, type Turn } from "../../lib/taskStore";
 import { ICONS } from "../../lib/icons.gen";
 import { Composer, type ComposerOptions } from "./Composer";
+import { TaskInsights } from "./TaskInsights";
 import { CopyButton } from "../../components/CopyButton";
 import { MessageDraftActions, type DraftMode } from "../../components/MessageDraftActions";
 
@@ -17,28 +18,48 @@ import { MessageDraftActions, type DraftMode } from "../../components/MessageDra
 const LivePanorama = lazy(() => import("../lab/HarnessPanorama").then((m) => ({ default: m.LivePanorama })));
 const PANORAMA_KEY = "creative-aix.live-panorama";
 
-/** A conversa com o panorama do harness ao lado (abre e fecha pelo botao; a escolha fica salva). */
+/** A conversa com um painel ao lado: Desempenho (tempo, custo, contexto) ou o Panorama do harness ao vivo.
+ *  Abre e fecha pelos botoes; a escolha fica salva. */
+type Aside = "" | "desempenho" | "panorama";
+
 function WithPanorama({ children }: { children: React.ReactNode }) {
-  const [open, setOpen] = useState(() => {
-    try { return localStorage.getItem(PANORAMA_KEY) === "1"; } catch { return false; }
+  const s = useTask();
+  const [aside, setAside] = useState<Aside>(() => {
+    try {
+      const v = localStorage.getItem(PANORAMA_KEY);
+      return v === "1" || v === "panorama" ? "panorama" : v === "desempenho" ? "desempenho" : "";
+    } catch { return ""; }
   });
-  const toggle = () => setOpen((v) => {
-    try { localStorage.setItem(PANORAMA_KEY, v ? "0" : "1"); } catch { /* sem armazenamento: so nesta sessao */ }
-    return !v;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {                                   // relogio so enquanto o painel de desempenho mede um pedido
+    if (aside !== "desempenho" || !s.busy) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [aside, s.busy]);
+  const toggle = (which: Exclude<Aside, "">) => setAside((v) => {
+    const next = v === which ? "" : which;
+    try { localStorage.setItem(PANORAMA_KEY, next || "0"); } catch { /* sem armazenamento: so nesta sessao */ }
+    return next;
   });
   return (
     <div className="task-split">
       <div className="task-split-main">
-        <button type="button" className="task-panorama-toggle" aria-pressed={open} onClick={toggle}
-          title={open ? "Fechar o panorama do harness" : "Ver o harness trabalhando ao vivo"}>
-          <Icon name="layers" size={14} /> <span>Panorama</span>
-        </button>
+        <div className="task-aside-tabs">
+          <button type="button" className="task-panorama-toggle" aria-pressed={aside === "desempenho"} onClick={() => toggle("desempenho")}
+            title={aside === "desempenho" ? "Fechar o desempenho" : "Ver tempo, custo, modelo e contexto do pedido"}>
+            <Icon name="chart" size={14} /> <span>Desempenho</span>
+          </button>
+          <button type="button" className="task-panorama-toggle" aria-pressed={aside === "panorama"} onClick={() => toggle("panorama")}
+            title={aside === "panorama" ? "Fechar o panorama do harness" : "Ver o harness trabalhando ao vivo"}>
+            <Icon name="layers" size={14} /> <span>Panorama</span>
+          </button>
+        </div>
         {children}
       </div>
-      {open && (
-        <aside className="task-split-aside" aria-label="Panorama do harness ao vivo">
+      {aside && (
+        <aside className="task-split-aside" aria-label={aside === "panorama" ? "Panorama do harness ao vivo" : "Desempenho e contexto"}>
           <Suspense fallback={<div className="h-full w-full animate-pulse rounded-[14px] bg-chip" />}>
-            <LivePanorama />
+            {aside === "panorama" ? <LivePanorama /> : <TaskInsights s={s} now={now} />}
           </Suspense>
         </aside>
       )}

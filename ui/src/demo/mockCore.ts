@@ -96,7 +96,18 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
   newSession: () => null,
   forceStop: () => null,
   loadHistory: () => ({ items: HISTORY, stats: { total: 3, success_rate: 66.7, total_cost_usd: 0.0667, avg_duration_ms: 28533 } }),
-  getSettings: () => ({ splash: true, mini_chat: true, barge_in: true, earcon: true, live_conversation: false, authorization: "enforce", hotkeys: { voice: "ctrl+alt+v", stop: "ctrl+alt+x", quick: "alt+space" } }),
+  getSettings: () => ({ splash: true, mini_chat: true, barge_in: true, earcon: true, live_conversation: false, coding_mcp: true, chat_brain: "claude", plan_review: false, instructions: "", authorization: "enforce", hotkeys: { voice: "ctrl+alt+v", stop: "ctrl+alt+x", quick: "alt+space" } }),
+  connectionsStatus: () => ({
+    relay: { enabled: true, configured: false, connected: false, url: "", next: "Publique o relé: python app/scripts/deploy_relay.py (precisa de CLOUDFLARE_API_TOKEN no .env)." },
+    gateway: { enabled: true, running: true },
+    directory_mode: false,
+    clients: [
+      { client: "claude-desktop", name: "Claude Desktop", installed: true, connected: false, how: "Reinicie o Claude Desktop depois de ligar." },
+      { client: "claude-code", name: "Claude Code", installed: true, connected: true, how: "claude mcp add --scope user creative-aix -- python mcp_server.py --gateway" },
+      { client: "codex", name: "Codex", installed: true, connected: false, how: "Abra uma sessão nova do Codex depois de ligar." },
+    ],
+  }),
+  connectLocalClient: () => ({ ok: true, message: "Configurado (reinicie o cliente)." }),
   attachFiles: () => ({ files: [] }),
   activitySummary: () => ({
     running: "",

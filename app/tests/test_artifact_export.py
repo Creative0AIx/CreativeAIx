@@ -31,6 +31,25 @@ class DestinationTests(unittest.TestCase):
         self.assertEqual(requested_destination("salve na área de trabalho", "C:\\pedido\\explicito"),
                          "C:\\pedido\\explicito")
 
+    def test_creation_verb_with_folder_is_a_destination(self):
+        """/claude: "crie uma planilha na pasta Documentos" deixava a planilha só nos arquivos gerados."""
+        cases = {"crie uma planilha de gastos na pasta Documentos": known_folder("Documents"),
+                 "crie uma planilha de gastos na área de trabalho": known_folder("Desktop"),
+                 "gere o relatório em PDF na pasta downloads": known_folder("Downloads"),
+                 "crie uma planilha em C:\\Relatorios": "C:\\Relatorios",
+                 # assunto, não destino
+                 "crie um relatório em PDF sobre documentos fiscais": "",
+                 "crie uma planilha com meus gastos": ""}
+        for task, folder in cases.items():
+            with self.subTest(task):
+                self.assertEqual(requested_destination(task), folder)
+
+    def test_spreadsheet_with_destination_is_a_delivery(self):
+        goal = Goal.parse("crie uma planilha de gastos na pasta Documentos")
+        self.assertEqual((goal.intent, goal.expected, goal.destination),
+                         ("deliver_artifact", "xlsx", known_folder("Documents")))
+        self.assertEqual(Goal.parse("crie uma planilha com meus gastos").intent, "open")
+
     def test_contract_carries_destination(self):
         goal = Goal.parse("Gere um PDF com o resumo e salve na área de trabalho")
         self.assertEqual((goal.intent, goal.expected, goal.destination), ("deliver_artifact", "pdf",

@@ -313,6 +313,14 @@ class Bridge(QObject, BridgeCore):
         BridgeCore.codingAgentsCheck(self)
 
     @Slot(result=str)
+    def connectionsStatus(self) -> str:
+        return BridgeCore.connectionsStatus(self)
+
+    @Slot(str, bool, result=str)
+    def connectLocalClient(self, client: str, remove: bool) -> str:
+        return BridgeCore.connectLocalClient(self, client, remove)
+
+    @Slot(result=str)
     def wallpapersList(self) -> str:
         return BridgeCore.wallpapersList(self)
 

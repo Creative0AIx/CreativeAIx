@@ -109,6 +109,56 @@ def claude_code_command() -> str:
     return f'claude mcp add --scope user {NAME} -- "{python_exe()}" "{SERVER}" --gateway'
 
 
+def _claude_code_config() -> Path:
+    return Path.home() / ".claude.json"
+
+
+def local_status() -> list[dict]:
+    """Se cada cliente desta máquina já tem o creative-aix (só nomes, nada do conteúdo dos arquivos)."""
+    def has_server(path: Path) -> bool:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8") or "{}")
+        except (OSError, ValueError):
+            return False
+        return isinstance(data, dict) and isinstance(data.get("mcpServers"), dict) and NAME in data["mcpServers"]
+    desktop = [path for path in claude_desktop_configs() if path.parent.exists()]
+    try:
+        codex = f"[mcp_servers.{NAME}]" in codex_config().read_text(encoding="utf-8")
+    except OSError:
+        codex = False
+    return [{"client": "claude-desktop", "name": "Claude Desktop", "installed": bool(desktop),
+             "connected": any(has_server(path) for path in desktop), "how": "Reinicie o Claude Desktop depois de ligar."},
+            {"client": "claude-code", "name": "Claude Code", "installed": True,
+             "connected": has_server(_claude_code_config()), "how": claude_code_command()},
+            {"client": "codex", "name": "Codex", "installed": codex_config().parent.exists(),
+             "connected": codex, "how": "Abra uma sessão nova do Codex depois de ligar."}]
+
+
+def apply(client: str, remove: bool = False) -> str:
+    """Liga/desliga um cliente; Claude Code pelo comando oficial (claude mcp add/remove)."""
+    if client == "claude-desktop":
+        paths = [path for path in claude_desktop_configs() if path.parent.exists()]
+        if not paths:
+            raise ValueError("Claude Desktop não encontrado nesta máquina.")
+        return " ".join(write_claude_desktop(path, remove=remove) for path in paths)
+    if client == "codex":
+        return write_codex(codex_config(), remove=remove)
+    if client == "claude-code":
+        import subprocess
+        from core.coding_agents import executable
+        exe = executable("claude")
+        if not exe:
+            raise ValueError("Claude Code não está instalado.")
+        args = ["mcp", "remove", "--scope", "user", NAME] if remove else \
+            ["mcp", "add", "--scope", "user", NAME, "--", str(python_exe()), str(SERVER), "--gateway"]
+        done = subprocess.run([*exe, *args], capture_output=True, text=True, timeout=60,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if done.returncode != 0:
+            raise ValueError("Claude Code recusou: " + (done.stderr or done.stdout or "sem detalhe").strip()[:300])
+        return f"Claude Code: {'removido' if remove else 'configurado'} (abra uma sessão nova)."
+    raise ValueError("Cliente desconhecido.")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     group = parser.add_mutually_exclusive_group()

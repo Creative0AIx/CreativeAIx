@@ -88,7 +88,10 @@ _CREATE = (r"\b(?:cri\w*|fa[cz]\w*|fizer|ger[ae]\w*|mont\w*|desenvolv\w*|constru
            r"implement\w*|novo|nova|preciso de um|quero um|landing)\b")
 _CHANGE = (_CREATE[:-3] + r"|alter\w*|mud\w*|adicion\w*|acrescent\w*|corrig\w*|consert\w*|troc\w*|remov\w*|tir\w*|"
            r"ajust\w*|melhor\w*|coloc\w*|bot\w*|inclu\w*|atualiz\w*|edit\w*|refator\w*|substitu\w*|deix\w*|"
-           r"aument\w*|diminu\w*|traduz\w*|aplic\w*|insir\w*|pon\w*)\b")
+           r"aument\w*|diminu\w*|traduz\w*|aplic\w*|insir\w*|pon\w*|"
+           # Continuação e acabamento ("continuar criando o site" virou "continuar e aprimorar o site" e era recusado)
+           r"continu\w*|aprimor\w*|termin\w*|finaliz\w*|complet\w*|expand\w*|evolu\w*|refin\w*|otimiz\w*|"
+           r"estiliz\w*|redesenh\w*|reescrev\w*|refa[cz]\w*|incremen\w*|enriquec\w*|polir|pul[ae]\w*)\b")
 NOT_A_CODE_CHANGE = ("Não criei nem alterei nada: o agente de código só cria ou altera projetos. Para ver o resultado, "
                      "peça para abrir o site no navegador ou a pasta do projeto.")
 

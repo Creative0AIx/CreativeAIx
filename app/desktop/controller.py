@@ -53,6 +53,7 @@ def should_retry(action: str, result: dict, dry_run: bool = False) -> bool:
 
 
 MAX_TASK_LENGTH = 2000
+ANSWER_KEEP = 4000                  # resposta guardada no histórico (o MCP devolve em task_result)
 _FAILURE = "Algo deu errado do meu lado e a tarefa parou. O detalhe técnico ficou no registro local."
 
 
@@ -691,6 +692,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         def finish(text: str, ok: bool) -> None:
             if ok:
                 self._emit("answer", {"msg": text, "run_id": self._tls.run_id})
+                entry["answer"] = text[:ANSWER_KEEP]          # quem pediu pelo MCP lê a resposta em task_result
             else:
                 self._emit("error", {"msg": text})
                 entry["error"] = text[:300]
@@ -726,7 +728,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             finish(f"O plano do {name} foi recusado: {error}", False)
             return None
         plan["fast_path"] = tool
-        turn["brain_reply"] = brain["reply"]
+        turn["brain_reply"] = brain.get("done") or ""      # no passado: só sai se a execução der certo
         return plan
 
     def _run_inner(self, task: str, dry_run: bool, gen_report: bool,
@@ -934,6 +936,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     return
                 if chat is not None and chat.kind == "answer":
                     entry["route"] = "conversa"
+                    entry["answer"] = chat.text[:ANSWER_KEEP]
                     self._emit("answer", {"msg": chat.text, "run_id": self._tls.run_id})
                     turn["kind"] = "question"
                     turn["summary"] = chat.text

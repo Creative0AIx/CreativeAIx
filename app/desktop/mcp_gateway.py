@@ -34,7 +34,7 @@ PARAM_PREVIEW = 600
 READ = frozenset({
     "activitySummary", "agentProfile", "artifactPreview", "codingAgentsCheck", "devCheck", "devDiff", "devList",
     "fileEgressStatus", "harnessGet", "harnessPanorama", "interruptedTasks", "labDataset", "labDiff", "labEvalSets",
-    "labPromotionCheck", "labReport", "labRunDetail", "labRuns", "labSkills", "labVersions", "libraryCatalog",
+    "labPromotionCheck", "connectionsStatus", "labReport", "labRunDetail", "labRuns", "labSkills", "labVersions", "libraryCatalog",
     "librarySearch", "libraryTopic", "mcpClients", "mcpConnectionTemplates", "providerModels", "providerStatus",
     "rsiHistory", "studioSource", "suggestionsList", "uiSettings", "wallpaperInfo", "wallpapersList", "loadHistory",
     "historyDetail",
@@ -52,7 +52,7 @@ WRITE = frozenset({
     "rsiCreateTypedCandidate", "studioAgent", "studioSave", "suggestionDismiss", "youSave",
 })
 AUTHORITY = frozenset({
-    "approvePlan", "approvePlanSteps", "attachFiles", "creatorApply", "devAct", "fileEgressRevokeAll", "fileEgressSet",
+    "approvePlan", "approvePlanSteps", "attachFiles", "connectLocalClient", "creatorApply", "devAct", "fileEgressRevokeAll", "fileEgressSet",
     "journalSetPrivate", "labPromote", "labToolTest", "labPublish", "labRollback", "mcpClientCall", "mcpClientConnect",
     "mcpClientDisconnect", "mcpClientHealth", "mcpClientRegister", "mcpClientRevoke", "mcpClientTools",
     "providerCustomRemove", "providerCustomSave", "providerKeyRemove", "providerKeySave", "rsiDecide",
@@ -341,7 +341,8 @@ class Gateway:
             raise ToolRefused("O núcleo do app ainda não carregou.")
         self._approve("Um agente conectado por MCP quer executar um pedido no app.",
                       ["Pedido: " + text, "Revisões de plano e confirmações normais continuam valendo."])
-        if not controller.execute_task(text, dry_run=False, generate_report=False, source="mcp"):
+        from core.user_settings import chat_tool          # mesmo cérebro da conversa digitada (sem API se for CLI)
+        if not controller.execute_task(text, dry_run=False, generate_report=False, source="mcp", tool=chat_tool()):
             raise ToolRefused("O app já está executando outra tarefa; tente de novo depois.")
         run_id = getattr(controller, "_run_id", None)
         if wait_seconds and self._history_wait is not None:
@@ -391,7 +392,8 @@ def _summary(row: dict) -> dict:
                          for s in (row.get("subtasks") or [])[:5] if isinstance(s, dict)],
             "tools": row.get("tools") or {},
             "files": [str(f) for f in (artifacts.get("files") or [])][:10],
-            "app_model_calls": metrics.get("api_calls"), "cost_usd": metrics.get("cost_usd")}
+            "app_model_calls": metrics.get("api_calls"), "cost_usd": metrics.get("cost_usd"),
+            **({"answer": str(row["answer"])} if row.get("answer") else {})}
 
 
 class HistoryWaiter:

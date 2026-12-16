@@ -72,6 +72,14 @@ class PlanTests(unittest.TestCase):
             {"agent": "DESKTOP", "task": "abrir", "steps": [{"action": "open_app", "params": {"app_name": "notepad"}}]}]}))
         self.assertEqual(out["reply"], "Abrindo.")
 
+    def test_success_sentence_is_in_the_past_and_optional(self):
+        """Antes a resposta do sucesso repetia "Vou criar..." (dito antes de executar)."""
+        self.assertIn("done", bp.SCHEMA["required"])
+        out = self._plan(claude_result({"reply": "Vou criar a planilha.", "done": "Criei a planilha.",
+                                        "summary": "Cria.", "subtasks": []}))
+        self.assertEqual(out["done"], "Criei a planilha.")
+        self.assertEqual(self._plan(claude_result({"reply": "Oi", "summary": "", "subtasks": []}))["done"], "")
+
     def test_not_logged_in_is_explained(self):
         with mock.patch("core.coding_agents.executable", return_value=["claude.exe"]), \
                 mock.patch("core.coding_agents.session_status", return_value=(False, "sem login")):
@@ -84,6 +92,37 @@ class PlanTests(unittest.TestCase):
             self._plan([], status="cancelled")
         with self.assertRaises(bp.BrainError):
             self._plan([], status="timeout")
+
+
+class ChatBrainSettingTests(unittest.TestCase):
+    """Configurações > Conversa: com o Claude como cérebro, todo pedido digitado vai à CLI da pessoa."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "settings.json"
+
+    def test_only_known_brains_are_saved(self):
+        from core import user_settings as us
+        self.assertEqual(us.load(self.path)["chat_brain"], "app")
+        self.assertEqual(us.save({"chat_brain": "claude"}, self.path)["chat_brain"], "claude")
+        with self.assertRaises(ValueError):
+            us.save({"chat_brain": "gpt-qualquer"}, self.path)
+        self.path.write_text('{"chat_brain": "invalido"}', encoding="utf-8")
+        self.assertEqual(us.load(self.path)["chat_brain"], "app")
+
+    def test_typed_request_goes_to_the_chosen_brain(self):
+        from desktop.bridge_core import BridgeCore
+        bridge = BridgeCore.__new__(BridgeCore)
+        bridge._controller = mock.Mock()
+        for brain, tool in (("claude", "claude"), ("codex", "codex"), ("app", "")):
+            with mock.patch("core.user_settings.load", return_value={"chat_brain": brain}):
+                BridgeCore.executeTask(bridge, "oi", False, True)
+                from core.user_settings import chat_tool
+                self.assertEqual(chat_tool(), tool)
+            self.assertEqual(bridge._controller.execute_task.call_args.kwargs["tool"], tool)
 
 
 class ToolPlanTests(unittest.TestCase):

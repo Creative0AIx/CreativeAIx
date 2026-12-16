@@ -20,6 +20,9 @@ from core.paths import _ALIASES, _norm, is_network_path, known_folder
 
 MAX_SUFFIX = 20
 _VERB = r"(?:salv|grav|export|coloc|guard|deix|entreg|mand)\w*"
+# "crie a planilha na pasta Documentos": verbo de criação só vale com "pasta", caminho absoluto ou área de trabalho
+# ("crie um relatório em documentos fiscais" não é destino). Antes a planilha ficava só nos arquivos gerados (/claude).
+_CREATE = r"(?:cri|ger|fa[cç]|faz|mont|produz|elabor)\w*"
 _INTERNAL = ("appdata",)        # pastas internas de apps (inclui Inicializar/Startup)
 _SYSTEM = ("windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "system volume information")
 
@@ -34,7 +37,7 @@ def requested_destination(task: str, quoted: str = "") -> str:
         return quoted
     # Caminho absoluto sem aspas logo depois do verbo ("salve em C:\Relatorios\2026"): vai até o primeiro espaço;
     # pasta com espaço no nome precisa de aspas (senão "C:\Meus" viraria o destino).
-    bare = re.search(rf"\b{_VERB}\b[^.;\n\"]{{0,60}}?\b(?:na|no|em|para|pra|pro)\s+(?:a\s+)?(?:pasta\s+)?"
+    bare = re.search(rf"\b(?:{_VERB}|{_CREATE})\b[^.;\n\"]{{0,60}}?\b(?:na|no|em|para|pra|pro)\s+(?:a\s+)?(?:pasta\s+)?"
                      r"([A-Za-z]:\\[^\s\"'<>|;,?*]*)", task or "", re.I)
     if bare:
         return bare[1].rstrip(".")
@@ -43,6 +46,11 @@ def requested_destination(task: str, quoted: str = "") -> str:
         # "salve na área de trabalho", "e grava em documentos", "exporta pra pasta downloads"
         if re.search(rf"\b{_VERB}\b[^.;\n]{{0,60}}?\b(?:na|no|em|para|pra|pro|dentro de)\s+(?:a\s+|o\s+|minha\s+|meu\s+|"
                      rf"meus\s+|minhas\s+)?(?:pasta\s+(?:de\s+|da\s+|do\s+)?)?{re.escape(alias)}\b", text):
+            return known_folder(_ALIASES[alias])
+        if re.search(rf"\b{_CREATE}\b[^.;\n]{{0,60}}?\b(?:na|no|em|dentro\s+da)\s+(?:minha\s+|meu\s+)?"
+                     rf"(?:pasta\s+(?:de\s+|da\s+|do\s+)?{re.escape(alias)}|{re.escape(alias)}(?=\s*$|\s*[.,;]))\b"
+                     if alias not in ("area de trabalho", "desktop") else
+                     rf"\b{_CREATE}\b[^.;\n]{{0,60}}?\b(?:na|no|em)\s+(?:minha\s+)?{re.escape(alias)}\b", text):
             return known_folder(_ALIASES[alias])
     return ""
 

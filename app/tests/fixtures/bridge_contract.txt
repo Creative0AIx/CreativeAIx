@@ -57,6 +57,8 @@ slot brainSave(QString,QString) -> QString
 slot brainSearch(QString) -> QString
 slot closeMini() -> void
 slot codingAgentsCheck() -> void
+slot connectLocalClient(QString,bool) -> QString
+slot connectionsStatus() -> QString
 slot creatorApply(QString) -> QString
 slot creatorDiscard(QString) -> void
 slot creatorPropose(QString) -> void

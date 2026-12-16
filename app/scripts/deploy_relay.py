@@ -84,7 +84,7 @@ def multipart(metadata: dict, source: str) -> tuple[bytes, str]:
 
 
 def account_id(token: str) -> str:
-    chosen = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+    chosen = env_value("CLOUDFLARE_ACCOUNT_ID")          # ambiente ou .env, como o token
     if chosen:
         return chosen
     accounts = call(token, "GET", "/accounts")["result"]

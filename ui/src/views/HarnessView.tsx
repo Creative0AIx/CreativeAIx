@@ -6,7 +6,7 @@ import { core } from "../lib/host";
 import { DevProposals } from "../components/DevProposals";
 import { useCoreEvent } from "../lib/useCore";
 import { AboutView } from "./AboutView";
-import { GeneralSettings } from "./SettingsView";
+import { GeneralSettings, type SettingsPart } from "./SettingsView";
 import { AppearancePanel } from "./AppearancePanel";
 import { Page, Switch } from "./Page";
 
@@ -40,9 +40,15 @@ const LENGTHS = [["curta", "Curta"], ["media", "Média"], ["longa", "Longa"]] as
 const show = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-type HTab = "geral" | "sobre" | "mudar" | "respostas" | "aparencia" | "dev" | "versoes";
-const HTABS: Array<{ id: HTab; label: string; icon: "settings" | "info" | "pen" | "messages" | "palette" | "sidebar" | "code" | "history" }> = [
+type HTab = SettingsPart | "sobre" | "mudar" | "respostas" | "aparencia" | "dev" | "versoes";
+const PARTS: ReadonlySet<HTab> = new Set<HTab>(["geral", "conversa", "modelos", "conexoes", "voz"]);
+const isPart = (tab: HTab): tab is SettingsPart => PARTS.has(tab);
+const HTABS: Array<{ id: HTab; label: string; icon: "settings" | "info" | "pen" | "messages" | "palette" | "sidebar" | "code" | "history" | "sliders" | "link" | "mic" }> = [
   { id: "geral", label: "Geral", icon: "settings" },
+  { id: "conversa", label: "Conversa", icon: "messages" },
+  { id: "modelos", label: "Modelos e chaves", icon: "sliders" },
+  { id: "conexoes", label: "Conexões", icon: "link" },
+  { id: "voz", label: "Voz", icon: "mic" },
   { id: "mudar", label: "Mudar com IA", icon: "pen" },
   { id: "respostas", label: "Respostas", icon: "messages" },
   { id: "aparencia", label: "Aparência", icon: "palette" },
@@ -52,7 +58,11 @@ const HTABS: Array<{ id: HTab; label: string; icon: "settings" | "info" | "pen" 
 ];
 
 const SECTION_NOTES: Record<HTab, [string, string]> = {
-  geral: ["Ajuste notificações de voz, execução e integrações.", "Preferências do aplicativo"],
+  geral: ["Instruções, execução, interface e atalhos.", "Preferências do aplicativo"],
+  conversa: ["Escolha quem pensa: os modelos do app, o Claude ou o Codex.", "Cérebro da conversa"],
+  modelos: ["Provedores, chaves e modelo de cada tarefa.", "Modelos e chaves"],
+  conexoes: ["Claude, ChatGPT, apps locais e servidores MCP.", "Conexões"],
+  voz: ["Conversa por voz, interrupção e sinais.", "Voz"],
   sobre: ["Conheça o Creative AIx e seus agentes.", "Sobre o Creative AIx"],
   mudar: ["Descreva um ajuste e revise a proposta.", "Proposta para revisar"],
   respostas: ["Escolha o tom e o tamanho das respostas.", "Estilo da conversa"],
@@ -186,14 +196,14 @@ export function HarnessView({ onChanged, onPreview, onOpenLab }: {
         </div>
 
         <div role="tabpanel" id="h-console" aria-labelledby={`h-tab-${tab}`} className="harness-console" data-section={tab}>
-          {tab !== "geral" && tab !== "sobre" && tab !== "aparencia" && <div className="harness-visual">
+          {!isPart(tab) && tab !== "sobre" && tab !== "aparencia" && <div className="harness-visual">
             <div className="harness-float" key={tab}>
               <Icon name={HTABS.find((item) => item.id === tab)!.icon} size={22} />
               <span>{SECTION_NOTES[tab][1]}</span>
             </div>
           </div>}
-          <div className="harness-controls" hidden={tab !== "geral"}><GeneralSettings /></div>
-          {tab !== "geral" && <div className="harness-controls" key={tab}>
+          {isPart(tab) && <div className="harness-controls" key={tab}><GeneralSettings part={tab} /></div>}
+          {!isPart(tab) && <div className="harness-controls" key={tab}>
       {tab === "sobre" ? <AboutView /> : !draft || !saved ? (error ? <Button onClick={load}>Tentar de novo</Button> : <Spinner />) : (<>
       {tab === "mudar" && (
         <>
