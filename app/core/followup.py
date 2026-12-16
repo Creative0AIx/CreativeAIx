@@ -259,6 +259,11 @@ def resolve(said: str, session: Session,
         session.clear_pending()
         return {**base, "kind": "cancel"}
 
+    from core.file_contracts import folder_sequence
+    if folder_sequence(said):
+        session.clear_pending()
+        return base
+
     # Pergunta sobre a tela ("voce esta vendo o YouTube?"): o Vision olha e responde; nada e executado
     from core.screen_question import is_screen_question
     if is_screen_question(said, visual_context=bool(session.targets())):

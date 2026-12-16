@@ -352,8 +352,8 @@ def fast_file_plan(task: str, continue_in: str = "") -> Optional[dict]:
     """'Crie a pasta "C:\\x"' / 'Copie "C:\\a" para a pasta "C:\\b"' -> FILE, sem modelo (core/file_contracts)."""
     if continue_in:
         return None
-    from core.file_contracts import direct_steps
-    steps = direct_steps(task)
+    from core.file_contracts import explicit_steps
+    steps = explicit_steps(task)
     if not steps:
         from core.native_workflows import compile_request
         native = compile_request(task)

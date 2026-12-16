@@ -107,6 +107,30 @@ _TRANSFER = re.compile(r'(copie|copiar|copia|mova|mover|move)\s+(?:o\s+arquivo\s
                        + r'\s+para\s+(a\s+pasta\s+)?' + _QUOTED, re.I)
 
 
+def explicit_steps(task):
+    """Compile only a fully specified local list. Never infer names or ranges."""
+    return folder_sequence(task) or direct_steps(task)
+
+
+def folder_sequence(task):
+    from core.paths import is_network_path
+    match = re.fullmatch(r'Na pasta "([^"\r\n]+)", crie as pastas ([^\r\n]+)', (task or '').strip(), re.I)
+    if not match:
+        return None
+    root, names = match.groups()
+    if (not _DRIVE.match(root) or is_network_path(root) or any(c in root for c in '{}')
+            or '..' in re.split(r'[\\/]', root)):
+        return None
+    parts = re.split(r'\s*,\s*|\s+e\s+', names, flags=re.I)
+    if not 2 <= len(parts) <= 40 or len({part.casefold() for part in parts}) != len(parts):
+        return None
+    if any(not re.fullmatch(r'[\w-]{1,64}', part)
+           or re.fullmatch(r'con|prn|aux|nul|(?:com|lpt)[0-9¹²³]', part, re.I) for part in parts):
+        return None
+    return [{'step': i, 'action': 'create_folder', 'params': {'path': os.path.join(root, name)},
+             'description': f'Criar a pasta {name}'} for i, name in enumerate(parts, 1)]
+
+
 def direct_steps(task):
     """Pedido de UMA operação com caminhos absolutos entre aspas -> passos declarativos, sem modelo.
     "Crie a pasta "C:\\x"", "Copie "C:\\a.txt" para a pasta "C:\\b"", "Mova "C:\\a" para "C:\\c"". Composto,

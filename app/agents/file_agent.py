@@ -264,8 +264,8 @@ class FileAgent(BaseAgent):
                     "agent": "FILE", "subagents": self._traces}
 
         # Uma operação com caminhos absolutos citados (criar pasta, copiar, mover): passos fixos, sem modelo
-        from core.file_contracts import direct_steps
-        direct = direct_steps(task_text)
+        from core.file_contracts import explicit_steps
+        direct = explicit_steps(task_text)
         if not direct:
             from core.native_workflows import compile_request
             native = compile_request(task_text)

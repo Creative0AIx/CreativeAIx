@@ -278,12 +278,9 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
                 params = concrete(inputs)
             except (UnavailableBeforeEffect, RefusedBeforeEffect, LedgerUnavailable):
                 return None  # sem a saída verificada do nó anterior não há como provar este passo
-            for binding in saved.get('bindings', ()):
-                identity = file_identity(binding['path'])
-                original = binding['identity']
-                if (identity is None or list(identity[:len(original)]) != original
-                        or (binding['content'] is not None and bounded_content(binding['path']) != binding['content'])):
-                    return None
+            from core.node_progress import binding_matches
+            if not all(binding_matches(binding) for binding in saved.get('bindings', ())):
+                return None
             if action == 'read_file':
                 return attempt(inputs)  # leitura pode ser repetida; também consome orçamento
             check = independent_check(action, {**params, '_source_request': goal}, saved)
@@ -441,8 +438,8 @@ def compile_goal(goal, session, *, budget, allow_models=False, conversation='', 
         prepare(result)
         return result
 
-    from core.file_contracts import direct_steps
-    direct = direct_steps(goal)
+    from core.file_contracts import explicit_steps
+    direct = explicit_steps(goal)
     if not direct:
         from core.native_workflows import compile_request
         native = compile_request(goal)
