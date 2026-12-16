@@ -130,6 +130,12 @@ def prepare(request):
         raise ValueError('Objetivo ausente ou longo demais.')
     if not isinstance(session, str) or not 1 <= len(session) <= 160:
         raise ValueError('Sessão explícita obrigatória.')
+    from core import document_workbook
+    if document_workbook.request(goal):
+        expected = document_workbook.plan()
+        if plan != expected:
+            raise ValueError("Plano da planilha de contagens diverge do contrato FILE e DATA.")
+        return goal, session, deepcopy(expected["subtasks"])
     validation = validate_plan(goal, plan)
     if not validation.approved:
         raise ValueError(validation.feedback())
@@ -188,6 +194,23 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
         raise ValueError('Limite de ações inválido.')
     run = RunContext(goal, cancelled, deadline, budget=budget, max_actions=max_actions)
     run.task_id = task_id
+    from core import document_workbook
+    document = document_workbook.request(goal)
+    if document:
+        source, token = document
+        if resume and not token:
+            token = task_id
+            if document_workbook.request(f'/planilha-documento "{source}" --retomar {token}') != (source, token):
+                raise ValueError("Identificador de retomada de planilha inválido.")
+            run = RunContext(f'/planilha-documento "{source}" --retomar {token}', cancelled,
+                             deadline, budget=budget, max_actions=max_actions)
+            run.task_id = token
+        report = document_workbook.execute(run, ledger, source, session=session, resume=token)
+        return {**report, "artifacts": [report["artifacts"]], "session": session,
+                "status": "verified", "goal_verified": True,
+                "outputs": [], "nodes": [1, 2], "actions": run.runtime.actions, "exported": [],
+                "model_usage": {"admitted_calls": 0, "tokens": 0, "cost_usd": 0.0}, "paid_calls": 0,
+                "verification_scope": "origem, contagens e planilha reaberta"}
     from core.effect_observation import EffectObserver
     run.allowed_agents = tuple(sorted({node['agent'] for node in nodes}))
     if executor is None:
@@ -434,12 +457,44 @@ def _compose_document_folder(contract, nodes):
     node['depends_on'] = 1
 
 
+def _literal_document_plan(contract):
+    """A literal TXT transfer is compiled without generating or guessing source text."""
+    if (contract.intent != "deliver_artifact" or contract.expected != "md"
+            or len(contract.sources) != 1 or not contract.destination):
+        return None
+    match = re.fullmatch(
+        r'Leia (?:o arquivo )?"([^"\r\n]+)" e crie um documento Markdown na pasta '
+        r'"([^"\r\n]+)" com o t[ií]tulo "([^"\r\n{}]{1,120})" contendo o texto lido[.]?',
+        contract.original.strip(), re.I)
+    if not match or match[1] != contract.sources[0] or match[2] != contract.destination:
+        return None
+    from pathlib import Path
+    if Path(match[1]).suffix.casefold() != ".txt":
+        return None
+    return {"subtasks": [
+        {"agent": "FILE", "task": "Ler a origem TXT indicada", "steps": [
+            {"action": "read_file", "params": {"path": match[1]}}]},
+        {"agent": "CODE", "task": "Entregar o texto lido em Markdown", "depends_on": 1, "steps": [
+            {"action": "create_document", "params": {"format": "md", "manifest": {
+                "name": "Documento", "title": match[3], "paragraphs": ["{output_text_1}"]}}}]}]}
+
+
 def compile_goal(goal, session, *, budget, allow_models=False, conversation='', maestro=None, agents=None):
     """O mesmo Maestro/agentes propõe passos; a admissão continua nas políticas do executor."""
     from core.goal import Goal
     from core.lab_budget import RequestLimit, budget_scope
     from core.memory_types import access_scope
     contract = Goal.parse(goal)
+    literal_plan = _literal_document_plan(contract)
+    if literal_plan:
+        result = {"goal": goal, "session": session, "plan": literal_plan}
+        prepare(result)
+        return result
+    if contract.intent == "document_workbook":
+        from core.document_workbook import plan
+        result = {"goal": goal, "session": session, "plan": plan()}
+        prepare(result)
+        return result
     from core.inventory_plan import parse as inventory_request
     inventory = inventory_request(goal)
     if inventory:

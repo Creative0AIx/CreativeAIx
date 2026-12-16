@@ -86,6 +86,8 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
     graph = RunContext(original, run.cancelled, run.deadline, run.budget, max_actions=run.max_actions,
                        dry_run=run.dry_run, file_roots=tuple(sorted({str(Path(p).parent) for p in sources})))
 
+    prefetched = {}
+
     def make_stage(source):
         params = {"path": source}
         parent = Path(source).parent
@@ -103,7 +105,11 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
             return [list(identity), digest]
 
         def read(_inputs):
-            before = stamp()
+            before = prefetched.get(source)
+            if before is None:
+                before = stamp()
+            elif not _plain_source(Path(source)) or file_identity(source) != tuple(before[0]):
+                raise LedgerUnavailable("A origem mudou depois da leitura em paralelo.")
             row = graph.execute_step("FILE", "read_file", params, FileActions()._read_file,
                                    adaptive=False, authorize_patch=lambda _: False, allow_directory=lambda _: False)
             if (row.get("verified") is not True or row.get("complete") is not True or stamp() != before
@@ -141,7 +147,33 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
                     raise PermissionError("Leitura fora do escopo aprovado.")
                 identity = file_identity(source)
                 sizes.append((identity[4] if identity else 20001, node_id))
-            order = PendingOrder(completed + tuple(node_id for _, node_id in sorted(sizes)))
+            pending = tuple(node_id for _, node_id in sorted(sizes))
+            consumed = graph.journal.usage()[0]
+            remaining = min(graph.journal.root.actions - consumed,
+                            graph.journal.child.actions - graph.journal.usage("FILE")[0])
+            if len(pending) >= 2 and remaining >= 2 and not graph.interrupted():
+                from concurrent.futures import ThreadPoolExecutor
+
+                def read_digest(index):
+                    source = sources[index - 1]
+                    if not _plain_source(Path(source)):
+                        return None
+                    identity = file_identity(source)
+                    if identity is None or not stat.S_ISREG(identity[3]) or identity[4] > 20000:
+                        return None
+                    digest = bounded_content(source)
+                    if not digest or not _plain_source(Path(source)) or file_identity(source) != identity:
+                        return None
+                    return [list(identity), digest]
+
+                # Observe only the next small window of host-authorized paths. The ordered
+                # graph still performs admission, full verification and ledger writes.
+                with ThreadPoolExecutor(max_workers=4, thread_name_prefix="file-read") as pool:
+                    batch = pending[:min(4, remaining)]
+                    for index, observed in zip(batch, pool.map(read_digest, batch)):
+                        if observed is not None:
+                            prefetched[sources[index - 1]] = observed
+            order = PendingOrder(completed + pending)
             outputs = execute_graph(graph, subtasks, stages, checkpoint=checkpoint, pending_order=order)
             run.verified_read_batch = True
             return "\n\n".join(f"Arquivo {idx}\n{outputs[idx][0]}" for idx in sorted(outputs))

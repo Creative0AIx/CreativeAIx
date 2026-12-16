@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from agents.artifact_planner import plan_artifact
 from core.brain import Brain
-from core.data_knowledge import consult
+from core.agent_knowledge import consult
 
 
 class DataKnowledgeTests(unittest.TestCase):
@@ -83,3 +83,12 @@ class DataKnowledgeTests(unittest.TestCase):
                 self.assertIn("Playbook - Auditoria de indicadores", brain.last_sources["DATA"])
         finally:
             brain.store.close()
+
+    def test_consultation_is_available_to_code_without_borrowing_data_notes(self):
+        from agents.base_agent import brain_guide
+        self.brain.store.write("10 Agentes/Data/Dado Cedro.md", "---\nagente: DATA\n---\nCedro número privado 842.")
+        self.brain.store.write("10 Agentes/Code/Cedro.md", "---\nagente: CODE\n---\nCedro layout se chama Lima.")
+        source = 'Crie um projeto. Consulte o Cérebro sobre "Cedro".'
+        result = brain_guide("CODE", source)
+        self.assertIn("Cedro layout se chama Lima", result)
+        self.assertNotIn("número privado 842", result)

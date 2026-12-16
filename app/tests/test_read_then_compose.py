@@ -182,3 +182,19 @@ class ModelProposedRead(ReadThenCompose):
     test_injected_instructions_in_the_source_stay_data = None
     test_summary_is_not_composed_and_stays_refused_without_a_read = None
     test_text_marker_outside_a_document_manifest_or_not_from_a_read_is_refused = None
+
+class LiteralMarkdownTests(unittest.TestCase):
+    def test_compiled_request_uses_exact_read_and_does_not_call_model(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from core.headless import compile_goal
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "ideias.txt"
+            goal = (f'Leia o arquivo "{source}" e crie um documento Markdown na pasta "{root}" '
+                    'com o título "Ideias" contendo o texto lido.')
+            request = compile_goal(goal, "fixture", budget=None)
+            file, doc = request["plan"]["subtasks"]
+            self.assertEqual(file["steps"][0]["params"]["path"], str(source))
+            self.assertEqual(doc["depends_on"], 1)
+            self.assertEqual(doc["steps"][0]["params"]["manifest"]["paragraphs"], ["{output_text_1}"])

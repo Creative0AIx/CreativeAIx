@@ -94,9 +94,9 @@ def plan_artifact(agent, task, context=None, *, lab=None):
     effort = agent.effort
     guide = ""
     consulted = False
-    if kind == "DATA" and action == "create_workbook" and lab is None:
-        from core.data_knowledge import consult
-        query, packet = consult(original or task_text)
+    if lab is None:
+        from core.agent_knowledge import consult
+        query, packet = consult(original or task_text, kind)
         if query is not None:
             if packet is None:
                 return {"agent": kind, "steps": [],

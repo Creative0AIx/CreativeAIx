@@ -433,3 +433,63 @@ quando o pedido contém termos do assunto.
   dependem de conhecimento, a meta de ganho de 10 pontos percentuais e
   a cobertura de outros agentes. A matriz de autonomia e a migração
   genérica da Onda 2 também exigem trabalho adicional.
+
+## Ondas 2 e 3 — integração adicional e avaliação com modelo
+
+O headless reaproveita o contrato de planilha de contagens do aplicativo.
+Os dois caminhos usam as mesmas regras de sessão, leitura, conferência e
+reconciliação. Um teste interrompeu pela rota de aplicativo, retomou pela
+rota headless e reabriu a planilha sem republicar. Alterar a dependência
+ou tentar retomar em outra sessão foi recusado.
+
+A leitura retomável confere hashes em paralelo em uma janela de até quatro
+origens autorizadas, dentro do saldo de ações e com identidade revalidada
+antes do despacho. O grafo mantém a ordem dos despachos e recibos. Uma
+barreira no teste confirmou duas leituras de conferência simultâneas.
+O planejamento headless ganhou o contrato de transcrição literal de TXT
+em Markdown. Ele monta FILE → CODE a partir dos campos explícitos do
+pedido e usa a saída da leitura como dado. Pedidos de síntese e análise
+continuam no fluxo normal.
+
+A consulta por assunto usa o escopo de cada agente. DATA e CODE usam a
+mesma extração explícita no planejador de artefatos. Os agentes que
+consomem brain_guide recebem a referência selecionada no prompt da etapa.
+O teste de CODE recebeu a fonte própria e omitiu a nota exclusiva de DATA.
+
+### Avaliações reais e gastos
+
+Modelo claude-haiku-4-5-20251001. O ensaio de conhecimento usou 12 fatos
+sintéticos novos, 3 tentativas por fato e 3 braços. O script congelado
+tem SHA-256 53e0839a1fe5c8a1a63d378f1715eb064094bd4095bb767dcb8c8a78197137fc.
+Completo e compacto acertaram 36/36 cada. Sem Cérebro houve 0/36 acertos
+e 36/36 abstenções. A diferença observada foi de 100 pontos para a
+recuperação factual desta amostra. Ela mede resposta com evidência
+recuperada, sem estimar ganho geral do planejador. Custo US$ 0,019707.
+
+Na suíte v2-holdout, H06 e H08 passaram nas três tentativas com modelo.
+H09 passou 1/3 antes da correção porque o planejamento não produzia
+passos válidos em duas tentativas. Após o contrato de transcrição literal,
+o mesmo recorte obteve 9/9, pass^3 de 3/3 e zero falsos sucessos. Na
+rodada final H09 rodou sem modelo e H06 e H08 continuaram usando modelo.
+As rodadas custaram US$ 0,079844 e US$ 0,046910.
+
+A primeira rodada factual usou um cliente de avaliação isolado. A versão
+publicada usa o gateway do projeto e repetiu os mesmos resultados.
+SHA-256 c7353b8e7fcd1432843c1f7748139ca0cccfde3f71cd4742047ce1ad623d1c63.
+A repetição custou US$ 0,019707. Três ensaios adicionais pelo planejador
+DATA real renderizaram e reabriram XLSX com o identificador esperado em
+3/3, ao custo de US$ 0,003464.
+
+Total reconciliado da campanha neste ponto US$ 0,169632. Saldo
+US$ 9,830368. 258 reservas liquidadas, zero custos desconhecidos.
+O avaliador factual mantém as fontes sintéticas em perfil descartável.
+Resultados detalhados, credenciais e journals não integram o repositório.
+
+### Cobertura
+
+Os critérios foram exercitados para inventários longos, planilhas de
+contagens, leitura retomável e transcrição literal. A amostra da autonomia
+continua concentrada em arquivos locais. A meta geral de 90% em tarefas
+longas variadas exige nova amostra, incluindo outros canais. A execução
+paralela genericamente aplicável a agentes e a migração de todas as rotas
+legadas ainda requerem trabalho.
