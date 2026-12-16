@@ -1347,6 +1347,22 @@ class BridgeCore(IntegrationBridge):
             "profiles": _model_profiles(items),
         })
 
+    def replayExecution(self, entry_id: str) -> str:
+        """Replay cognitivo de uma execução do histórico: decisões do host refeitas sem efeito, e intervenções."""
+        from core.cognitive_replay import interventions, replay
+        entry = next((e for e in history_store.list_all(limit=None) if e.get("id") == entry_id), None)
+        if entry is None:
+            return _to_json({"ok": False, "error": "Execução não encontrada no histórico."})
+        try:
+            return _to_json({"ok": True, "replay": replay(entry), "interventions": interventions(entry)})
+        except Exception as error:                   # replay é leitura: falha vira mensagem, nunca ação
+            return _to_json({"ok": False, "error": f"Replay indisponível ({type(error).__name__})."})
+
+    def replayFidelity(self) -> str:
+        """Replay sem mudança contra o histórico inteiro: quantas rotas gravadas ele reproduz."""
+        from core.cognitive_replay import fidelity
+        return _to_json(fidelity(history_store.list_all(limit=None)))
+
 
 def _model_profiles(items):
     """Custo por pedido verificado e tempo por modelo, medidos no histórico (painel Desempenho)."""

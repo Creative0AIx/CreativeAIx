@@ -272,6 +272,63 @@ def _money_columns(ws):
                     cell.number_format = f'"{symbol}" #,##0.00'
 
 
+def _shown_len(cell, column_sum):
+    """Largura do texto que o Excel exibe: moeda com separadores, e a soma da coluna na fórmula de total."""
+    value, fmt = cell.value, str(cell.number_format or '')
+    if isinstance(value, str) and value.startswith('=SUM(') and column_sum is not None:
+        value = column_sum
+    if _number(value) and '#,##0.00' in fmt:
+        symbol = fmt.split('"')[1] if fmt.count('"') >= 2 else ''
+        return len(f'{symbol} {abs(value):,.2f}') + (1 if value < 0 else 0)
+    if _number(value) and isinstance(value, float):
+        return len(f'{value:.10g}')
+    return len(str(value if value is not None else ''))
+
+
+def _fit_widths(ws, widen=()):
+    """Largura pelo texto exibido (antes: pelo número cru, e "R$ 1.234.567,89" virava "####")."""
+    from openpyxl.utils import get_column_letter
+    for c in range(1, ws.max_column + 1):
+        numbers = [ws.cell(r, c).value for r in range(2, ws.max_row + 1) if _number(ws.cell(r, c).value)]
+        column_sum = math.fsum(abs(v) for v in numbers) if numbers else None
+        longest = max(_shown_len(ws.cell(r, c), column_sum) for r in range(1, ws.max_row + 1))
+        width = min(60, max(12, longest + 2))
+        if c in widen:
+            width = min(80, width * 1.5)
+        ws.column_dimensions[get_column_letter(c)].width = width
+
+
+def _render_review(path):
+    """Revisão no Excel quando ligada: no app (main.py) e com artifacts.render_review diferente de false. None = desligada."""
+    from core import artifact_render_review
+    if not artifact_render_review.ENABLED:
+        return None
+    try:
+        from core.config import get_config
+        if get_config().get('artifacts.render_review', True) is False:
+            return None
+    except Exception:
+        pass
+    return artifact_render_review.review_workbook(path)
+
+
+def _narrow_columns(render):
+    if not render or not render.get('available'):
+        return {}
+    from core.artifact_render_review import issues_by_column
+    return issues_by_column(render)
+
+
+def _render_evidence(render):
+    if render is None:
+        return {'status': 'desligada'}
+    if not render.get('available'):
+        return {'status': 'nao_rodou', 'reason': render.get('reason', '')}
+    return {'status': 'conferida', 'engine': render.get('engine'), 'charts': render.get('charts', 0),
+            'issues': (render.get('issues') or [])[:20], 'totals': render.get('totals') or [],
+            'widened': render.get('widened') or {}}
+
+
 def _chart_last_row(ws):
     """Última linha do gráfico: a linha de total no fim fica de fora (uma barra "Total" achata as outras;
     planilha de orçamento real de 15/12/2026)."""
@@ -293,30 +350,39 @@ def build_workbook(manifest, root=None):
     folder = _free_name(root, manifest['name'])
     folder.mkdir()
     path = folder / (manifest['name'] + '.xlsx')
-    wb = Workbook()
-    wb.remove(wb.active)
-    try:
-        for sheet in manifest['sheets']:
-            ws = wb.create_sheet(sheet['title'])
-            for row in sheet['rows']:
-                ws.append(row)
-            for cell in ws[1]:
-                cell.font = Font(bold=True, color='FFFFFF')
-                cell.fill = PatternFill('solid', fgColor='263238')
-            ws.freeze_panes = 'A2'
-            ws.auto_filter.ref = ws.dimensions
-            for c in range(1, ws.max_column + 1):
-                ws.column_dimensions[get_column_letter(c)].width = min(60, max(12, max(len(str(ws.cell(r, c).value or '')) for r in range(1, ws.max_row + 1)) + 2))
-            _money_columns(ws)
-            for i, spec in enumerate(sheet.get('charts', [])):
-                chart = {'bar': BarChart, 'line': LineChart, 'pie': PieChart}[spec['type']]()
-                last = _chart_last_row(ws)
-                chart.add_data(Reference(ws, min_col=spec['column'], max_col=spec['column'], min_row=1, max_row=last), titles_from_data=True)
-                chart.set_categories(Reference(ws, min_col=1, min_row=2, max_row=last))
-                ws.add_chart(chart, f'{get_column_letter(ws.max_column + 2)}{i * 16 + 2}')
-        wb.save(path)
-    finally:
-        wb.close()
+
+    def write(widen):
+        """Escreve a planilha inteira a partir do manifesto (reabrir com openpyxl descartaria os gráficos)."""
+        wb = Workbook()
+        wb.remove(wb.active)
+        try:
+            for sheet in manifest['sheets']:
+                ws = wb.create_sheet(sheet['title'])
+                for row in sheet['rows']:
+                    ws.append(row)
+                for cell in ws[1]:
+                    cell.font = Font(bold=True, color='FFFFFF')
+                    cell.fill = PatternFill('solid', fgColor='263238')
+                ws.freeze_panes = 'A2'
+                ws.auto_filter.ref = ws.dimensions
+                _money_columns(ws)
+                _fit_widths(ws, widen.get(sheet['title'], ()))
+                for i, spec in enumerate(sheet.get('charts', [])):
+                    chart = {'bar': BarChart, 'line': LineChart, 'pie': PieChart}[spec['type']]()
+                    last = _chart_last_row(ws)
+                    chart.add_data(Reference(ws, min_col=spec['column'], max_col=spec['column'], min_row=1, max_row=last), titles_from_data=True)
+                    chart.set_categories(Reference(ws, min_col=1, min_row=2, max_row=last))
+                    ws.add_chart(chart, f'{get_column_letter(ws.max_column + 2)}{i * 16 + 2}')
+            wb.save(path)
+        finally:
+            wb.close()
+
+    write({})
+    render = _render_review(path)
+    narrow = _narrow_columns(render)
+    if narrow:                                   # valor exibido como "####": alarga só essas colunas e confere de novo
+        write(narrow)
+        render = {**_render_review(path), 'widened': {k: sorted(v) for k, v in narrow.items()}}
     checked = load_workbook(path, data_only=False)
     try:
         verified = checked.sheetnames == [s['title'] for s in manifest['sheets']]
@@ -329,11 +395,23 @@ def build_workbook(manifest, root=None):
     finally:
         checked.close()
     fixed = [t for t in totals if t['status'] == 'corrigido']
-    note = ''.join(f"\nTotal em {t['sheet']}!{t['cell']} corrigido: escrito {t['written']}, soma {t['expected']:g}; "
+    note = ''.join(f"\nTotal em {t['sheet']}!{t['cell']} corrigido: escrito {t['written']}, soma {t['expected']:.10g}; "
                    "agora é fórmula." for t in fixed)
+    if render is not None:
+        from core.artifact_render_review import summary
+        note += '\n' + summary(render)
+        calculated = {(t['sheet'], t['cell']): t['calculated'] for t in render.get('totals') or []}
+        for check in totals:                    # gabarito: o Excel recalculou a fórmula e chegou à soma esperada?
+            value = calculated.get((check['sheet'], check['cell']))
+            if value is not None:
+                check['excel'] = value
+                check['excel_ok'] = abs(value - check['expected']) <= 0.005
+                verified = verified and check['excel_ok']
+        broken = [i for i in render.get('issues') or [] if i.get('kind') in ('erro_formula', 'grafico_vazio')]
+        verified = verified and not broken      # erro visível ao abrir não é entrega verificada
     return {'success': verified, 'verified': verified, 'status': 'succeeded' if verified else 'failed',
             'result': 'Planilha criada; celulas, formulas e graficos conferidos. Formulas serao calculadas no Excel.'
                       + note + '\n' + str(path),
             'artifacts': {'folder': str(folder), 'files': [str(path)]},
             'evidence': {'verifier': 'filesystem', 'scope': 'workbook_structure_and_cells', 'path': str(path),
-                         'totals': totals}}
+                         'totals': totals, 'render': _render_evidence(render)}}

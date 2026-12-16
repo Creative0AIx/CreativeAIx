@@ -112,6 +112,8 @@ export interface Methods {
   providerModels: [args: [name: string], result: unknown];
   providerStatus: [args: [], result: unknown];
   renameConversation: [args: [sid: string, title: string], result: boolean];
+  replayExecution: [args: [entry_id: string], result: unknown];
+  replayFidelity: [args: [], result: unknown];
   restoreMain: [args: [], result: null];
   rsiCreateTypedCandidate: [args: [payload: unknown], result: unknown];
   rsiDecide: [args: [candidate: string, decision: string, confirmed: boolean], result: unknown];

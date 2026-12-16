@@ -652,6 +652,14 @@ class Bridge(QObject, BridgeCore):
     def openConversation(self, sid: str) -> str:
         return BridgeCore.openConversation(self, sid)
 
+    @Slot(str, result=str)
+    def replayExecution(self, entry_id: str) -> str:
+        return BridgeCore.replayExecution(self, entry_id)
+
+    @Slot(result=str)
+    def replayFidelity(self) -> str:
+        return BridgeCore.replayFidelity(self)
+
     @Slot(result=str)
     def loadHistory(self) -> str:
         return BridgeCore.loadHistory(self)

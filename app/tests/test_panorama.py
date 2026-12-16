@@ -49,6 +49,8 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(route_of({"learned_key": "k", "fast_path": "abrir"}), "aprendido")
         self.assertEqual(route_of({"fast_path": "abrir"}), "atalho")
         self.assertEqual(route_of({"fast_path": "pesquisar"}), "atalho")
+        # Revisão (replay cognitivo): plano escrito pelo Claude aparecia como "atalho sem IA" no Panorama
+        self.assertEqual(route_of({"external": True, "fast_path": "claude"}), "externo")
         self.assertEqual(route_of({"fast_path": "continuar"}), "continuar")
         self.assertEqual(route_of({"subtasks": [{"agent": "WEB"}]}), "maestro")
         self.assertEqual(route_of({}, handed_by_chat=True), "conversa→maestro")

@@ -37,7 +37,7 @@ READ = frozenset({
     "labPromotionCheck", "connectionsStatus", "learnedPlans", "labReport", "labRunDetail", "labRuns", "labSkills", "labVersions", "libraryCatalog",
     "librarySearch", "libraryTopic", "mcpClients", "mcpConnectionTemplates", "providerModels", "providerStatus",
     "rsiHistory", "studioSource", "suggestionsList", "uiSettings", "wallpaperInfo", "wallpapersList", "loadHistory",
-    "historyDetail",
+    "historyDetail", "replayExecution", "replayFidelity",
 })
 SENSITIVE = frozenset({
     "answerSnapshot", "brainGraph", "brainOverview", "brainRead", "brainSearch", "getSettings", "journalDates",

@@ -145,6 +145,8 @@ slot providerKeySave(QString,QString) -> QString
 slot providerModels(QString) -> QString
 slot providerStatus() -> QString
 slot renameConversation(QString,QString) -> bool
+slot replayExecution(QString) -> QString
+slot replayFidelity() -> QString
 slot restoreMain() -> void
 slot rsiCreateTypedCandidate(QString) -> QString
 slot rsiDecide(QString,QString,bool) -> QString

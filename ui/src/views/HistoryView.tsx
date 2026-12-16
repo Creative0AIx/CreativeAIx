@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Chip, EmptyState, Field, Icon, Skeleton, Spinner, StatusDot, type IconName } from "../components/ui";
+import { Button, Chip, EmptyState, Field, Icon, Skeleton, Spinner, StatusDot, type IconName } from "../components/ui";
 import { agentLabel } from "../lib/agents";
 import { cn } from "../lib/cn";
 import { core } from "../lib/host";
@@ -264,6 +264,72 @@ function DetailView({ entry }: { entry: Entry }) {
           ))}
         </ol>
       )}
+      <ReplayPanel id={entry.id} />
+    </div>
+  );
+}
+
+type Replay = {
+  ok: boolean; error?: string;
+  replay?: { route: string; recorded_route: string | null; reproduces?: boolean | null;
+    compute: { difficulty: string; shift: number; reason: string };
+    steps: Array<{ agent: string; action: string; allowed: boolean; refusal: string }> };
+  interventions?: Array<{ change: string; label: string; changes: string[]; route: string; effort_shift: number }>;
+};
+
+const ROUTE_LABEL: Record<string, string> = {
+  atalho: "atalho sem IA", aprendido: "rotina aprendida", continuar: "continuar no que está aberto",
+  modelo: "o modelo decide (Maestro ou conversa)",
+};
+
+/** Cognitive Replay: refaz as decisões do app para esta execução, sem executar nada (Onda 5). */
+function ReplayPanel({ id }: { id: string }) {
+  const [r, setR] = useState<Replay | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = () => {
+    setBusy(true);
+    core().call("replayExecution", id)
+      .then((x) => setR(x as Replay))
+      .catch(() => setR({ ok: false, error: "Replay indisponível." }))
+      .finally(() => setBusy(false));
+  };
+  if (!r) {
+    return (
+      <div className="mt-3">
+        <Button variant="ghost" icon="history" disabled={busy} onClick={run}>Refazer as decisões sem executar</Button>
+      </div>
+    );
+  }
+  if (!r.ok || !r.replay) return <p className="mt-3 text-sm text-fg-subtle">{r.error}</p>;
+  const rp = r.replay;
+  return (
+    <div className="mt-3 rounded-lg border border-hairline px-3 py-2 text-sm">
+      <p className="text-fg">
+        Replay: {ROUTE_LABEL[rp.route] ?? rp.route}
+        {rp.reproduces === true && <span className="ml-1.5 text-xs text-ok-ink">igual ao registrado</span>}
+        {rp.reproduces === false && <span className="ml-1.5 text-xs text-bad-ink">diferente do registrado ({ROUTE_LABEL[rp.recorded_route ?? ""] ?? rp.recorded_route})</span>}
+        {rp.reproduces == null && <span className="ml-1.5 text-xs text-fg-muted">sem rota registrada para comparar</span>}
+      </p>
+      <p className="mt-0.5 text-xs text-fg-muted">Raciocínio: pedido {rp.compute.difficulty} · {rp.compute.reason}</p>
+      {rp.steps.length > 0 && (
+        <ul className="mt-1 space-y-0.5 text-xs">
+          {rp.steps.map((s, i) => (
+            <li key={i} className={s.allowed ? "text-fg-muted" : "text-bad-ink"}>
+              {agentLabel(s.agent)} · {s.action} · {s.allowed ? "permitido (simulado)" : s.refusal}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-xs font-medium text-fg">Se mudasse uma coisa</p>
+      <ul className="mt-0.5 space-y-0.5 text-xs text-fg-muted">
+        {(r.interventions ?? []).map((i) => (
+          <li key={i.change}>
+            {i.label}: {i.changes.length === 0 ? "mesma decisão"
+              : i.changes.includes("route") ? `passaria a ser: ${ROUTE_LABEL[i.route] ?? i.route}` : "outro nível de raciocínio"}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-[11px] text-fg-subtle">Nada foi executado. Decisões que dependem do modelo não são refeitas aqui.</p>
     </div>
   );
 }

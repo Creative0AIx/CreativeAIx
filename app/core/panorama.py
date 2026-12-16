@@ -146,7 +146,9 @@ def route_of(plan: Optional[dict], handed_by_chat: bool = False) -> str:
     """Rota de um pedido que virou plano: plano aprendido, atalho sem IA, continuar no que esta aberto ou Maestro.
     handed_by_chat: a conversa devolveu o pedido de acao (fica registrado como "conversa→<rota>")."""
     plan = plan or {}
-    if plan.get("learned_key"):
+    if plan.get("external"):
+        route = "externo"              # plano escrito pelo Claude (MCP run_plan ou /claude); antes saía "atalho"
+    elif plan.get("learned_key"):
         route = "aprendido"
     elif plan.get("fast_path"):
         route = _FAST.get(str(plan["fast_path"]), "atalho")

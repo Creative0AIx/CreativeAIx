@@ -119,6 +119,9 @@ def main() -> int:
     print("  🖥️  UI: React + QtWebEngine")
     print("=" * 60 + "\n")
 
+    # O app instalado confere cada planilha no Excel (artifacts.render_review desliga); testes e scripts não abrem o Excel
+    from core import artifact_render_review
+    artifact_render_review.ENABLED = True
     try:
         from desktop.web_host import run, ui_available
         if not ui_available():
