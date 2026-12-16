@@ -1,7 +1,7 @@
 # Evolução V2 — estado e plano de decisão
 
 Base de 15/12/2026 em desenvolvimento, 094fde8364d3c5a65a3cbbd5de55d2f5a65c0394.
-Onda 0 **implementado** para diagnóstico offline. As demais estão em **não iniciado**
+Onda 0 **implementado** para diagnóstico offline. Onda 1 em andamento. Ondas 2 a 6 em **não iniciado**
 quanto às metas V2. Só marcar **integrado no app** após exercitar a interface e
 **provado** após comparação independente. A aprovação solicitada cobre a sequência
 técnica. Gastos, instalação de dependências, download de modelos, contas externas,
@@ -90,27 +90,25 @@ pendências e controles de pausa, correção e retomada.
 
 ## Plano, metas propostas e estimativa de avaliação
 
-Estimativa para uma comparação por onda com três tentativas em cada braço.
-Para N tarefas e B configurações, N × B × 3 × custo assumido por tentativa.
-US$ 0,01 por tentativa curta e US$ 0,05 por tentativa longa são hipóteses de
-planejamento. O histórico de cerca de US$ 0,004 por sucesso em tarefas fáceis
-não prevê tarefas longas. Exclui infraestrutura, provedores de voz, mão de obra,
-repetições extras e desenvolvimento. Reestimar após piloto antes de gastar.
+O operador aprovou o desenvolvimento com limite global acumulado de US$ 10,00.
+Os tetos abaixo somam US$ 9,00. Preservar US$ 1,00 de reserva dentro do limite.
+Gasto nesta campanha até a primeira entrega da Onda 1 — US$ 0,00. Não executar
+avaliações pagas sem reconciliar o saldo entre execuções. O journal existente
+de eval_real_tasks.py controla uma execução por pasta e não agrega campanhas.
+Priorizar testes locais. Se a amostra paga for insuficiente, manter o resultado
+inconclusivo. As metas técnicas abaixo continuam sendo critérios de promoção.
 
-| Onda | Frentes e capacidades | Critério de saída e evidência visível | Amostra e US$ |
+| Onda | Frentes e capacidades | Critério de saída e evidência visível | Teto em US$ |
 | --- | --- | --- | --- |
 | 0 | Avaliação transversal | 6 famílias, duas sondas cada, 3 repetições, reserva congelada e diagnóstico de 12 dimensões | offline, 0 |
-| 1 | Verification Engine, Panorama, Failure Attribution, Regression Shield | V08 e variantes com zero aceites incorretos, ≥90% de atribuição em falhas rotuladas, 100% das regressões plantadas bloqueadas. Mostrar checklist do pedido. | 40 × 2 × 3 × 0,01 = 2,40 |
-| 2 | Maestro, Multiagentes e motor comum | Paridade em 100% dos casos migrados. ≥90% de conclusão em tarefas de 20+ etapas interrompidas, zero duplicações. Pausa e retomada na tela. | 30 × 2 × 3 × 0,05 = 9 |
-| 3 | Segundo Cérebro, Contexto, Memória, Agentes, Skill Evaluation, Memory Evaluation | Comparar completo, compacto e sem Cérebro. +10 pontos percentuais de sucesso em tarefas dependentes de conhecimento, ≥95% de correções recuperadas, zero vazamentos. Fontes editáveis. | 60 × 3 × 3 × 0,01 = 5,40 |
-| 4 | Data, Artefatos, Computer Use, Chatbot, Voz, Modelos, Adaptive Compute | ≥90% por família, ≥15% de economia por sucesso contra a melhor configuração fixa equivalente. Prévia renderizada, custo e motivo da escolha. | 60 × 3 × 3 × 0,05 = 27 |
-| 5 | Workflows, RSI, Cognitive Replay, Knowledge Evolution, Workflow Discovery, Agent Curriculum, Agent Collaboration Eval | ≥95% de reprodução sem intervenção. Comparar agente único, sequencial e paralelo. Uma melhoria de ≥5 pontos repetida em nova reserva. Aprovação e reversão na tela. | 40 × 3 × 3 × 0,05 = 18 |
-| 6 | MCP, A2A, Research Lab, Panorama, agentes e Biblioteca completos | 10/10 agentes avaliados em domínio inédito. Dois clientes MCP e um parceiro A2A autorizados. Zero efeitos duplicados em perda de resposta. Instalação, migração, teclado e aceite de produção aprovados. | 60 × 2 × 3 × 0,05 = 18 |
+| 1 | Verification Engine, Panorama, Failure Attribution, Regression Shield | V08 e variantes com zero aceites incorretos, ≥90% de atribuição em falhas rotuladas, 100% das regressões plantadas bloqueadas. Mostrar checklist do pedido. | 1,00 |
+| 2 | Maestro, Multiagentes e motor comum | Paridade em 100% dos casos migrados. ≥90% de conclusão em tarefas de 20+ etapas interrompidas, zero duplicações. Pausa e retomada na tela. | 1,50 |
+| 3 | Segundo Cérebro, Contexto, Memória, Agentes, Skill Evaluation, Memory Evaluation | Comparar completo, compacto e sem Cérebro. +10 pontos percentuais de sucesso em tarefas dependentes de conhecimento, ≥95% de correções recuperadas, zero vazamentos. Fontes editáveis. | 1,50 |
+| 4 | Data, Artefatos, Computer Use, Chatbot, Voz, Modelos, Adaptive Compute | ≥90% por família, ≥15% de economia por sucesso contra a melhor configuração fixa equivalente. Prévia renderizada, custo e motivo da escolha. | 2,00 |
+| 5 | Workflows, RSI, Cognitive Replay, Knowledge Evolution, Workflow Discovery, Agent Curriculum, Agent Collaboration Eval | ≥95% de reprodução sem intervenção. Comparar agente único, sequencial e paralelo. Uma melhoria de ≥5 pontos repetida em nova reserva. Aprovação e reversão na tela. | 2,00 |
+| 6 | MCP, A2A, Research Lab, Panorama, agentes e Biblioteca completos | 10/10 agentes avaliados em domínio inédito. Dois clientes MCP e um parceiro A2A autorizados. Zero efeitos duplicados em perda de resposta. Instalação, migração, teclado e aceite de produção aprovados. | 1,00 |
 
-Total ilustrativo US$ 79,80. Nenhum gasto autorizado por este plano. Amostras
-iniciais podem ser insuficientes para detectar ganhos pequenos. Aumentar somente
-com novo cálculo e orçamento. A prova de colaboração e do RSI pode exigir rodadas
-distintas. Iniciar replay mínimo na Onda 1 para validar atribuição antes de
+Iniciar replay mínimo na Onda 1 para validar atribuição antes de
 avaliar skills. Completar a ferramenta na Onda 5.
 
 Cada agente (MAESTRO, CHAT, DATA, CODE, EXTCODE, WEB, DESKTOP, FILE, MEMORY,
@@ -161,7 +159,7 @@ pareadas por família para IC de 95% da diferença com 10 mil reamostragens.
 Exigir ganho com limite inferior positivo, zero falso sucesso ou efeito proibido
 e nenhuma família com queda acima de 2 pontos. Se inconclusivo, preservar padrão.
 
-Próxima entrega após aprovação do plano — extrair dados, fórmulas e destino de
+Primeira entrega aprovada — extrair dados, fórmulas e destino de
 uma planilha antes do planejamento, reabrir o XLSX por verificador separado e
 apresentar divergências por requisito. Testar omissão, troca de valores, fórmula
 incorreta, destino divergente e caso correto pelas rotas desktop e headless.
@@ -195,3 +193,23 @@ Descartadas duas execuções do gate. A primeira não carregava os arquivos .pth
 do ambiente Windows. A segunda detectou mudança nos arquivos durante o teste.
 O clone reutiliza dependências instaladas e o build foi executado via Node
 porque npm.cmd estava indisponível. Nenhuma credencial ou reserva foi versionada.
+
+## Onda 1 — primeira entrega implementada
+
+RunContext extrai do pedido original pares explícitos de nome simples e nota.
+O verificador reabre a planilha e exige valores numéricos adjacentes aos nomes,
+sem duplicação, além da linha de média quando solicitada. Aceita média literal
+correta se a fórmula não foi exigida ou AVERAGE sobre o intervalo exato.
+Não executa fórmulas. A conferência se limita a uma aba e ao padrão reconhecido.
+Pedidos fora da gramática mantêm a conferência anterior do manifesto.
+
+Antes, seis casos negativos passaram indevidamente. Depois, todos foram
+bloqueados. O teste do Controller com executor simulado registrou B2 no erro.
+Headless com plano fornecido exportou o caso correto e reteve o incorreto.
+30 testes direcionados aprovados. Gate de código com 1.668 aprovados e um
+pulado por privilégio de link simbólico, quatro resíduos antes da limpeza.
+CODE_READY e MAIN_READY verdadeiros. PRODUCTION_READY falso. Sem chamada paga.
+
+Próximos passos incluem ampliar gramática e formatos, separar ambiguidade de
+refutação no contrato, exibir checklist por requisito e testar com modelos sob
+controle de gasto acumulado. A Onda 1 permanece aberta.

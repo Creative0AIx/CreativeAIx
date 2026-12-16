@@ -322,6 +322,11 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
                             observed = ws.cell(r, c).value
                             expected_value = None if value == "" else value
                             ok = ok and observed == expected_value and isinstance(observed, bool) == isinstance(value, bool)
+                from core.workbook_goal import compare, extract
+                grades = p.get("_requested_grades") or extract(p.get("_source_request"))
+                if ok and grades is not None:
+                    matches, detail = compare(wb, grades)
+                    return record(files[0], "workbook_requested_grades", matches, detail)
             finally:
                 wb.close()
             return record(files[0], "workbook_reopen_requested_cells", ok, ", ".join(wb.sheetnames)[:200])
@@ -381,4 +386,6 @@ def apply_independent_check(action: str, params: dict, result: dict) -> dict:
     if not check["ok"]:
         out.update(success=False, verified=False, false_success=True, status="false_success",
                    result="A conferência independente encontrou divergência no resultado.")
+    if check.get("method") == "workbook_requested_grades":
+        out["result"] = str(out.get("result", "")) + " " + check["observed"]
     return out
