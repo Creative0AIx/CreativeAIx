@@ -188,7 +188,7 @@ class ControllerIntegration(unittest.TestCase):
     def run_task(self, results, ledger, cancel_at=None, retryable=False, action="wait", *,
                  goal="fazer", domain="DESKTOP", steps=None, execute_step=None, agent_plan=None,
                  subtasks=None, agents=None, context_factory=None, session_id=None, config=None, voice=False,
-                 learned=None):
+                 learned=None, resolution=None, session_code=None):
         from desktop.controller import Controller
         from core.learned_plans import LearnedPlans
         # Casos negativos não podem herdar workflows ensinados por outro teste ou pelo perfil pessoal.
@@ -212,6 +212,8 @@ class ControllerIntegration(unittest.TestCase):
         c.narrator = Mock()
         from core.session import Session
         c.session = Session()
+        if session_code is not None:
+            c.session.code = session_code
         if session_id:
             c.session.id = session_id
         c.session.save = lambda *a, **k: None
@@ -247,7 +249,7 @@ class ControllerIntegration(unittest.TestCase):
                 patch("core.task_ledger.get_ledger", return_value=ledger), patch("desktop.controller.history_store.append"), \
                 patch("core.observer.observe", return_value=None), \
                 patch("core.plan_validator.validate_steps", return_value=Mock(approved=True)), \
-                patch("core.followup.resolve", return_value={"task": goal, "kind": "new", "target": None}), \
+                patch("core.followup.resolve", return_value=resolution or {"task": goal, "kind": "new", "target": None}), \
                 patch("core.followup.from_hint", return_value=None), \
                 patch("agents.maestro.vault_plan", return_value=None), patch("agents.maestro.continue_plan", return_value=None), \
                 patch("core.user_settings.load", return_value={"plan_review": False}), patch("time.sleep"),                 patch("core.action_logger.log_action"):
@@ -263,6 +265,86 @@ class ControllerIntegration(unittest.TestCase):
         ids = self.ledger.task_ids()
         self.assertEqual(len(ids), 1)
         return self.ledger.load(ids[0])
+
+    def test_undo_uses_the_durable_graph_and_verifies_the_restored_files(self):
+        from core.automation_files import FileActions
+        from core.project_versions import apply_edit
+
+        root = Path(self.tmp.name) / "project"
+        root.mkdir()
+        note = root / "draft.txt"
+        note.write_text("original", encoding="utf8")
+        self.assertTrue(apply_edit(str(root), [{"path": "draft.txt", "content": "alterado"}])["ok"])
+        actions = FileActions()
+        actions.dry_run = False
+
+        def dispatch(action, params):
+            self.assertEqual(action, "revert_project")
+            self.assertEqual(params["folder"], str(root))
+            return actions._revert_project(params)
+
+        goal = "desfaz"
+        controller = self.run_task([], self.ledger, goal=goal, domain="CODE", execute_step=dispatch,
+                                   resolution={"task": goal, "kind": "undo", "target": "code"},
+                                   session_code={"folder": str(root)})
+        task = self.only_task()
+        self.assertEqual(task["state"], "completed", task.get("error"))
+        self.assertEqual(note.read_text(encoding="utf8"), "original")
+        self.assertEqual(controller.engine.execute.call_count, 1)
+        controller.maestro.analyze.assert_not_called()
+        controller.agents["CODE"].plan.assert_not_called()
+        event, = task["steps_done"]
+        self.assertTrue(event["verified"])
+        self.assertEqual(event["evidence_level"], 3)
+
+    def test_external_effect_never_dispatches_without_a_durable_start(self):
+        from core.task_ledger import LedgerUnavailable
+
+        original_write = self.ledger._write
+
+        def write(task_id, event, *, required=False):
+            if event["type"] == "step_started":
+                self.assertTrue(required)
+                raise LedgerUnavailable("fixture de disco indisponível")
+            return original_write(task_id, event, required=required)
+
+        with patch.object(self.ledger, "_write", side_effect=write):
+            controller = self.run_task([], self.ledger, goal="abra o aplicativo da fixture", domain="DESKTOP",
+                                       steps=[{"action": "open_app", "params": {"app": "fixture"}}])
+        controller.engine.execute.assert_not_called()
+        self.assertNotEqual(self.only_task()["state"], "completed")
+
+    def test_chat_handoff_uses_the_same_graph_and_read_receipt(self):
+        from agents.chat_agent import ChatResult
+        from core.automation_files import FileActions
+        from core.composed_runtime import execute_graph
+        from desktop.controller import Controller
+
+        source = Path(self.tmp.name) / "documento.txt"
+        source.write_text("Origem da conversa.", encoding="utf8")
+        goal = f'Leia "{source}"'
+        actions = FileActions()
+        actions.dry_run = False
+        spec = {"action": "read_file", "params": {"path": str(source)}}
+
+        def dispatch(action, params):
+            self.assertEqual(action, "read_file")
+            return actions._read_file(params)
+
+        handoff = ChatResult("act", task=goal, plan={"analysis": "Ler o arquivo solicitado", "subtasks": [
+            {"agent": "FILE", "task": goal, "params": {}}]})
+        with (
+            patch.object(Controller, "_run_chat", return_value=handoff) as chat,
+            patch("core.composed_runtime.execute_graph", wraps=execute_graph) as graph,
+        ):
+            controller = self.run_task([], self.ledger, goal=goal, domain="FILE", steps=[spec], execute_step=dispatch)
+        chat.assert_called_once()
+        graph.assert_called_once()
+        controller.maestro.analyze.assert_not_called()
+        task = self.only_task()
+        self.assertEqual(task["state"], "completed", task.get("error"))
+        self.assertTrue(task["goal_verified"])
+        self.assertEqual(controller.engine.execute.call_count, 1)
 
     def test_conventional_requests_run_three_graphs_through_shared_coordinator(self):
         from core.artifact_builder import build_workbook

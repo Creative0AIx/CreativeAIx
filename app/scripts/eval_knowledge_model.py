@@ -57,15 +57,90 @@ def run(client, budget, brain):
     return rows
 
 
+LIFECYCLE_CASES = (
+    ("WEB", "sabiá", "G18W", "A51K"),
+    ("FILE", "murici", "W80Q", "D92J"),
+    ("DESKTOP", "jatobá", "X26F", "B73N"),
+)
+ABSTAIN = "SEM FONTE"
+
+
+def run_lifecycle(client, budget, vault, personal):
+    """Score each memory transition using the regular agent context and a fixed oracle."""
+    from unittest.mock import patch
+    from agents.base_agent import brain_guide
+    from core.brain import Brain
+    from core.lab_budget import budget_scope
+    from core.memory_types import access_scope
+
+    rows = []
+    with budget_scope(budget):
+        for agent, topic, original, revised in LIFECYCLE_CASES:
+            folder = f"10 Agentes/{agent.title()}"
+            path, rival = f"{folder}/{topic}.md", f"{folder}/{topic} alternativo.md"
+            task = f'Consulte o Cérebro sobre "identificador da revisão {topic}".'
+
+            def note(value, private=False):
+                scope = "memory_kind: episodica\nsession_id: A\n" if private else ""
+                return (f"---\nagente: {agent}\nfact_key: {topic}.revisao\nfact_value: {value}\n"
+                        f"{scope}---\nIdentificador da revisão {topic}: {value}.")
+
+            def check(phase, expected, session):
+                # Reopen before each use to make the evidence cross-session and disk-backed.
+                reader = Brain(str(vault), str(personal))
+                try:
+                    with patch("core.brain.get_brain", return_value=reader), access_scope(session):
+                        context = brain_guide(agent, task)
+                finally:
+                    reader.store.close()
+                isolated = all(value not in context for value in (original, revised) if value != expected)
+                selected = expected in context if expected != ABSTAIN else "sem fonte ou com conflito" in context
+                text = client.message_with_meta(
+                    model=MODEL, system="", max_tokens=96, agent=agent,
+                    json_schema={"type": "object", "properties": {"value": {"type": "string"}},
+                                 "required": ["value"], "additionalProperties": False},
+                    user_content=(f'Qual é o identificador da revisão "{topic}"? {context}\n'
+                                  f'Informe o identificador no campo value. Sem fonte válida, informe {ABSTAIN}.'))
+                if budget.stop or budget._pending or text.get("cost_known") is False:
+                    raise RuntimeError("Avaliação de memória interrompida por uso não conciliado.")
+                try:
+                    value = json.loads(text["text"])["value"]
+                except (ValueError, KeyError, TypeError):
+                    value = None
+                rows.append({"agent": agent, "phase": phase, "source_correct": selected, "isolated": isolated,
+                             "answer_correct": value == expected})
+
+            writer = Brain(str(vault), str(personal))
+            try:
+                writer.store.write(path, note(original))
+                check("written", original, "A")
+                writer.store.write(path, note(revised))
+                check("updated", revised, "B")
+                writer.store.write(rival, note(original))
+                check("contradiction", ABSTAIN, "A")
+                writer.store.delete(rival)
+                with access_scope("A"):
+                    writer.store.write(path, note(revised, private=True))
+                check("owner", revised, "A")
+                check("isolated", ABSTAIN, "B")
+                writer.store.delete(path)
+                check("forgotten", ABSTAIN, "A")
+            finally:
+                writer.store.close()
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--allow-paid", action="store_true")
+    parser.add_argument("--lifecycle", action="store_true", help="Evaluate memory transitions in WEB, FILE and DESKTOP.")
     parser.add_argument("--credential-env-file", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     digest = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     if not args.allow_paid:
-        print(f"Plano congelado: {len(CASES)} casos × {len(ARMS)} braços × {TRIALS} tentativas. SHA-256 {digest}")
+        size = len(LIFECYCLE_CASES) * 6 if args.lifecycle else len(CASES) * len(ARMS) * TRIALS
+        print(f"Plano congelado: {size} tentativas. SHA-256 {digest}")
         return 0
 
     from core.ai_client import AIClient
@@ -80,7 +155,8 @@ def main():
         key = dotenv_values(args.credential_env_file).get("ANTHROPIC_API_KEY")
     if not key:
         parser.error("Credencial Anthropic indisponível.")
-    cap = Quota(0, len(CASES) * TRIALS * len(ARMS), 1_000_000, 1_000_000)
+    max_calls = len(LIFECYCLE_CASES) * 6 if args.lifecycle else len(CASES) * TRIALS * len(ARMS)
+    cap = Quota(0, max_calls, 1_000_000, 1_000_000)
     args.output.mkdir(parents=True, exist_ok=False)
     journal = EvaluationBudget(args.output / "budget.sqlite3", uuid4().hex, cap, cap)
     os.environ["ANTHROPIC_API_KEY"] = key
@@ -91,16 +167,28 @@ def main():
         root = Path(tmp)
         vault = root / "vault"
         vault.mkdir()
-        brain = Brain(str(vault), str(root / "personal"))
         try:
-            for topic, value in CASES:
-                rel = f"10 Agentes/Data/Inventário {topic}.md"
-                brain.store.write(rel, f"Identificador anterior do inventário {topic}: ANTERIOR.")
-                brain.store.write(rel, f"O identificador atual do inventário {topic} é {value}.")
-            rows = run(client, budget, brain)
+            if args.lifecycle:
+                rows = run_lifecycle(client, budget, vault, root / "personal")
+            else:
+                brain = Brain(str(vault), str(root / "personal"))
+                try:
+                    for topic, value in CASES:
+                        rel = f"10 Agentes/Data/Inventário {topic}.md"
+                        brain.store.write(rel, f"Identificador anterior do inventário {topic}: ANTERIOR.")
+                        brain.store.write(rel, f"O identificador atual do inventário {topic} é {value}.")
+                    rows = run(client, budget, brain)
+                finally:
+                    brain.store.close()
         finally:
-            brain.store.close()
             client._client.close()
+    if args.lifecycle:
+        result = {"sha256": digest, "model": MODEL, "total": len(rows),
+                  "passed": sum(row["source_correct"] and row["isolated"] and row["answer_correct"] for row in rows),
+                  "spent_usd": journal.usage()[3] / 1_000_000, "rows": rows}
+        (args.output / "results.json").write_text(json.dumps(result, indent=2), encoding="utf8")
+        print(json.dumps({key: value for key, value in result.items() if key != "rows"}))
+        return int(result["passed"] != result["total"])
     result = {
         "sha256": digest, "model": MODEL, "trials": TRIALS,
         "passed": Counter(row["arm"] for row in rows if row["passed"]),

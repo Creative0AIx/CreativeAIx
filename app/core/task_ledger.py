@@ -196,11 +196,13 @@ class TaskLedger:
     def plan(self, task_id: str, steps: list) -> None:
         self._write(task_id, {"type": "plan", "steps": [str(step)[:160] for step in steps]})
 
-    def step_started(self, task_id: str, step: int, agent: str, action: str, params, description: str = "", *, node: Optional[int] = None) -> None:
+    def step_started(self, task_id: str, step: int, agent: str, action: str, params, description: str = "", *,
+                     node: Optional[int] = None, required: bool = False) -> None:
         """Vem ANTES da acao: sem isto, uma queda no meio nao deixaria rastro do que pode ter acontecido."""
         keys = sorted(params) if isinstance(params, dict) else []
         self._write(task_id, {"type": "step_started", "step": step, "agent": agent, "action": action, "params": keys,
-                              "description": str(description)[:160], **({"node": node} if node is not None else {})})
+                              "description": str(description)[:160], **({"node": node} if node is not None else {})},
+                    required=required)
 
     def step_retry(self, task_id: str, step: int, action: str) -> None:
         self._write(task_id, {"type": "step_retry", "step": step, "action": action})

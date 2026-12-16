@@ -115,8 +115,10 @@ class InventoryTests(TestCase):
                             self.assertTrue(controller.request_file_pause())
 
                     agents = {name: Mock(spec=["plan"]) for name in ("FILE", "DATA")}
+                    voice = split == 12
                     with patch.object(Controller, "_emit", emit):
-                        harness.run_task([], ledger, goal=goal, agents=agents, execute_step=dispatch, session_id="A")
+                        harness.run_task([], ledger, goal=goal, agents=agents, execute_step=dispatch,
+                                         session_id="A", voice=voice)
                     task_id, = ledger.task_ids()
                     task = ledger.load(task_id)
                     self.assertEqual(task["state"], "interrupted", task.get("error"))

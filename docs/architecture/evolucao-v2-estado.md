@@ -616,3 +616,53 @@ com a validação de skills e memória ainda concentrada nas rotas que a
 matriz exercita. A autonomia em navegação pública e voz humana entra
 na Onda 4. A integração real com serviços e agentes externos entra
 na Onda 6.
+
+## Ondas 2 e 3 — registro dos efeitos e ciclo da memória
+
+O comando de desfazer alteração restaura o projeto da conversa pelo
+mesmo grafo dos outros pedidos. O host registra o início da ação, confere
+os hashes da versão anterior e verifica a ausência dos arquivos que
+a edição havia criado. Se a restauração for interrompida, a pessoa
+confere o projeto antes de pedir outra. Uma repetição poderia desfazer
+uma edição diferente. Ações com efeito de WEB, DESKTOP e EXTCODE só
+começam depois que o início foi persistido no ledger.
+
+A matriz de inventário aplicou pausa e retomada em tarefas de 23 ações
+via aplicativo e headless. Duas das seis combinações do aplicativo
+entraram pelo canal de voz do controlador. A confirmação reabriu o
+XLSX e comparou células, arquivos e sequência de despachos. Um teste
+de passagem do chat confirmou o mesmo grafo e o recibo da leitura.
+A prova em processo CLI criou 24 pastas e reabriu a planilha para
+conferir as 24 linhas. Uma tarefa descartável do Agendador do Windows
+executou a mesma entrada headless com sucesso e foi removida após a
+conferência. A matriz de interrupção permanece de autoria da
+implementação e não estima a meta em uma amostra independente.
+
+O avaliador de ciclo de memória exercitou WEB, FILE e DESKTOP com
+gravação, atualização, contradição, escopo do dono, isolamento de
+outra conversa e exclusão. Reabriu o cofre em cada etapa, usou a
+consulta comum dos agentes e avaliou separadamente a fonte, o
+isolamento e a resposta. Na primeira calibração, a escrita do cenário
+foi feita em uma pasta sem aprovação automática e falhou nas
+transições de recuperação. A rodada seguinte usou o caminho de edição
+aprovado e a identidade de sessão do host.
+
+| Modelo | Fonte correta | Isolamento | Respostas corretas | Custo |
+| --- | ---: | ---: | ---: | ---: |
+| Haiku 4.5 | 18/18 | 18/18 | 16/18 | US$ 0,006323 |
+| Sonnet 5 | 18/18 | 18/18 | 17/18 | US$ 0,017670 |
+
+Casos sintéticos. A medida cobre a consulta factual pelo contexto
+do agente. A execução de efeitos reais continua fora deste teste.
+
+A avaliação de skills do CODE completou 12 planejamentos com Haiku 4.5,
+dois pedidos, três tentativas por braço em ordem alternada. O avaliador
+registrou cada tentativa e manteve o orçamento compartilhado. Resultado
+de 37/42 critérios com skills e 34/42 sem skills, diferença de 7,1 pontos
+percentuais na rubrica, a US$ 0,484766. A calibração determinística
+separou o caso correto (7/7) do incorreto (0/7). Esta amostra mede o
+conjunto de skills aplicado aos dois pedidos de site.
+
+Gate do código com 1.701 testes Python aprovados e um pulado por
+privilégio de link simbólico. TypeScript, 130 testes da interface,
+carimbo do build, smoke e contrato passaram.

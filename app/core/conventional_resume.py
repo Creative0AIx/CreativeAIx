@@ -125,6 +125,8 @@ def analyze(ledger, task_id: str, *, session: str | None = None) -> ResumePlan:
     resumed = [e for e in events if e.get("type") == "note" and e.get("kind") == "resumed_by"]
     if resumed:
         return refuse(f"Esta tarefa já foi retomada em {resumed[-1].get('by', '?')}; retome aquela.")
+    if any(e.get("type") == "note" and e.get("kind") == "project_undo" for e in events):
+        return refuse("Restauração interrompida. Confira a versão do projeto antes de pedir outra restauração.")
     graphs = [e for e in events if e.get("type") == "note" and e.get("kind") == "graph_plan"]
     if not graphs or graphs[-1].get("truncated") or not isinstance(graphs[-1].get("subtasks"), list):
         return refuse("O plano desta tarefa não ficou registrado; peça de novo.")
