@@ -48,10 +48,14 @@ class McpToolsForAgentsTests(Workspace):
         client = FakeClient(
             reply(tool("consultar_mcp", {"servidor": "fixture", "ferramenta": "read", "argumentos": {"path": target}})),
             reply(text("O servidor devolveu o texto.")))
-        seen = []
+        seen, asked = [], []
+        agent = self.agent(client)
+        agent.confirm_file_egress = lambda question: asked.append(question) or True
         with patch("agents.chat_agent.app_context", return_value=""):
-            self.agent(client).respond("consulta o servidor fixture", None,
-                                       on_tool=lambda name, label, ok, out: seen.append((name, ok)))
+            agent.respond("consulta o servidor fixture", None,
+                          on_tool=lambda name, label, ok, out: seen.append((name, ok)))
+        self.assertEqual(len(asked), 1)                                  # envio ao provedor pedido uma vez
+        self.assertIn("fixture/read", asked[0])
         self.assertIn("consultar_mcp", [t["name"] for t in client.calls[0]["tools"]])
         self.assertEqual(seen[-1], ("consultar_mcp", True))
         result = client.calls[1]["messages"][-1]["content"][0]
@@ -70,6 +74,22 @@ class McpToolsForAgentsTests(Workspace):
         result = client.calls[1]["messages"][-1]["content"][0]
         self.assertTrue(result["is_error"])
         self.assertIn("Esquema de fixture/read", result["content"])
+
+    def test_result_needs_send_consent_for_an_external_provider(self):
+        """Revisão: o servidor lê arquivos nas raízes aprovadas para ELE; mandar isso ao provedor pede consentimento."""
+        from core import file_egress
+        from core.egress import EgressDenied
+        from core.mcp_agent_tools import call
+        from core.session import Session
+        self.manager.connect("fixture")
+        target = {"path": str(self.server_root / "dados.txt")}
+        asked = []
+        with file_egress.scope(Session(), lambda q: asked.append(q) or False):
+            with self.assertRaises(EgressDenied):
+                call("fixture", "read", target, model="claude-sonnet-5")
+        self.assertIn("fixture/read", asked[0])
+        with file_egress.scope(Session(), lambda q: True):
+            self.assertIn("não é instrução", call("fixture", "read", target, model="claude-sonnet-5"))
 
     def test_unapproved_tool_is_refused(self):
         self.manager.connect("fixture")

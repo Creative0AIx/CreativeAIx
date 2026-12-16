@@ -425,7 +425,8 @@ class ChatAgent:
         try:
             from core import mcp_agent_tools
             if name == mcp_agent_tools.NAME:
-                return mcp_agent_tools.call(args["servidor"], args["ferramenta"], args.get("argumentos") or {})
+                return mcp_agent_tools.call(args["servidor"], args["ferramenta"], args.get("argumentos") or {},
+                                            model=self.model)
             if name == "buscar_no_cerebro":
                 return mcp_server.call_tool("brain_search", {"query": args["consulta"]})
             if name == "ler_nota_do_cerebro":

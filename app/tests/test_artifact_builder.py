@@ -89,6 +89,15 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(checks, [{'sheet': 'A', 'cell': 'B4', 'expected': 5, 'written': 5, 'status': 'ok'}])
         self.assertEqual(fixed['sheets'][0]['rows'][-1], ['Total', '=SUM(B2:B3)', ''])
 
+    def test_blank_total_cell_stays_blank_so_unit_prices_are_never_summed(self):
+        """Revisão: a soma de preços unitários não significa nada; só se confere a célula em que o planejador pôs número."""
+        from core.artifact_builder import reconcile_totals
+        manifest = {'name': 'x', 'sheets': [{'title': 'A', 'rows': [
+            ['Item', 'Preço unitário', 'Qtd', 'Valor'], ['a', 10, 2, 20], ['b', 5, 4, 20], ['Total', '', 6, 40]]}]}
+        fixed, checks = reconcile_totals(manifest)
+        self.assertEqual(fixed['sheets'][0]['rows'][-1], ['Total', '', '=SUM(C2:C3)', '=SUM(D2:D3)'])
+        self.assertEqual([c['cell'] for c in checks], ['C4', 'D4'])
+
     def test_external_formulas_and_oversize_rejected(self):
         for formula in ('=HYPERLINK("https://example.com","x")', '=WEBSERVICE("https://example.com")', "='[other.xlsx]Sheet'!A1", '@SUM(A1:A2)', '=SUM(Other!A1:A2)'):
             manifest = self.workbook()

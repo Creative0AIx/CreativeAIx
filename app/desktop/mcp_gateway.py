@@ -307,11 +307,10 @@ class Gateway:
 
     def _one_result(self, run_id, wait_seconds):
         """Acompanhar a tarefa que run_task devolveu como "submitted" sem varrer o histórico nem repetir o pedido."""
-        if wait_seconds and self._history_wait is not None:
-            entry = self._history_wait(run_id, min(int(wait_seconds), WAIT_MAX_S))
-        else:
-            from desktop import history_store
-            entry = next((row for row in history_store.list_all(limit=20) if row.get("run_id") == run_id), None)
+        # Só o registro desta sessão do app: o número da execução recomeça a cada abertura, e o histórico em disco
+        # devolveria a execução de mesmo número de uma sessão anterior
+        entry = (self._history_wait(run_id, min(int(wait_seconds or 0), WAIT_MAX_S))
+                 if self._history_wait is not None else None)
         if entry is None:
             return _fit({"status": "running", "run_id": run_id, "hint": "Ainda não terminou; chame de novo com wait_seconds."})
         return _fit({"status": "finished", **_summary(entry)})

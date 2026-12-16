@@ -294,6 +294,17 @@ class FollowSubmittedTaskTests(unittest.TestCase):
         out = json.loads(gate.call("task_result", {"run_id": 8, "wait_seconds": 5}))
         self.assertEqual(out["status"], "running")
 
+    def test_same_run_number_from_an_earlier_app_session_is_not_returned(self):
+        """Revisão: o número da execução recomeça a cada abertura do app; sem espera, o histórico em disco
+        devolvia a execução 8 de ontem como se fosse a de agora."""
+        from unittest.mock import patch
+        gate, waits = self.gateway(None)
+        old_run = {"id": "ontem", "run_id": 8, "success": True, "answer": "resposta de outra sessão"}
+        with patch("desktop.history_store.list_all", return_value=[old_run]):
+            out = json.loads(gate.call("task_result", {"run_id": 8}))
+        self.assertEqual(out["status"], "running")
+        self.assertEqual(waits, [(8, 0)])
+
 
 class DirectoryModeTests(unittest.TestCase):
     def test_directory_mode_hides_generic_tools_and_all_tools_are_annotated(self):

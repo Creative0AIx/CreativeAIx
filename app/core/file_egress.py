@@ -160,6 +160,30 @@ def require_permission(model):
         grant(session, path, model, approved=True)
 
 
+def require_external(label, model):
+    """Resultado de ferramenta externa (servidor MCP aprovado) antes de ir ao provedor do modelo.
+
+    O servidor pode ler arquivos dentro das raízes que a pessoa aprovou PARA ELE; isso não autoriza mandar o
+    conteúdo a um provedor externo. Mesma regra da leitura local: consentimento do host, por conversa e provedor,
+    por até uma hora. Sem escopo da conversa (scripts, testes) vale a mesma regra de `require_permission`."""
+    from core.provider_registry import provider_of
+    bound = _scope.get()
+    provider = provider_of(model)
+    if not bound or bound[0] is None or provider.local:
+        return
+    session, confirmer = bound
+    key = (session.id, provider.name, provider.base_url, 'mcp:' + str(label), 'mcp')
+    with _lock:
+        if _grants.get(key, 0) > monotonic():
+            return
+    question = (f'Permitir enviar o resultado da ferramenta MCP "{label}" para {provider.label} nesta conversa? '
+                'Autorização por até uma hora. Aprovar o servidor no app não autoriza esse envio.')
+    if not callable(confirmer) or confirmer(question) is not True:
+        raise EgressDenied('Envio do resultado MCP não autorizado para este provedor.')
+    with _lock:
+        _grants[key] = monotonic() + TTL
+
+
 def status(session, model):
     from core.provider_registry import provider_of
     provider = provider_of(model)

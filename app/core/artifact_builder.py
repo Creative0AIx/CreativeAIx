@@ -224,7 +224,7 @@ _TOTAL_ROW = re.compile(r'^\s*(?:sub)?tota(?:l|is)(?:\s+geral)?\s*:?\s*$|^\s*som
 
 
 CHART_TYPES = ('bar', 'line', 'pie')
-_MONEY_HEADER = re.compile(r'(?:R\$|US\$|€|\b(?:valor|preço|preco|custo|receita|despesa|saldo|total)\b)', re.I)
+_MONEY_HEADER = re.compile(r'(?:R\$|US\$|€|\b(?:valor|preço|preco|custo|receita|despesa|saldo)\b)', re.I)
 
 
 def _number(value):
@@ -251,8 +251,8 @@ def reconcile_totals(manifest):
             if not numbers or len(numbers) < len([v for v in body if v not in (None, '')]):
                 continue                     # coluna com texto: não é soma
             written, expected = rows[-1][c], round(math.fsum(numbers), 10)
-            if isinstance(written, str) and written.startswith('='):
-                continue                     # fórmula já escrita: o validador cuida dela
+            if not _number(written):
+                continue                     # vazio (preço unitário não se soma) ou fórmula já escrita
             letter = get_column_letter(c + 1)
             rows[-1][c] = f'=SUM({letter}2:{letter}{last - 1})'
             checks.append({'sheet': sheet['title'], 'cell': f'{letter}{last}', 'expected': expected,
