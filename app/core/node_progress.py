@@ -63,15 +63,28 @@ def record_receipt(ledger, task_id, node, ordinal, step_number, steps, result):
     ledger._write(task_id, payload, required=True)
 
 
-def validate_receipt(receipt):
+def binding_matches(binding):
+    """Shared read-only identity and content check for both graph adapters."""
     from core.resumable_reads import _plain_source
+    path, original = binding['path'], binding['identity']
+    if not _plain_source(Path(path)):
+        return False
+    current = file_identity(path)
+    if current is None:
+        return False
+    import stat
+    directory = stat.S_ISDIR(current[3])
+    if (list(current[:4] if directory else current) != original
+            or (binding['content'] is None) != directory):
+        return False
+    if binding['content'] is not None and bounded_content(path) != binding['content']:
+        return False
+    return current == file_identity(path)
+
+
+def validate_receipt(receipt):
     for binding in receipt['bindings']:
-        path = binding['path']
-        current = file_identity(path)
-        original = binding['identity']
-        if (not _plain_source(Path(path)) or current is None or list(current[:len(original)]) != original
-                or binding['content'] is not None and bounded_content(path) != binding['content']
-                or current != file_identity(path)):
+        if not binding_matches(binding):
             raise LedgerUnavailable('Um efeito anterior mudou; o prefixo exige reconciliação.')
     if any(Path(path).exists() for path in receipt.get('absent', [])):
         raise LedgerUnavailable('A origem de um movimento anterior reapareceu.')
@@ -91,11 +104,18 @@ def recover_prefix(events, node, session):
         if (receipt.get('ordinal') != index or receipt.get('digest') != contract['digest']
                 or index > len(contract['actions']) or receipt['action'] != contract['actions'][index - 1]):
             return None
-        validate_receipt(receipt)
     started = [row for row in events if row['type'] == 'step_started' and row.get('node') == node]
     completed_steps = {row['step'] for row in receipts}
     if any(row['step'] not in completed_steps for row in started):
         return None
+    # Only validate independent observations concurrently. Never run tools here.
+    if len(receipts) >= 8:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="file-proof") as pool:
+            list(pool.map(validate_receipt, receipts))
+    else:
+        for receipt in receipts:
+            validate_receipt(receipt)
     return {'digest': contract['digest'], 'receipts': receipts}
 
 

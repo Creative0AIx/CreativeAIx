@@ -101,6 +101,7 @@ export interface Methods {
   newSession: [args: [], result: null];
   openBrainFolder: [args: [], result: null];
   openConversation: [args: [sid: string], result: unknown];
+  pauseFileTask: [args: [], result: boolean];
   providerCustomRemove: [args: [name: string], result: unknown];
   providerCustomSave: [args: [payload: string], result: unknown];
   providerKeyRemove: [args: [name: string], result: unknown];

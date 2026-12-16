@@ -59,6 +59,7 @@ AUTHORITY = frozenset({
     "saveSettings", "suggestionApprove",
 })
 UI_ONLY = frozenset({
+    "pauseFileTask",
     "appearance", "closeMini", "introSeen", "mainActivated", "openBrainFolder", "restoreMain", "setIntroSeen",
     "setLiveConversation", "setTitleBarColor", "voiceRecordCancel", "voiceRecordToggle", "wallpaperImport",
     "wallpaperRemove",

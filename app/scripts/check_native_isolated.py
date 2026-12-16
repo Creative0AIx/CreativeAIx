@@ -36,7 +36,7 @@ def main():
         raise SystemExit("Esta validação usa Windows.")
     repo = Path(__file__).resolve().parents[2]
     completion = '--completion' in sys.argv
-    with native_workspace(repo if completion else None) as temp:
+    with native_workspace(repo if completion or "--file-pause" in sys.argv or "--inventory-pause" in sys.argv else None) as temp:
         root = Path(temp)
         folders = ("app/agents", "app/core", "app/desktop", "app/design", "vault", "ui/dist")
         for folder in folders:
@@ -61,7 +61,7 @@ def main():
                    TMP=temp, TEMP=temp, PYTHONIOENCODING="utf-8", QT_QPA_PLATFORM="offscreen",
                    HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
         args = [str(root / "app/scripts/snapshot_web_ui.py"), str(root / "shots")]
-        args.extend(flag for flag in ("--read-resume", "--workbook-recovery", "--artifact-delivery", '--completion') if flag in sys.argv)
+        args.extend(flag for flag in ("--inventory-pause", "--file-pause", "--read-resume", "--workbook-recovery", "--artifact-delivery", '--completion') if flag in sys.argv)
         script = (
             "import sys,runpy; "
             f"sys.path.insert(0,{str(root / 'app')!r}); "

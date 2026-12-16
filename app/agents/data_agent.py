@@ -280,3 +280,17 @@ class DataAgent(BaseAgent):
         if getattr(self, "_last_review", None):
             traces.append(self._last_review)
         return {"steps": steps, "agent": "DATA", "subagents": traces}
+
+def verify_inventory_sheet(spec, workbook):
+    """Reopen the managed XLSX and compare with the request in original order."""
+    from openpyxl import load_workbook
+    book = load_workbook(workbook, read_only=True, data_only=False)
+    try:
+        sheet = book.active
+        if (len(book.worksheets) != 1 or sheet.max_column != 1
+                or sheet.max_row != len(spec.names) + 1):
+            return False
+        expected = [(spec.heading,)] + [(name,) for name in spec.names]
+        return list(sheet.iter_rows(values_only=True)) == expected
+    finally:
+        book.close()

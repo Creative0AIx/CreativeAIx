@@ -13,6 +13,7 @@ interface Entry {
   id: string;
   task: string;
   success: boolean;
+  status?: string;
   read_resume_token?: string;
   document_resume_token?: string;
   goal_verified?: boolean;
@@ -39,7 +40,8 @@ interface Detail {
   ok: boolean;
   found?: boolean;
   state?: string;
-  steps?: Array<{ step: number; action: string; description: string; ok: boolean | null; verified: boolean }>;
+  steps?: Array<{ step: number; action: string; description: string; ok: boolean | null; verified: boolean;
+    requirements?: Array<{ label: string; state: "proved" | "refuted" | "unknown"; detail: string }> }>;
   error?: string;
 }
 
@@ -47,6 +49,7 @@ interface Interrupted {
   id: string;
   goal: string;
   resumable: boolean;
+  paused?: boolean;
   summary: string;
   command: string;
 }
@@ -92,7 +95,7 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (items ?? []).filter(
-      (e) => (filter === "todos" || (filter === "ok") === !!e.success) && (!q || e.task.toLowerCase().includes(q)),
+      (e) => (filter === "todos" || (e.status !== "paused" && (filter === "ok") === !!e.success)) && (!q || e.task.toLowerCase().includes(q)),
     );
   }, [items, filter, query]);
 
@@ -114,7 +117,7 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
               <span aria-hidden className="mt-0.5 text-warn-ink"><Icon name="alert-triangle" size={16} /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-md font-medium text-fg">{t.goal || t.id}</span>
-                <span className="mt-0.5 block text-xs text-fg-muted">Interrompida quando o app fechou. {t.summary}</span>
+                <span className="mt-0.5 block text-xs text-fg-muted">{t.paused ? "Pausada." : "Tarefa interrompida."} {t.summary}</span>
               </span>
               {t.resumable && /^\/retomar-tarefa \d{8}_\d{6}_[0-9a-f]{4}$/.test(t.command) && (
                 <button type="button" disabled={busy}
@@ -157,7 +160,7 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
                   className="motion-fast flex w-full items-stretch text-left transition-colors hover:bg-row-hover"
                 >
                   <span aria-hidden className={cn("receipt-stub grid w-14 shrink-0 place-items-center", e.success ? "text-ok-ink" : "text-bad-ink")}>
-                    <Icon name={e.goal_verified && e.evidence_level === 4 ? "verified" : e.success ? "check-circle" : "alert-triangle"} size={20} />
+                    <Icon name={e.status === "paused" ? "clock" : e.goal_verified && e.evidence_level === 4 ? "verified" : e.success ? "check-circle" : "alert-triangle"} size={20} />
                   </span>
                   <span className="min-w-0 flex-1 px-4 py-3">
                     <span className="block truncate text-md font-medium text-fg">{e.task}</span>
@@ -170,7 +173,7 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
                           <Icon name="network" size={11} /> {entryAgents(e).map(agentLabel).join(", ")}
                         </span>
                       )}
-                      <span className={cn("font-mono uppercase tracking-[0.08em]", e.success ? "text-ok-ink" : "text-bad-ink")}>{e.outcome === "partial" ? "parcial" : e.outcome === "uncertain" ? "incerta" : e.goal_verified && e.evidence_level === 4 ? "objetivo conferido" : e.success ? "executada" : "falhou"}</span>
+                      <span className={cn("font-mono uppercase tracking-[0.08em]", e.status === "paused" ? "text-warn-ink" : e.success ? "text-ok-ink" : "text-bad-ink")}>{e.status === "paused" ? "pausada" : e.outcome === "partial" ? "parcial" : e.outcome === "uncertain" ? "incerta" : e.goal_verified && e.evidence_level === 4 ? "objetivo conferido" : e.success ? "executada" : "falhou"}</span>
                     </span>
                   </span>
                   <span className="flex shrink-0 flex-col items-end justify-center gap-0.5 px-4 text-xs tabular-nums text-fg-muted">
@@ -237,7 +240,7 @@ function DetailView({ entry }: { entry: Entry }) {
 
   return (
     <div className="animate-enter border-t border-hairline bg-surface/40 px-4 py-3 pl-[72px]">
-      {entry.error && <p className="mb-2 text-sm text-bad-ink">{entry.error}</p>}
+      {entry.error && <p className={cn("mb-2 text-sm", entry.status === "paused" ? "text-fg-muted" : "text-bad-ink")}>{entry.error}</p>}
       {!d ? (
         <Spinner />
       ) : !d.ok || !d.found ? (
@@ -249,6 +252,12 @@ function DetailView({ entry }: { entry: Entry }) {
               <StatusDot status={s.ok === null ? "warn" : s.ok ? "ok" : "failed"} size={13} />
               <span className={cn("text-fg", s.ok === false && "text-bad-ink")}>
                 {s.description || s.action}
+                {s.requirements?.map((item) => (
+                  <span key={item.label} className={cn("mt-1 block text-xs",
+                    item.state === "proved" ? "text-ok-ink" : item.state === "refuted" ? "text-bad-ink" : "text-fg-muted")}>
+                    {item.label} · {{ proved: "Comprovado", refuted: "Refutado", unknown: "Não verificável" }[item.state]} — {item.detail}
+                  </span>
+                ))}
                 {s.verified && <span className="ml-1.5 text-xs text-ok-ink">conferido</span>}
               </span>
             </li>

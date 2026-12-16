@@ -451,7 +451,7 @@ def run_trial(task: Task, budget, *, allow_models: bool, brain: str = "factory")
             graded = task.grade(root, outcome)
         return {"task": task.id, "family": task.family, "runtime_status": outcome["status"], "error": error,
                 "error_detail": detail,
-                "trace": [{key: event[key] for key in ("stage", "agent", "status", "ms", "count")}
+                "trace": [{key: event[key] for key in ("stage", "agent", "status", "ms", "count", "reason") if key in event}
                           for event in trace.events],
                 "trace_dropped": trace.dropped,
                 "passed": graded["passed"], "checks": graded["checks"],
@@ -565,6 +565,9 @@ def main(argv=None) -> int:
     if args.allow_paid:
         if not (0 < args.budget_usd <= MAX_BUDGET_USD) or not args.model or args.price_in is None or args.price_out is None:
             raise SystemExit(f"Pago exige --model, --price-in, --price-out e --budget-usd até {MAX_BUDGET_USD}.")
+        from math import isfinite
+        if not all(isfinite(price) and price > 0 for price in (args.price_in, args.price_out)):
+            parser.error("Preços de avaliação devem ser positivos e finitos.")
         from dotenv import load_dotenv
         load_dotenv(REPO / ".env")
         load_dotenv(APP / ".env")
@@ -582,9 +585,10 @@ def main(argv=None) -> int:
         # Teto persistente da execução inteira: uma reserva sem recibo continua cobrando a estimativa
         # (core/budget_journal.py). Cada tentativa tem orçamento próprio pendurado nele, para que a recusa
         # de uma tentativa (Budget.reject marca stop) não aborte as demais em silêncio.
-        from core.budget_journal import BudgetJournal, Quota
+        from core.budget_journal import Quota
         cap = Quota(0, 400, 4_000_000, int(args.budget_usd * 1_000_000))
-        journal = BudgetJournal(out / "budget.sqlite3", args.label, cap, cap)
+        from core.evaluation_budget import EvaluationBudget
+        journal = EvaluationBudget(out / "budget.sqlite3", args.label, cap, cap)
     rows, not_run, run_stop = [], [], ""
 
     def remaining_usd() -> float:

@@ -103,6 +103,8 @@ def replay(events: Iterable[dict]) -> dict:
                 done["outcome"] = "observed" if event["outcome"] == "verified" and not done["verified"] else event["outcome"]
             if event.get("evidence_level") is not None:
                 done["evidence_level"] = event["evidence_level"]
+            if event.get("requirements"):
+                done["requirements"] = event["requirements"]
             if done["status"] == "uncertain" or (done["status"] == "partial" and event.get("complete") is not False):
                 open_steps[event.get("step")] = done
             else:
@@ -119,6 +121,8 @@ def replay(events: Iterable[dict]) -> dict:
             task["evidence"].append({"step": event.get("step"), "result": event.get("message", ""), "verified": False})
         elif kind == "note" and event.get("kind") == "interruption":
             task["interruptions"].append({"at": event.get("at"), "reason": event.get("reason", "")})
+        elif kind == "note" and event.get("kind") == "file_pause":
+            task["file_pause"] = {"completed": event.get("completed"), "total": event.get("total")}
         elif kind == "interrupted":
             task["state"] = "interrupted"
             task["interruptions"].append({"at": event.get("at"), "reason": event.get("reason", "")})
@@ -241,7 +245,8 @@ class TaskLedger:
         return True
 
     def step_finished(self, task_id: str, step: int, action: str, result: dict) -> None:
-        self._write(task_id, {"type": "step_finished", "step": step, "action": action,
+        checks = (result.get("independent_check") or {}).get("requirements", [])
+        self._write(task_id, {"type": "step_finished", "requirements": checks[:100], "step": step, "action": action,
                               "ok": bool(result.get("success")), "status": result.get("status", ""),
                               "outcome": result.get("outcome"), "complete": result.get("complete"),
                               "evidence_level": result.get("evidence_level"),

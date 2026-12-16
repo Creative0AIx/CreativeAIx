@@ -618,6 +618,10 @@ class BridgeCore(IntegrationBridge):
                              "goal_verified": task.get("goal_verified", False), "outcome": task.get("outcome"),
                              "evidence_level": task.get("evidence_level"),
                              "steps": [{"step": s.get("step"), "action": s.get("action", ""), "description": clean(s.get("description")),
+                                        "requirements": [{"label": clean(c.get("label")), "state": c["state"],
+                                                          "detail": clean(c.get("detail"))}
+                                                         for c in s.get("requirements", [])
+                                                         if c.get("state") in ("proved", "refuted", "unknown")],
                                         "ok": s["ok"], "complete": s.get("complete"), "outcome": s.get("outcome"), "verified": bool(s.get("verified"))} for s in steps],
                              "evidence": [{"step": e.get("step"), "result": clean(e.get("result")), "verified": e.get("verified")}
                                           for e in task["evidence"]][:40],
@@ -649,10 +653,15 @@ class BridgeCore(IntegrationBridge):
                 if task.get("state") != "interrupted" or task.get("dry_run"):
                     continue
                 plan = analyze(ledger, task_id)
+                paused = task.get("file_pause")
+                summary = plan.summary()
+                if paused and plan.resumable:
+                    summary = (f'{paused["completed"]} de {paused["total"]} passos conferidos nesta sequência. '
+                               'Retome na mesma conversa.')
                 if plan.reason.startswith("Esta tarefa já foi retomada"):
                     continue
                 rows.append({"id": task_id, "goal": mcp_server._clean(str(task.get("goal") or ""))[:200],
-                             "resumable": plan.resumable, "summary": plan.summary()[:300],
+                             "paused": bool(paused), "resumable": plan.resumable, "summary": summary[:300],
                              "command": command(task_id) if plan.resumable else ""})
             return _to_json({"ok": True, "items": rows})
         except Exception as e:
@@ -1291,6 +1300,9 @@ class BridgeCore(IntegrationBridge):
 
     def newSession(self) -> None:
         self._controller.new_session()
+
+    def pauseFileTask(self) -> bool:
+        return self._controller.request_file_pause()
 
     def forceStop(self) -> None:
         self._controller.force_stop()

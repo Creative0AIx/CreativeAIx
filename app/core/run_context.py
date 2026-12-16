@@ -74,7 +74,9 @@ class RunContext:
         from core.goal import Goal
         self._contract = Goal.parse(self.goal, self.file_roots)
         self._receipts = []
+        from core.workbook_goal import extract
         self._original_goal = self.goal
+        self._requested_grades = extract(self.goal)
         if self.deadline is None and self.budget is not None:
             self.deadline = self.budget.deadline
         self.runtime = StepRuntime(self.max_actions, self.deadline, self.cancelled)
@@ -205,6 +207,9 @@ class RunContext:
                     return {'success': False, 'verified': False, 'status': 'failed',
                             'effect_started': False, 'result': 'Observador do host indisponível.'}
             effective = deepcopy(arguments)
+            if action == 'create_workbook':
+                effective['_requested_grades'] = self._requested_grades
+                effective['_source_request'] = self._original_goal
             if action == 'create_source_report':
                 effective['_source_request'] = self._original_goal
             if action == 'delete_file':

@@ -322,6 +322,15 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
                             observed = ws.cell(r, c).value
                             expected_value = None if value == "" else value
                             ok = ok and observed == expected_value and isinstance(observed, bool) == isinstance(value, bool)
+                from core.workbook_goal import compare, extract
+                grades = p.get("_requested_grades") or extract(p.get("_source_request"))
+                if ok and grades is not None:
+                    checks = compare(wb, grades)
+                    issue = next((item for item in checks if item["state"] == "refuted"), None)
+                    issue = issue or next((item for item in checks if item["state"] == "unknown"), None)
+                    detail = issue["detail"] if issue else "Notas solicitadas conferidas."
+                    return {**record(files[0], "workbook_requested_grades", not issue, detail),
+                            "requirements": checks}
             finally:
                 wb.close()
             return record(files[0], "workbook_reopen_requested_cells", ok, ", ".join(wb.sheetnames)[:200])
@@ -381,4 +390,9 @@ def apply_independent_check(action: str, params: dict, result: dict) -> dict:
     if not check["ok"]:
         out.update(success=False, verified=False, false_success=True, status="false_success",
                    result="A conferência independente encontrou divergência no resultado.")
+    if check.get("method") == "workbook_requested_grades":
+        if not check["ok"] and all(c["state"] != "refuted" for c in check["requirements"]):
+            out.update(status="uncertain", false_success=False, effect_started=True,
+                       result="Não foi possível confirmar o pedido.")
+        out["result"] = str(out.get("result", "")) + " " + check["observed"]
     return out

@@ -37,11 +37,11 @@ class ActivityTrace:
         self.started, self.events, self.dropped = monotonic(), [], 0
         self._lock = RLock()
 
-    def record(self, stage, *, agent="", status="observed", count=0, refs=(), action=""):
+    def record(self, stage, *, agent="", status="observed", count=0, refs=(), action="", reason=""):
         with self._lock:
-            self._record(stage, agent=agent, status=status, count=count, refs=refs, action=action)
+            self._record(stage, agent=agent, status=status, count=count, refs=refs, action=action, reason=reason)
 
-    def _record(self, stage, *, agent, status, count, refs, action):
+    def _record(self, stage, *, agent, status, count, refs, action, reason):
         if stage not in STAGES or status not in STATES:
             return
         if len(self.events) >= MAX_EVENTS:
@@ -51,6 +51,8 @@ class ActivityTrace:
                  "stage": stage, "agent": str(agent).upper()[:32], "status": status,
                  "count": max(0, int(count)), "refs": [str(r)[:160] for r in refs][:16],
                  "action": str(action)[:64]}
+        if reason in ("verification_error", "requested_data_mismatch", "ambiguous_request", "postcondition_failed"):
+            event["reason"] = reason
         self.events.append(event)
         try:
             self.publish({**event, "run_id": self.run_id, "task_id": self.task_id})
@@ -71,6 +73,23 @@ def activity(stage, **metadata):
     trace = _trace.get()
     if trace is not None:
         trace.record(stage, **metadata)
+
+
+def verification_activity(agent, action, result, status):
+    """Only bounded categorical evidence goes to the evaluation trace."""
+    check = result.get("independent_check") or {}
+    items = check.get("requirements") or []
+    reason = ""
+    if check.get("ok") is False:
+        if check.get("method") == "verifier_error":
+            reason = "verification_error"
+        elif any(item["state"] == "refuted" for item in items):
+            reason = "requested_data_mismatch"
+        elif items:
+            reason = "ambiguous_request"
+        else:
+            reason = "postcondition_failed"
+    activity("verification", agent=agent, action=action, status=status, count=len(items), reason=reason)
 
 
 def activity_callback():

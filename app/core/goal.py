@@ -166,6 +166,12 @@ def assess(run, success, *, skipped=False, stop_reason=None):
             proven = (row.get("action") == "read_file" and check.get("complete") is True
                       and check.get("identity") is not None
                       and check["identity"] == file_identity(goal.resource))
+        elif goal.intent == "deliver_artifact" and len(run.exported) == 1:
+            from core.inventory_plan import parse as inventory_request
+            proof = run.exported[0]
+            proven = (inventory_request(goal.original) is not None and bool(proof.get("sha256"))
+                      and getattr(run, "inventory_receipt", None) == (run.task_id, proof["sha256"])
+                      and Path(proof["path"]).parent == Path(goal.destination))
         elif goal.intent == "document_workbook":
             proven = run.document_goal == goal
         elif goal.intent == 'native_file':

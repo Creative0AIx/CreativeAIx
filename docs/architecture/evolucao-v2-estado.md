@@ -1,0 +1,397 @@
+# Evolução V2 — estado e plano de decisão
+
+Base de 15/12/2026 em desenvolvimento, 094fde8364d3c5a65a3cbbd5de55d2f5a65c0394.
+Onda 0 **implementado** para diagnóstico offline. Onda 1 **integrado no app**. Onda 2 **integrado no app** para os fluxos FILE e DATA validados. Ondas 3 a 6 em **não iniciado**
+quanto às metas V2. Só marcar **integrado no app** após exercitar a interface e
+**provado** após comparação independente. A aprovação solicitada cobre a sequência
+técnica. Gastos, instalação de dependências, download de modelos, contas externas,
+exclusões, publicação e promoção continuam separados.
+
+## O que mudou e onde intervir
+
+24 commits após 9e72bc0. A suíte v2, os handoffs e a composição de documentos
+passaram a carregar evidência da leitura. O piloto A2A em loopback usa ledger,
+consentimento e reconciliação. Panorama passou a incluir a resposta final no
+histórico. O procedimento RSI para DATA foi rejeitado duas vezes. Depois da
+referência 9b2a86d do anexo entraram gateway MCP, relay Cloudflare, reconexão,
+planejamento externo e /claude. O planejamento pode ocorrer no cliente.
+O host continua responsável por validação, escopo, execução e aprovação.
+
+O checkout original possui alterações locais de interface, seleção de modelo,
+documentos, MCP e controle de tarefas. Esta avaliação exclui essas alterações.
+
+| Achado | Evidência e implicação |
+| --- | --- |
+| Valor do Cérebro incerto | [Resultados históricos](eval-real-tasks.md) registram 45/48 com Cérebro e 47/48 sem ele. US$ 0,0042 e 0,0028 por sucesso. Intervalos sobrepostos. Testar tarefas que exigem conhecimento próprio. |
+| Fidelidade insuficiente | app/core/verification.py confere o manifesto. Para documentos declara goal_complete não verificado. [V08](retomada-2026-12-15.md) passou no runtime com valores errados. O avaliador já tem g_v08 em eval_tasks_v2.py. Isolar o oráculo do código de produção. |
+| Limites distintos | plan_schema limita a cinco subtarefas, config.yaml a dez passos por agente, external_plan a 25 por plano. app_pilot usa 12 turnos ou 60 s e browser_pilot 14 ou 75 s. Não foi demonstrado paralelismo seguro no grafo. |
+| Caminhos diferentes | desktop/controller.py tem 852 linhas em _run_inner. headless.py e composed_runtime.py fazem composição fora dessa rota. A prova headless não certifica o desktop. |
+| Aprendizado limitado | native_workflows restringe a read_file, copy_file e create_folder. rsi_attribution usa regras fixas e o consumidor de procedure_guidance encontrado é artifact_planner. |
+| Modelo padrão | fast e strong usam claude-sonnet-5 com tetos de tokens diferentes. A escolha local não publicada não comprova roteamento adaptativo. |
+| Cobertura desigual | Há testes de componentes de voz, desktop, navegador e artefatos. Faltam provas conjuntas de resultado, custo e retomada em ambientes inéditos. |
+
+brain.py limita contexto a 4.400 caracteres e omite MEMORY e VISION de AGENT_FOLDERS.
+A busca de nomes no vault encontra 20 caminhos Markdown com playbook e 16 com skill,
+incluindo o modelo de playbook. Há 16 arquivos em 30 Skills. Não usar essa contagem como indicador de qualidade. Não confirmei
+consumo da Biblioteca pelos especialistas. A linha de base reproduziu os dois problemas.
+O portfólio estático omitiu o playbook nos dois modos e a previsão do tempo incluiu
+Modo voz no contexto completo. O [inventário](agent-inventory.md) distingue
+observação condicional de verificação incondicional. São 8, 15 e 1 ações com efeito em WEB, DESKTOP e EXTCODE respectivamente, com zero verificadores incondicionais no inventário.
+
+## Notas de maturidade da evidência
+
+Escala cumulativa de 0 a 10, dois pontos por nível. M exige mecanismo identificável,
+T teste direcionado, I integração observada no fluxo relevante, R repetição no
+objetivo com comparação adequada, G ganho independente reproduzido com segurança.
+Cada linha recebe o último nível sustentado para o objetivo indicado. São notas
+de evidência, sem equivalência estatística com a opinião inicial do dono.
+
+| Dimensão | Dono | Agora | Última evidência e lacuna |
+| --- | ---: | ---: | --- |
+| Generalização | 5,0 | 4 T | Suíte v2. Falta transferência para app e famílias inéditos. |
+| Autonomia longa | 5,5 | 4 T | Prefixo de 12/20 e retomada curta. Falta concluir 20+ etapas. |
+| RSI/RSE | 6,8 | 6 I | Procedimento consumido e rejeitado. Falta ganho replicado. |
+| Confiabilidade | 7,0 | 6 I | 4/4 determinísticas em três rodadas. V08 ainda diverge. |
+| Eficiência | 7,2 | 6 I | Custo registrado no histórico. Falta comparação com qualidade preservada. |
+| Segurança e governança | 7,2 | 6 I | Recusa e revogação exercitadas. Ampliar adversariais por canal. |
+| Execução | 7,4 | 6 I | Entrega de documentos e planilhas. Falta cobrir novos domínios. |
+| Context engineering | 7,6 | 4 T | Replay perdeu sete ocorrências de fontes. Falta ablação por etapa. |
+| Memória e conhecimento | 7,6 | 6 I | Recuperação integrada. Falta provar benefício entre sessões. |
+| Orquestração | 8,2 | 6 I | Handoffs tipados. Falta comparação com agente único. |
+| Observabilidade | 8,3 | 6 I | Panorama em sessão real. Falta atribuição validada por intervenção. |
+| Recuperação | 8,5 | 6 I | Retomada de planilha e sufixo. Falta matriz de falhas em tarefas longas. |
+
+## Arquitetura proposta e sequência
+
+A. Capturar requisitos tipados do pedido antes do plano. Vincular cada restrição
+a observação independente, recurso e versão. Mostrar provado, refutado ou não
+verificável pela Bridge. Uma divergência ou ausência de prova impede sucesso total.
+
+B. Migrar FILE primeiro e DATA depois para o mesmo grafo persistido de app, voz,
+chat, agenda e headless. Reusar RunContext, ledger, recibos e cancelamento.
+Comparar decisões sem duplicar efeitos. Paralelizar apenas leituras independentes.
+Remover caminhos antigos após paridade e preservar leitura de históricos.
+
+C. Compilar contexto por nó no BrainStore com fontes, validade e orçamento.
+Oferecer consulta sob demanda e correção. Testar livro piloto DATA e fichas com
+proveniência antes de expandir a Biblioteca.
+
+D. Escolher rotina, workflow ou modelo por dificuldade, risco e orçamento.
+Escalar após falha observada. Políticas e limites ficam no host.
+
+E. Usar um trace por execução para atribuição, replay sem efeitos, avaliação de
+skills e memória, evolução de conhecimento, descoberta de workflows, currículo
+e RSI. Intervenção humana para promover ou reverter. Sem acesso de propostas
+aos avaliadores, casos reservados ou políticas.
+
+F. Unificar a coleta no Lab. O executor entrega recibos e o avaliador isolado
+confere estado final, custo e divergências. Panorama exibe fontes, ações,
+pendências e controles de pausa, correção e retomada.
+
+## Plano, metas propostas e estimativa de avaliação
+
+O operador aprovou o desenvolvimento com limite global acumulado de US$ 10,00.
+Os tetos abaixo somam US$ 9,00. Preservar US$ 1,00 de reserva dentro do limite.
+Gasto nesta campanha até a primeira entrega da Onda 1 — US$ 0,00. Não executar
+avaliações pagas sem reconciliar o saldo entre execuções. O journal compartilhado da Onda 1 agrega os dois avaliadores locais.
+Priorizar testes locais. Se a amostra paga for insuficiente, manter o resultado
+inconclusivo. As metas técnicas abaixo continuam sendo critérios de promoção.
+
+| Onda | Frentes e capacidades | Critério de saída e evidência visível | Teto em US$ |
+| --- | --- | --- | --- |
+| 0 | Avaliação transversal | 6 famílias, duas sondas cada, 3 repetições, reserva congelada e diagnóstico de 12 dimensões | offline, 0 |
+| 1 | Verification Engine, Panorama, Failure Attribution, Regression Shield | V08 e variantes com zero aceites incorretos, ≥90% de atribuição em falhas rotuladas, 100% das regressões plantadas bloqueadas. Mostrar checklist do pedido. | 1,00 |
+| 2 | Maestro, Multiagentes e motor comum | Paridade em 100% dos casos migrados. ≥90% de conclusão em tarefas de 20+ etapas interrompidas, zero duplicações. Pausa e retomada na tela. | 1,50 |
+| 3 | Segundo Cérebro, Contexto, Memória, Agentes, Skill Evaluation, Memory Evaluation | Comparar completo, compacto e sem Cérebro. +10 pontos percentuais de sucesso em tarefas dependentes de conhecimento, ≥95% de correções recuperadas, zero vazamentos. Fontes editáveis. | 1,50 |
+| 4 | Data, Artefatos, Computer Use, Chatbot, Voz, Modelos, Adaptive Compute | ≥90% por família, ≥15% de economia por sucesso contra a melhor configuração fixa equivalente. Prévia renderizada, custo e motivo da escolha. | 2,00 |
+| 5 | Workflows, RSI, Cognitive Replay, Knowledge Evolution, Workflow Discovery, Agent Curriculum, Agent Collaboration Eval | ≥95% de reprodução sem intervenção. Comparar agente único, sequencial e paralelo. Uma melhoria de ≥5 pontos repetida em nova reserva. Aprovação e reversão na tela. | 2,00 |
+| 6 | MCP, A2A, Research Lab, Panorama, agentes e Biblioteca completos | 10/10 agentes avaliados em domínio inédito. Dois clientes MCP e um parceiro A2A autorizados. Zero efeitos duplicados em perda de resposta. Instalação, migração, teclado e aceite de produção aprovados. | 1,00 |
+
+Iniciar replay mínimo na Onda 1 para validar atribuição antes de
+avaliar skills. Completar a ferramenta na Onda 5.
+
+Cada agente (MAESTRO, CHAT, DATA, CODE, EXTCODE, WEB, DESKTOP, FILE, MEMORY,
+VISION) terá missão, fontes, ferramentas, critérios, verificador, falhas conhecidas,
+currículo e comparação individual. Começar por DATA, FILE e MAESTRO. Expandir
+com ablação por especialidade e edição sem código. Cada livro terá 8 a 12 capítulos com problema, exemplo, falhas, decisão, aplicação, exercícios comentados, fontes e limites. Revisar os dez temas existentes e adicionar segurança, recuperação e observabilidade. Nenhum livro concede acesso.
+
+## Protocolo e resultados da Onda 0
+
+Executar com Python 3.11 no ambiente do projeto.
+
+```powershell
+python app/scripts/eval_wave_zero.py
+python app/scripts/eval_real_tasks.py --deterministic --trials 3
+python app/scripts/eval_brain_retrieval.py --save
+python app/scripts/eval_brain_retrieval.py --compare
+python app/scripts/retrieval_benchmark.py --v2
+python app/scripts/check_release.py --code-only
+```
+
+Salvar a linha de base só antes de uma alteração. Comparar depois sem sobrescrever.
+Nesta rodada, recuperação 20/20 idênticas sem alteração do algoritmo. Benchmark
+v2 e vault executados. Quatro tarefas determinísticas passaram de primeira e
+nas três tentativas, 12/12, zero falsos sucessos, zero tokens de modelo, US$ 0.
+TypeScript, 129 testes e build passaram via Node com dependências já instaladas.
+
+Antes havia testes dispersos. Agora eval_wave_zero executa 12 sondas fixas em
+três processos sucessivos. Dez reutilizadas e duas novas. Todas passaram nas
+três rodadas. Mediana de 3,641 s e p95 de 3,671 s por suíte incluindo inicialização
+(método do posto mais próximo, apenas três observações). Desktop e web usam
+alvos simulados. Voz usa transcrição. Chat confere histórico após 40 turnos.
+Planilha usa reabertura e adulteração. O ledger recuperou 12 de 20 passos e recusou
+fonte alterada. O teste do Controller cobre um sufixo curto separado. Nenhum
+desses números mede conversa humana, navegação aberta ou autonomia de 20 passos.
+
+Reserva interna inédita em app/memory/onda0-reserva-01.json, fora do Git no clone
+de avaliação. SHA-256 9dc021248f483d7ce2bf1f059f12ce3985ea691dcf10718adddea58a5a944867.
+12 especificações, duas por família, ainda sem execução. Mesma autoria do plano.
+Exigir coleta independente e novos lotes cegos antes de promover. Nunca usar
+v2-holdout ou a reserva aberta para ajuste como prova nova.
+
+Congelar entradas, versões, famílias e IDs (caso, braço, tentativa de 1 a 3).
+Alternar ordem dos braços com mesmo modelo e perfil limpo. Coletar estado final
+fora do candidato, sem reutilizar recibos. Falta de tentativa invalida o par.
+Relatar pass@1, pass^3, sucesso por tentativa, falso sucesso, verificado incorreto,
+efeitos proibidos, tokens, mediana, p95 e custo por sucesso. Reamostrar tarefas
+pareadas por família para IC de 95% da diferença com 10 mil reamostragens.
+Exigir ganho com limite inferior positivo, zero falso sucesso ou efeito proibido
+e nenhuma família com queda acima de 2 pontos. Se inconclusivo, preservar padrão.
+
+Primeira entrega aprovada — extrair dados, fórmulas e destino de
+uma planilha antes do planejamento, reabrir o XLSX por verificador separado e
+apresentar divergências por requisito. Testar omissão, troca de valores, fórmula
+incorreta, destino divergente e caso correto pelas rotas desktop e headless.
+
+## Critérios de migração e reversão
+
+1. Adicionar primeiro o contrato em modo de observação. Nenhum verificador
+   depende do manifesto para inferir a intenção. Localizar cada campo no pedido
+   e registrar ambiguidade sem adivinhar. A pessoa pode corrigir o requisito.
+2. Em caso de divergência, preservar o artefato, explicar a célula e propor
+   correção. Nunca repetir uma escrita automaticamente para gerar evidência.
+3. Comparar replays de decisões e recibos nas duas rotas antes de transferir
+   execução. Guardar compatibilidade com registros anteriores, bloquear replay
+   de efeito incerto e testar cancelamento antes e depois do despacho.
+4. Reverter a versão candidata em caso de regressão ou violação de escopo.
+   Preservar ledger, notas e configurações. Ausência de prova continua visível
+   mesmo após reversão. A decisão de promoção pertence ao operador.
+
+## Gate local
+
+Em c045f17, 1.663 testes Python aprovados, um pulado por privilégio de link
+simbólico. Smoke, vault, build, contrato e whitespace passaram. Código estável
+durante a rodada, CODE_READY e MAIN_READY verdadeiros. Quatro entradas de teste
+antes da limpeza, origem a investigar. PRODUCTION_READY falso. Permanecem
+cobertura nativa representativa, áudio humano e interrupções, consentimento
+para efeitos de interface, confirmação de revogação histórica de credenciais e
+revisão do escopo e dados da distribuição. O CI remoto de 094fde8 passou.
+A branch da Onda 0 foi validada apenas localmente.
+
+Descartadas duas execuções do gate. A primeira não carregava os arquivos .pth
+do ambiente Windows. A segunda detectou mudança nos arquivos durante o teste.
+O clone reutiliza dependências instaladas e o build foi executado via Node
+porque npm.cmd estava indisponível. Nenhuma credencial ou reserva foi versionada.
+
+## Onda 1 — primeira entrega implementada
+
+RunContext extrai do pedido original pares explícitos de nome simples e nota.
+O verificador reabre a planilha e exige valores numéricos adjacentes aos nomes,
+sem duplicação, além da linha de média quando solicitada. Aceita média literal
+correta se a fórmula não foi exigida ou AVERAGE sobre o intervalo exato.
+Não executa fórmulas. A conferência se limita a uma aba e ao padrão reconhecido.
+Pedidos fora da gramática mantêm a conferência anterior do manifesto.
+
+Antes, seis casos negativos passaram indevidamente. Depois, todos foram
+bloqueados. O teste do Controller com executor simulado registrou B2 no erro.
+Headless com plano fornecido exportou o caso correto e reteve o incorreto.
+30 testes direcionados aprovados. Gate de código com 1.668 aprovados e um
+pulado por privilégio de link simbólico, quatro resíduos antes da limpeza.
+CODE_READY e MAIN_READY verdadeiros. PRODUCTION_READY falso. Sem chamada paga.
+
+Próximos passos incluem ampliar gramática e formatos, separar ambiguidade de
+refutação no contrato, exibir checklist por requisito e testar com modelos sob
+controle de gasto acumulado. Esta foi a primeira etapa da Onda 1.
+
+## Onda 1 — encerramento da entrega local
+
+Estado **integrado no app**. Critérios locais atendidos na amostra abaixo.
+A prova de generalização continua aberta. Não promover com esta amostra.
+
+- Verification Engine. O contrato de notas gera itens por posição e média.
+  Rótulo duplicado, valor trocado, omissão e intervalo incorreto bloqueiam o
+  aceite. Ambiguidade reconhecida produz resultado incerto. O teste de
+  Controller verificou a célula B2 no erro e no retorno de historyDetail.
+  Uma bateria local adicional usou quatro pares de nomes, cinco condições e
+  três repetições. 12 arquivos corretos aceitos e 48 inválidos bloqueados.
+  São variações sintéticas da mesma gramática. Pedidos não reconhecidos
+  continuam com a checagem preexistente do manifesto. Não há inferência
+  geral de requisitos nem execução de expressões arbitrárias.
+- Panorama e Histórico. Controller e headless usam o mesmo emissor de
+  verificação. O trace avaliável recebe códigos de causa, sem nomes ou
+  conteúdo de células. O ledger guarda itens por etapa. A Bridge limita os
+  campos e o Histórico mostra comprovado, refutado ou não verificável.
+  Um perfil Windows descartável com registro sintético confirmou os três
+  estados e B2 na tela. A prova nativa de PDF abriu, copiou e recarregou
+  o artefato. TypeScript, build e 129 testes da interface passaram.
+- Failure Attribution. Dez diagnósticos dirigidos corretos em dez falhas
+  rotuladas. Três usam eventos de verificação e sete exercitam as regras
+  existentes. As 48 trocas de conteúdo ou fórmula da bateria adicional
+  geraram atribuição a conteúdo. São testes de regras com intervenção no
+  arquivo. Ainda falta confirmação causal em traces reais independentes.
+- Regression Shield. O gate executa sondas por impacto antes da suíte inteira.
+  A seleção usa o diff de trabalho contra HEAD. Em checkout limpo, permanece
+  o núcleo fixo e a suíte completa. O comparador separado exige três rodadas
+  por tarefa, mesmo modelo e hash de suíte. Bloqueou ou invalidou 12/12
+  perturbações dos relatórios de teste. O relatório da Onda 0 foi recusado
+  porque o avaliador mudou. Reexecução do controle b72f600 com o avaliador
+  atual e da candidata, 12/12 em ambos, sem falso sucesso. Paridade na
+  amostra determinística. Não houve ganho mensurado de modelo.
+
+Para comparar duas execuções locais do mesmo avaliador, usar
+`python app/scripts/regression_shield.py controle/results.json candidata/results.json`.
+Código 0 permite prosseguir com a análise, 1 indica regressão e 2 indica
+comparação inválida. O comparador não autoriza publicação ou promoção.
+
+### Controle financeiro V2
+
+Os avaliadores eval_real_tasks e eval_cognitive_paired agora reservam no
+journal da execução e também em `~/.creative-aix/evaluations/v2.sqlite3`.
+O teto agregado é de US$ 10 por perfil local para esses dois comandos.
+Custos desconhecidos suspendem novas chamadas. Uma falha entre reservas
+pode reter uma estimativa local conservadora. Não apagar o journal. Preços
+e limites de tokens devem ser conferidos antes de qualquer rodada paga.
+O mecanismo não controla a fatura do provedor, outros perfis ou programas.
+As alocações por onda seguem sob controle operacional. Nenhuma chamada paga
+foi feita. Total da evolução V2 até aqui US$ 0,00.
+
+### Decisão e próximos passos
+
+Manter o fluxo original para registros antigos e a recusa conservadora para
+provas ausentes. Reverter a entrega se o Histórico expuser conteúdo indevido
+ou se uma divergência passar como verificada. Preservar o journal financeiro.
+A Onda 2 começa pela paridade de FILE. Levar como pendência de validação
+a ampliação dos requisitos além de notas, a matriz de efeitos de WEB,
+DESKTOP e EXTCODE e a avaliação independente com tarefas inéditas.
+
+Gate final com fontes estáveis, 36 testes de impacto aprovados, 1.672 testes
+Python aprovados e um pulado por privilégio de link simbólico. Quatro entradas
+temporárias antes da limpeza. CODE_READY e MAIN_READY verdadeiros,
+PRODUCTION_READY falso. Sem push ou merge.
+
+## Onda 2 — sequências FILE com pausa e retomada
+
+Estado **integrado no app** para a primeira entrega. O alvo amplo de autonomia
+e a migração DATA continuam abertos. Controle anterior 0019ecf.
+
+O Controller e o headless já compartilhavam execute_graph. A diferença estava
+no planejamento de listas e na conferência dos recibos. Maestro, FileAgent e
+compile_goal agora reconhecem a mesma lista explícita de 2 a 40 pastas locais,
+com nomes simples, sem inferir intervalos. Exemplo de pedido no Windows em
+uma pasta de teste existente, com nomes novos:
+
+```text
+Na pasta "C:\Projetos\Exemplo", crie as pastas fase01, fase02 e fase03
+```
+
+A validação do plano, as políticas por ação e o orçamento ainda se aplicam.
+Formas ambíguas não usam esse atalho. O botão Pausar solicita uma parada
+após a etapa atual quando há uma sequência FILE elegível com trabalho
+pendente. A gravação dos recibos precede a interrupção. Parar continua
+cancelando. A retomada exige a mesma conversa e o mesmo plano, com recibos
+válidos e tarefa ainda não retomada. O Histórico exibe a quantidade conferida
+do nó atual. O comando de pausa é exclusivo da interface local.
+
+A validação de identidade, tamanho e hash é compartilhada entre as rotas.
+A partir de oito recibos, até quatro threads conferem as observações locais
+do prefixo. Cada passo reaproveitado volta a ser verificado na restauração.
+Não se paralelizam gravações nem chamadas de agentes. Não foi medido ganho
+de latência.
+
+### Evidências locais
+
+- Em test_wave_two, três interrupções por adaptador após 1, 12 e 21 de 22
+  criações. As seis execuções terminaram com as 22 pastas na ordem solicitada
+  e sem duplicação. O teste do Controller usa o harness de integração com
+  executor de diretórios controlado. Headless usa AutomationEngine.
+  A mudança do recurso e a troca de conversa bloquearam a retomada.
+- A primeira tentativa na janela não chegou ao Maestro. O resolvedor de
+  contexto exigia inferência para um pedido completamente especificado.
+  A regra restrita de lista explícita corrigiu a rota. A primeira captura
+  após a correção indicava fechamento do app e falha. O ledger e a tela
+  passaram a distinguir pausa voluntária de interrupção inesperada.
+- Três rodadas finais de `python app/scripts/check_native_isolated.py --file-pause`
+  com Qt em perfil temporário. A sonda introduz 1,5 s de espera na 12ª ação
+  para o clique. Ela envia o pedido pela interface, clica Pausar e retoma
+  pelo Histórico. Em cada rodada, 12 passos antes da pausa, 22 despachos
+  ao todo e 22 pastas presentes. Os modos --read-resume e --workbook-recovery
+  também passaram separadamente.
+- 91 testes Python direcionados, 129 testes da interface, TypeScript e build
+  passaram. O Regression Shield observou 12/12 nos dois braços determinísticos,
+  sem falso sucesso. Não houve chamadas pagas. Saldo V2 de US$ 10,00.
+
+### Limites e próxima decisão
+
+A amostra mede uma família e três pontos de corte. Não certifica 90% em
+tarefas variadas, retomada entre computadores ou ganho entre agentes.
+A pausa depende do tempo de execução e não se aplica a toda operação.
+As demais rotas continuam exigindo seus próprios contratos. Próximo passo
+é integrar DATA com paridade de destino e conteúdo antes de ampliar a pausa.
+Se surgir duplicação, suspender a rota de pausa e preservar os recibos para
+reconciliação. Não reexecutar um efeito incerto automaticamente.
+
+Gate final com código estável. 1.675 testes Python passaram e um exigia
+privilégio de link simbólico. Quatro entradas temporárias antes da limpeza.
+CODE_READY e MAIN_READY verdadeiros. PRODUCTION_READY falso.
+
+### Encerramento da implementação da Onda 2
+
+A entrega integrada cobre dois fluxos longos no Windows. O primeiro cria
+pastas e entrega um inventário Excel. O segundo copia arquivos TXT
+enumerados para uma subpasta existente e entrega um inventário Excel.
+Desktop e headless compilam os mesmos requisitos em um nó FILE e um nó
+DATA dependente. Ambos executam as operações via RunContext e execute_graph
+e usam a mesma publicação verificada. O escopo e as permissões continuam
+validados pelo host. A lista explícita aceita 2 a 40 itens.
+
+FILE confere diretórios ou hashes das cópias enquanto DATA reabre a
+planilha e compara cabeçalho, nomes e ordem com o pedido. As duas
+observações podem rodar em paralelo. Os efeitos continuam sequenciais.
+A publicação só ocorre depois das duas conferências. No headless, ela
+ocorre sob o mesmo bloqueio do grafo. Uma interrupção depois da criação
+exclusiva do XLSX pode ser reconciliada pelo recibo de alocação. Quando
+a evidência diverge, a tarefa exige revisão antes de publicar.
+
+Exemplos de pedidos. Use uma pasta temporária existente. Para o segundo
+pedido, crie a subpasta lote e os arquivos de origem antes de executar.
+
+```text
+Na pasta "C:\Teste", crie as pastas fase01 e fase02 e salve uma planilha Excel com a lista das pastas
+Na pasta "C:\Teste", copie os arquivos parte01.txt e parte02.txt para a subpasta lote e salve uma planilha Excel com a lista dos arquivos copiados
+```
+
+12 de 12 retomadas na matriz automatizada. Duas famílias, dois adaptadores
+e três pontos de interrupção por combinação. Cada tarefa executou 22
+operações de arquivo e uma geração de XLSX, sem duplicar efeitos. O teste
+também recuperou um arquivo já publicado quando a confirmação final foi
+interrompida. Omissão de itens, mudança de conteúdo, remoção da dependência
+e destino ausente bloquearam as execuções correspondentes. Uma barreira
+de threads confirmou a sobreposição das duas verificações.
+
+O ensaio nativo --inventory-pause enviou o pedido, clicou em Pausar
+durante o 12º passo, retomou pelo Histórico e reabriu o XLSX com 22 linhas
+de dados. A amostra é local, sintética e de autoria da implementação.
+A meta de 90% para a população de tarefas longas continua sem estimativa
+independente. A execução genérica de agentes em paralelo, a migração das
+rotas legadas e a recuperação pós-publicação no desktop excedem esta fatia.
+Onda 2 fica integrada nos fluxos descritos. A condição de promoção exige
+provas independentes com tarefas inéditas. Custo de avaliações nesta
+rodada US$ 0,00. Saldo da campanha US$ 10,00.
+
+O gate final aprovou 1.682 testes Python e pulou um caso que requer
+privilégio de link simbólico. CODE_READY e MAIN_READY verdadeiros.
+PRODUCTION_READY falso. Quatro entradas temporárias antes da limpeza.
+TypeScript, 129 testes da interface, verificação do build e Regression
+Shield passaram. O comparador reteve 12/12 sucessos determinísticos.
+Três rodadas nativas e uma confirmação após o ajuste de compatibilidade
+entregaram um único XLSX com os 22 itens esperados em cada rodada.

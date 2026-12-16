@@ -56,7 +56,7 @@ RPC_METHODS = frozenset({
     "brainRename", "brainRestore", "brainSave", "brainSearch", "closeMini", "codingAgentsCheck", "connectionsStatus",
     "connectLocalClient",
     "creatorApply", "creatorDiscard", "creatorPropose", "deleteConversation", "devAct", "devCheck",
-    "devDiff", "devList", "devPropose", "executeTask", "executeWithTool", "forceStop", "getSettings", "harnessGet",
+    "devDiff", "devList", "devPropose", "executeTask", "executeWithTool", "forceStop", "pauseFileTask", "getSettings", "harnessGet",
     "harnessRestore", "harnessSave", "harnessPatch", "historyDetail", "interruptedTasks", "artifactPreview", "introSeen", "journalDates", "journalDelete",
     "journalFolders", "journalGet", "journalList", "journalListIn", "journalSave", "journalSetPrivate",
     "journalSummarize", "journalUseInBrain", "labArchive", "labCancel", "labCreateVariant", "labDataset", "labDiff", "labDraftRoute", "labEvalSets",
