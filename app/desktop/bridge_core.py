@@ -395,6 +395,24 @@ class BridgeCore(IntegrationBridge):
         except ValueError as error:
             return _to_json({"ok": False, "error": str(error)})
 
+    # ── Rotinas aprendidas (core/learned_plans.py): a pessoa vê, aprova ou esquece ──
+    def learnedPlans(self) -> str:
+        from core.learned_plans import get_learned
+        return _to_json({"entries": get_learned().entries()})
+
+    def learnedPlanApprove(self, key: str) -> str:
+        """Promoção humana de uma rotina candidata. AUTHORITY: só a pessoa, na interface local."""
+        from core.learned_plans import get_learned
+        try:
+            return _to_json({"ok": True, "status": get_learned().approve(str(key or ""))})
+        except (KeyError, ValueError) as error:
+            return _to_json({"ok": False, "error": str(error).strip("'")})
+
+    def learnedPlanForget(self, key: str) -> str:
+        """Esquece uma rotina (o app volta a planejar com o modelo). AUTHORITY."""
+        from core.learned_plans import get_learned
+        return _to_json({"ok": bool(get_learned().forget(str(key or "")))})
+
     # ── Papeis de parede (core/wallpapers.py): catalogo com credito + importados na camada pessoal ──
     def wallpapersList(self) -> str:
         from core import wallpapers

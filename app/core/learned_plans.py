@@ -478,8 +478,29 @@ class LearnedPlans:
         data = {k: v for k, v in data.items() if isinstance(v, dict) and record_eligible(
             v, kind='procedural', source=f'{self.path}#entries/{k}')}
         return prompt_value([{"key": k, **{f: v.get(f) for f in ("template", "status", "successes", "failures", "streak", "replays")},
-                 "agents": agents(v)}
+                 "agents": agents(v), "description": describe(v), "approved_by": v.get("approved_by", ""),
+                 "can_approve": v.get("status") == "candidate" and v.get("successes", 0) >= 1
+                 and v.get("planner") == planner_version()}
                 for k, v in sorted(data.items(), key=lambda kv: -kv[1].get("last", 0))])
+
+    def approve(self, key: str) -> str:
+        """Promoção humana (descoberta de workflows, Onda 5): a pessoa aprova um molde candidato que já deu certo
+        pelo menos uma vez, sem esperar a sequência automática. Molde bloqueado, sem sucesso verificado ou de uma
+        versão antiga do planejador não é promovido. Cada uso continua validado e verificado."""
+        with _lock:
+            data = _load(self.path)
+            entry = data["entries"].get(key)
+            if not isinstance(entry, dict):
+                raise KeyError("rotina não encontrada")
+            if entry.get("status") == "blocked":
+                raise ValueError("rotina bloqueada por falhas; esqueça e deixe o app aprender de novo")
+            if entry.get("planner") != planner_version() or not isinstance(entry.get("plan"), dict):
+                raise ValueError("rotina de uma versão antiga do planejador; ela será reaprendida")
+            if entry.get("successes", 0) < 1:
+                raise ValueError("a rotina ainda não deu certo nenhuma vez")
+            entry.update(status="promoted", approved_by="person", approved_at=time.time())
+            _save(self.path, data)
+            return "promoted"
 
     def forget(self, key: str) -> bool:
         with _lock:
@@ -488,6 +509,24 @@ class LearnedPlans:
                 return False
             _save(self.path, data)
             return True
+
+
+_AGENT_WORDS = {"WEB": "abre o navegador", "FILE": "mexe nos arquivos", "DATA": "monta a planilha",
+                "CODE": "escreve o código", "DESKTOP": "usa o app do computador", "EXTCODE": "chama o agente de código",
+                "MEMORY": "consulta a memória", "VISION": "olha a tela"}
+
+
+def describe(entry: dict) -> str:
+    """Rotina em linguagem simples, para a pessoa decidir: o pedido, o que o app faz e o que ainda vale."""
+    subs = ((entry.get("plan") or {}).get("subtasks") or []) if isinstance(entry.get("plan"), dict) else []
+    actions = [_AGENT_WORDS.get(str(s.get("agent", "")).upper(), str(s.get("agent", "")).lower())
+               for s in subs if isinstance(s, dict)]
+    template = re.sub(r"⟨([^\W\d_]+)\d*⟩", r"⟨\1⟩", str(entry.get("template") or ""))   # "consulta1" -> "consulta"
+    slots = sorted(set(re.findall(r"⟨(\w+)⟩", template)))
+    told = " e ".join(dict.fromkeys(actions)) or "executa o plano guardado"
+    change = f" Muda a cada pedido: {', '.join(slots)}." if slots else ""
+    return (f"Quando você pedir \"{template}\", o app {told} sem chamar o modelo do Maestro."
+            f"{change} Confirmações e verificação continuam valendo.")
 
 
 _shared: Optional[LearnedPlans] = None

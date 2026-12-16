@@ -34,7 +34,7 @@ PARAM_PREVIEW = 600
 READ = frozenset({
     "activitySummary", "agentProfile", "artifactPreview", "codingAgentsCheck", "devCheck", "devDiff", "devList",
     "fileEgressStatus", "harnessGet", "harnessPanorama", "interruptedTasks", "labDataset", "labDiff", "labEvalSets",
-    "labPromotionCheck", "connectionsStatus", "labReport", "labRunDetail", "labRuns", "labSkills", "labVersions", "libraryCatalog",
+    "labPromotionCheck", "connectionsStatus", "learnedPlans", "labReport", "labRunDetail", "labRuns", "labSkills", "labVersions", "libraryCatalog",
     "librarySearch", "libraryTopic", "mcpClients", "mcpConnectionTemplates", "providerModels", "providerStatus",
     "rsiHistory", "studioSource", "suggestionsList", "uiSettings", "wallpaperInfo", "wallpapersList", "loadHistory",
     "historyDetail",
@@ -52,7 +52,7 @@ WRITE = frozenset({
     "rsiCreateTypedCandidate", "studioAgent", "studioSave", "suggestionDismiss", "youSave",
 })
 AUTHORITY = frozenset({
-    "approvePlan", "approvePlanSteps", "attachFiles", "connectLocalClient", "creatorApply", "devAct", "fileEgressRevokeAll", "fileEgressSet",
+    "approvePlan", "approvePlanSteps", "attachFiles", "connectLocalClient", "learnedPlanApprove", "learnedPlanForget", "creatorApply", "devAct", "fileEgressRevokeAll", "fileEgressSet",
     "journalSetPrivate", "labPromote", "labToolTest", "labPublish", "labRollback", "mcpClientCall", "mcpClientConnect",
     "mcpClientDisconnect", "mcpClientHealth", "mcpClientRegister", "mcpClientRevoke", "mcpClientTools",
     "providerCustomRemove", "providerCustomSave", "providerKeyRemove", "providerKeySave", "rsiDecide",

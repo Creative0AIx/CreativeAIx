@@ -100,6 +100,14 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
     profiles: [{ model: "sem modelo do app", runs: 2, verified: 1, cost_per_verified: 0, median_ms: 3100, small_sample: true },
       { model: "claude-sonnet-5", runs: 1, verified: 1, cost_per_verified: 0.0667, median_ms: 79400, small_sample: true }] }),
   getSettings: () => ({ splash: true, mini_chat: true, barge_in: true, earcon: true, live_conversation: false, coding_mcp: true, chat_brain: "claude", plan_review: false, instructions: "", authorization: "enforce", hotkeys: { voice: "ctrl+alt+v", stop: "ctrl+alt+x", quick: "alt+space" } }),
+  learnedPlans: () => ({ entries: [
+    { key: "a1", template: "pesquisa ⟨consulta1⟩ no google", status: "promoted", successes: 4, failures: 0, approved_by: "",
+      can_approve: false, description: "Quando você pedir \"pesquisa ⟨consulta1⟩ no google\", o app abre o navegador sem chamar o modelo do Maestro. Muda a cada pedido: consulta1. Confirmações e verificação continuam valendo." },
+    { key: "b2", template: "cria uma planilha de orçamento com ⟨numero1⟩ linhas", status: "candidate", successes: 1, failures: 0, approved_by: "",
+      can_approve: true, description: "Quando você pedir \"cria uma planilha de orçamento com ⟨numero1⟩ linhas\", o app monta a planilha sem chamar o modelo do Maestro. Muda a cada pedido: numero1. Confirmações e verificação continuam valendo." },
+  ] }),
+  learnedPlanApprove: () => ({ ok: true, status: "promoted" }),
+  learnedPlanForget: () => ({ ok: true }),
   connectionsStatus: () => ({
     relay: { enabled: true, configured: false, connected: false, url: "", next: "Publique o relé: python app/scripts/deploy_relay.py (precisa de CLOUDFLARE_API_TOKEN no .env)." },
     gateway: { enabled: true, running: true },

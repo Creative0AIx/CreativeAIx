@@ -4,6 +4,7 @@ import { core } from "../lib/host";
 import { useCoreEvent, useCoreStatus } from "../lib/useCore";
 import { ModelProviders } from "./ModelProviders";
 import { ConnectedMcpServers } from "./ConnectedMcpServers";
+import { LearnedRoutines } from "./LearnedRoutines";
 import { Row, Section, Switch } from "./Page";
 
 // SettingsView: as secoes de Configuracoes que gravam em desktop/data/settings.json (saveSettings), separadas por
@@ -31,7 +32,7 @@ interface Provider {
 
 const MAX_INSTRUCTIONS = 1500;
 
-export type SettingsPart = "geral" | "conversa" | "modelos" | "conexoes" | "voz";
+export type SettingsPart = "geral" | "conversa" | "modelos" | "conexoes" | "rotinas" | "voz";
 type Brain = "app" | "claude" | "codex";
 
 const BRAINS: ReadonlyArray<{ value: Brain; label: string }> = [
@@ -172,7 +173,9 @@ export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
       {part === "conexoes" && <ConnectionsPanel connections={connections} busy={busy} notice={notice} onToggle={toggleClient} onRefresh={loadConnections} />}
       {part === "conexoes" && status === "open" && <ConnectedMcpServers />}
 
-      {part === "modelos" || part === "conexoes" ? null : !s ? (
+      {part === "rotinas" && <LearnedRoutines />}
+
+      {part === "modelos" || part === "conexoes" || part === "rotinas" ? null : !s ? (
         <Spinner />
       ) : (
         <>

@@ -83,6 +83,9 @@ export interface Methods {
   labToolTest: [args: [name: string, args_json: string], result: unknown];
   labTraining: [args: [], result: unknown];
   labVersions: [args: [agent: string], result: unknown];
+  learnedPlanApprove: [args: [key: string], result: unknown];
+  learnedPlanForget: [args: [key: string], result: unknown];
+  learnedPlans: [args: [], result: unknown];
   libraryCatalog: [args: [query: string, level: string, kind: string], result: unknown];
   librarySearch: [args: [query: string, level: string, kind: string], result: unknown];
   libraryTopic: [args: [topic_id: string], result: unknown];

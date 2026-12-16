@@ -54,7 +54,7 @@ RPC_METHODS = frozenset({
     "activitySummary", "agentProfile", "answerSnapshot", "appearance", "approvePlan", "approvePlanSteps", "attachFiles",
     "brainCreate", "brainCreateFolder", "brainDelete", "brainGraph", "brainOverview", "brainRead",
     "brainRename", "brainRestore", "brainSave", "brainSearch", "closeMini", "codingAgentsCheck", "connectionsStatus",
-    "connectLocalClient",
+    "connectLocalClient", "learnedPlanApprove", "learnedPlanForget", "learnedPlans",
     "creatorApply", "creatorDiscard", "creatorPropose", "deleteConversation", "devAct", "devCheck",
     "devDiff", "devList", "devPropose", "executeTask", "executeWithTool", "forceStop", "pauseFileTask", "getSettings", "harnessGet",
     "harnessRestore", "harnessSave", "harnessPatch", "historyDetail", "interruptedTasks", "artifactPreview", "introSeen", "journalDates", "journalDelete",

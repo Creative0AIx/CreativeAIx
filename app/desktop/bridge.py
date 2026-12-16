@@ -321,6 +321,18 @@ class Bridge(QObject, BridgeCore):
         return BridgeCore.connectLocalClient(self, client, remove)
 
     @Slot(result=str)
+    def learnedPlans(self) -> str:
+        return BridgeCore.learnedPlans(self)
+
+    @Slot(str, result=str)
+    def learnedPlanApprove(self, key: str) -> str:
+        return BridgeCore.learnedPlanApprove(self, key)
+
+    @Slot(str, result=str)
+    def learnedPlanForget(self, key: str) -> str:
+        return BridgeCore.learnedPlanForget(self, key)
+
+    @Slot(result=str)
     def wallpapersList(self) -> str:
         return BridgeCore.wallpapersList(self)
 

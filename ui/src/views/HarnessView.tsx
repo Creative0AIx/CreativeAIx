@@ -41,13 +41,14 @@ const show = (v: unknown) => (v === null || v === undefined || v === "" ? "—" 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 type HTab = SettingsPart | "sobre" | "mudar" | "respostas" | "aparencia" | "dev" | "versoes";
-const PARTS: ReadonlySet<HTab> = new Set<HTab>(["geral", "conversa", "modelos", "conexoes", "voz"]);
+const PARTS: ReadonlySet<HTab> = new Set<HTab>(["geral", "conversa", "modelos", "conexoes", "rotinas", "voz"]);
 const isPart = (tab: HTab): tab is SettingsPart => PARTS.has(tab);
 const HTABS: Array<{ id: HTab; label: string; icon: "settings" | "info" | "pen" | "messages" | "palette" | "sidebar" | "code" | "history" | "sliders" | "link" | "mic" }> = [
   { id: "geral", label: "Geral", icon: "settings" },
   { id: "conversa", label: "Conversa", icon: "messages" },
   { id: "modelos", label: "Modelos e chaves", icon: "sliders" },
   { id: "conexoes", label: "Conexões", icon: "link" },
+  { id: "rotinas", label: "Rotinas aprendidas", icon: "history" },
   { id: "voz", label: "Voz", icon: "mic" },
   { id: "mudar", label: "Mudar com IA", icon: "pen" },
   { id: "respostas", label: "Respostas", icon: "messages" },
@@ -62,6 +63,7 @@ const SECTION_NOTES: Record<HTab, [string, string]> = {
   conversa: ["Escolha quem pensa: os modelos do app, o Claude ou o Codex.", "Cérebro da conversa"],
   modelos: ["Provedores, chaves e modelo de cada tarefa.", "Modelos e chaves"],
   conexoes: ["Claude, ChatGPT, apps locais e servidores MCP.", "Conexões"],
+  rotinas: ["O que o app já sabe repetir sem o modelo. Aprove ou esqueça.", "Rotinas aprendidas"],
   voz: ["Conversa por voz, interrupção e sinais.", "Voz"],
   sobre: ["Conheça o Creative AIx e seus agentes.", "Sobre o Creative AIx"],
   mudar: ["Descreva um ajuste e revise a proposta.", "Proposta para revisar"],

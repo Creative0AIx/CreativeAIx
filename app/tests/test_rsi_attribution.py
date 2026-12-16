@@ -60,6 +60,23 @@ class Attribution(unittest.TestCase):
         self.assertEqual(hypothesis["mutation"]["agent"], "MAESTRO")
 
 
+class CauseDerivedHypothesis(unittest.TestCase):
+    """Onda 5: a orientação proposta cita o que falhou de fato, não só a frase fixa do componente."""
+
+    def test_guidance_names_failed_checks_and_verifier_reason(self):
+        trace = [{"stage": "verification", "status": "failed", "reason": "requested_data_mismatch"},
+                 {"stage": "execution", "agent": "DATA"}]
+        rows = [row("A01", "artifact", False, runtime_status="verified", checks={"total_row": False, "title": True},
+                    trace=trace),
+                row("A01", "artifact", False, runtime_status="verified", checks={"total_row": False}, trace=trace)]
+        hypothesis, = hypotheses(attribute_run(rows), baselines={"DATA": "data-v1"})
+        guidance = hypothesis["mutation"]["guidance"]
+        self.assertIn("conferência total row falhou 2x", guidance)
+        self.assertIn("valor diferente do pedido 2x", guidance)
+        self.assertNotIn("title", guidance)
+        self.assertEqual(hypothesis["mutation"]["agent"], "DATA")
+
+
 def report(rows, **meta):
     base = {"suite": "s", "suite_sha256": "h", "model": "m", "prices_per_million": [1, 2],
             "source_unchanged": True, "invalid_trials": [], "not_run": [], "rows": rows}

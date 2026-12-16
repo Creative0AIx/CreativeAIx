@@ -116,6 +116,9 @@ slot labSkills(QString) -> QString
 slot labToolTest(QString,QString) -> QString
 slot labTraining() -> QString
 slot labVersions(QString) -> QString
+slot learnedPlanApprove(QString) -> QString
+slot learnedPlanForget(QString) -> QString
+slot learnedPlans() -> QString
 slot libraryCatalog(QString,QString,QString) -> QString
 slot librarySearch(QString,QString,QString) -> QString
 slot libraryTopic(QString) -> QString

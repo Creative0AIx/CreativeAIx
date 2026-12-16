@@ -88,6 +88,25 @@ def _owner(rows: list[dict]) -> str:
     return seen.most_common(1)[0][0] if seen else ""
 
 
+_REASONS = {"requested_data_mismatch": "valor diferente do pedido", "ambiguous_request": "pedido ambíguo",
+            "verification_error": "erro do verificador", "missing_item": "item pedido ausente",
+            "formula_mismatch": "fórmula diferente da pedida", "destination_mismatch": "destino diferente do pedido"}
+
+
+def observed_cause(rows: list[dict]) -> str:
+    """Causa observada nas tentativas: conferências que deram falso e motivos do verificador, por frequência.
+
+    Só nomes de conferência e códigos de motivo (sem caminhos, valores ou conteúdo de células)."""
+    checks = Counter(name for row in rows for name, ok in (row.get("checks") or {}).items()
+                     if ok is False and re.fullmatch(r"[a-z0-9_]{1,40}", str(name)))
+    reasons = Counter(_REASONS.get(event.get("reason"), "") for row in rows for event in row.get("trace") or []
+                      if event.get("stage") == "verification" and event.get("status") in ("failed", "uncertain"))
+    reasons.pop("", None)
+    parts = [f"conferência {name.replace('_', ' ')} falhou {n}x" for name, n in checks.most_common(4)]
+    parts += [f"{reason} {n}x" for reason, n in reasons.most_common(3)]
+    return "; ".join(parts)
+
+
 def hypotheses(report: dict, *, baselines: dict[str, str]) -> list[dict]:
     """Uma hipótese por componente com falha. `baselines`: agente -> id da versão publicada (ex.: 'maestro-v1').
 
@@ -137,6 +156,11 @@ def hypotheses(report: dict, *, baselines: dict[str, str]) -> list[dict]:
             guidance = ("Inclua no plano a etapa que cria o artefato pedido; inspeção sozinha não atende o pedido."
                         if component == "plan_contract" else
                         "Confira que o conteúdo pedido (linhas, títulos, totais) está no manifesto antes de propor.")
+            cause = observed_cause(owned)
+            if cause:
+                # Hipótese da causa observada (Onda 5): as conferências que falharam e o motivo do verificador,
+                # não só a frase do componente; o Lab compara a orientação em pares antes de qualquer promoção
+                guidance = f"{guidance} Nas falhas observadas: {cause}."[:900]
             payload = {"category": "procedure", "agent": agent, "baseline": baselines.get(agent, agent.lower() + "-v1"),
                        "hypothesis": f"Orientação de procedimento corrige {component} em {', '.join(tasks)[:180]}",
                        "name": component.replace("_", "-"), "guidance": guidance}
