@@ -616,6 +616,10 @@ class Bridge(QObject, BridgeCore):
     def newSession(self) -> None:
         BridgeCore.newSession(self)
 
+    @Slot(result=bool)
+    def pauseFileTask(self) -> bool:
+        return BridgeCore.pauseFileTask(self)
+
     @Slot()
     def forceStop(self) -> None:
         BridgeCore.forceStop(self)

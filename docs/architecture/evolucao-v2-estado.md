@@ -1,7 +1,7 @@
 # Evolução V2 — estado e plano de decisão
 
 Base de 15/12/2026 em desenvolvimento, 094fde8364d3c5a65a3cbbd5de55d2f5a65c0394.
-Onda 0 **implementado** para diagnóstico offline. Onda 1 **integrado no app**. Ondas 2 a 6 em **não iniciado**
+Onda 0 **implementado** para diagnóstico offline. Onda 1 **integrado no app**. Onda 2 em andamento com FILE integrado. Ondas 3 a 6 em **não iniciado**
 quanto às metas V2. Só marcar **integrado no app** após exercitar a interface e
 **provado** após comparação independente. A aprovação solicitada cobre a sequência
 técnica. Gastos, instalação de dependências, download de modelos, contas externas,
@@ -278,3 +278,68 @@ Gate final com fontes estáveis, 36 testes de impacto aprovados, 1.672 testes
 Python aprovados e um pulado por privilégio de link simbólico. Quatro entradas
 temporárias antes da limpeza. CODE_READY e MAIN_READY verdadeiros,
 PRODUCTION_READY falso. Sem push ou merge.
+
+## Onda 2 — sequências FILE com pausa e retomada
+
+Estado **integrado no app** para a primeira entrega. O alvo amplo de autonomia
+e a migração DATA continuam abertos. Controle anterior 0019ecf.
+
+O Controller e o headless já compartilhavam execute_graph. A diferença estava
+no planejamento de listas e na conferência dos recibos. Maestro, FileAgent e
+compile_goal agora reconhecem a mesma lista explícita de 2 a 40 pastas locais,
+com nomes simples, sem inferir intervalos. Exemplo de pedido no Windows em
+uma pasta de teste existente, com nomes novos:
+
+```text
+Na pasta "C:\Projetos\Exemplo", crie as pastas fase01, fase02 e fase03
+```
+
+A validação do plano, as políticas por ação e o orçamento ainda se aplicam.
+Formas ambíguas não usam esse atalho. O botão Pausar solicita uma parada
+após a etapa atual quando há uma sequência FILE elegível com trabalho
+pendente. A gravação dos recibos precede a interrupção. Parar continua
+cancelando. A retomada exige a mesma conversa e o mesmo plano, com recibos
+válidos e tarefa ainda não retomada. O Histórico exibe a quantidade conferida
+do nó atual. O comando de pausa é exclusivo da interface local.
+
+A validação de identidade, tamanho e hash é compartilhada entre as rotas.
+A partir de oito recibos, até quatro threads conferem as observações locais
+do prefixo. Cada passo reaproveitado volta a ser verificado na restauração.
+Não se paralelizam gravações nem chamadas de agentes. Não foi medido ganho
+de latência.
+
+### Evidências locais
+
+- Em test_wave_two, três interrupções por adaptador após 1, 12 e 21 de 22
+  criações. As seis execuções terminaram com as 22 pastas na ordem solicitada
+  e sem duplicação. O teste do Controller usa o harness de integração com
+  executor de diretórios controlado. Headless usa AutomationEngine.
+  A mudança do recurso e a troca de conversa bloquearam a retomada.
+- A primeira tentativa na janela não chegou ao Maestro. O resolvedor de
+  contexto exigia inferência para um pedido completamente especificado.
+  A regra restrita de lista explícita corrigiu a rota. A primeira captura
+  após a correção indicava fechamento do app e falha. O ledger e a tela
+  passaram a distinguir pausa voluntária de interrupção inesperada.
+- Três rodadas finais de `python app/scripts/check_native_isolated.py --file-pause`
+  com Qt em perfil temporário. A sonda introduz 1,5 s de espera na 12ª ação
+  para o clique. Ela envia o pedido pela interface, clica Pausar e retoma
+  pelo Histórico. Em cada rodada, 12 passos antes da pausa, 22 despachos
+  ao todo e 22 pastas presentes. Os modos --read-resume e --workbook-recovery
+  também passaram separadamente.
+- 91 testes Python direcionados, 129 testes da interface, TypeScript e build
+  passaram. O Regression Shield observou 12/12 nos dois braços determinísticos,
+  sem falso sucesso. Não houve chamadas pagas. Saldo V2 de US$ 10,00.
+
+### Limites e próxima decisão
+
+A amostra mede uma família e três pontos de corte. Não certifica 90% em
+tarefas variadas, retomada entre computadores ou ganho entre agentes.
+A pausa depende do tempo de execução e não se aplica a toda operação.
+As demais rotas continuam exigindo seus próprios contratos. Próximo passo
+é integrar DATA com paridade de destino e conteúdo antes de ampliar a pausa.
+Se surgir duplicação, suspender a rota de pausa e preservar os recibos para
+reconciliação. Não reexecutar um efeito incerto automaticamente.
+
+Gate final com código estável. 1.675 testes Python passaram e um exigia
+privilégio de link simbólico. Quatro entradas temporárias antes da limpeza.
+CODE_READY e MAIN_READY verdadeiros. PRODUCTION_READY falso.

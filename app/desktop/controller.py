@@ -297,6 +297,15 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         return ok
 
 
+    def request_file_pause(self) -> bool:
+        """Accept only while a resumable FILE sequence has a pending suffix."""
+        with self._lock:
+            if (not self.state.get("running") or self._cancel_event.is_set()
+                    or getattr(self, "_pause_window", None) != self._run_id):
+                return False
+            self._pause_requested = self._run_id
+            return True
+
     def force_stop(self) -> None:
         """Cancela execucao em andamento."""
         with self._lock:
@@ -1268,6 +1277,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     desc = step.get("description", "")
                     start_time = time.time()
 
+                    can_pause = (checkpoint_steps and j + 1 < len(agent_steps)
+                                 and (not prefix or j >= len(prefix["receipts"]))
+                                 and all(s["action"] in ("create_folder", "read_file", "copy_file", "move_file")
+                                         for s in agent_steps))
+                    with self._lock:
+                        self._pause_window = self._tls.run_id if can_pause else None
                     self._emit("step_start", {
                         "agent": agent_name,
                         "step": step_n,
@@ -1323,7 +1338,18 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                         record_receipt(ledger, task_id, node.id, j + 1, step_n, agent_steps, result)
                     self._ledger_call(ledger.step_finished, task_id, step_n, action, result)
 
+                    with self._lock:
+                        self._pause_window = None
+                        pause = can_pause and getattr(self, "_pause_requested", None) == self._tls.run_id
                     self._absorb_step_artifacts(result, entry, si, agent_name)
+                    if pause and result.get("success") and not run.interrupted():
+                        from core.node_progress import recover_prefix
+                        saved = recover_prefix(ledger.events(task_id, strict=True), node.id, self.session.id)
+                        if not saved or len(saved["receipts"]) != j + 1:
+                            raise LedgerUnavailable("Pausa sem recibos completos. Confira a tarefa antes de repetir.")
+                        ledger._write(task_id, {"type": "note", "kind": "file_pause", "node": node.id,
+                                                "completed": j + 1, "total": len(agent_steps)}, required=True)
+                        raise GraphStopped("paused")
 
                     if result.get("status") in ("needs_confirmation", "action_limit", "timeout", "cancelled",
                                                 "uncertain", "partial", "budget_limit"):
@@ -1415,7 +1441,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                                   allow_incomplete=True, patcher=patcher if not skipped else None,
                                   stage_for=stage_for, on_patch=on_patch)
             except GraphStopped as error:
-                if error.reason == "cancelled":
+                if error.reason == "paused":
+                    message = "Tarefa pausada. Abra o Histórico para retomar na mesma conversa."
+                    entry.update(success=False, status="paused", error=message)
+                    turn["summary"] = message
+                    self._emit("phase", {"phase": "paused", "msg": message, "run_id": self._tls.run_id})
+                elif error.reason == "cancelled":
                     self._emit("cancelled", {"msg": "Cancelado."})
                 else:
                     entry.update(status=error.reason, error=str(error))
@@ -1546,7 +1577,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     entry["telemetry_error"] = type(exc).__name__     # ausência de telemetria fica registrada
                     self._log("WARN", "MAESTRO", f"Telemetria da execução não resumida: {type(exc).__name__}")
                 self._ledger_call(ledger.finish, task_id,
-                                  "cancelled" if entry.get("status") == "cancelled"
+                                  "interrupted" if entry.get("status") == "paused"
+                                  else "cancelled" if entry.get("status") == "cancelled"
                                   else "completed" if entry.get("success") else "failed",
                                   verified=entry["verified"], outcome=outcome, error=entry.get("error"))
                 # Metricas REAIS desta execucao (delta do AIClient)
@@ -1578,6 +1610,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             finally:
                 with self._lock:
                     if self._is_current():
+                        self._pause_window = self._pause_requested = None
                         self.state["running"] = False
                 self._emit("execution_finished", {"run_id": entry.get("run_id"), "success": entry.get("success", False),
                                                   "verified": entry.get("verified", False), "goal_verified": entry.get("goal_verified", False),

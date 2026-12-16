@@ -5,7 +5,7 @@ from time import monotonic
 from unittest.mock import patch
 
 
-def start(view, root, report, finish, *, workbook=False):
+def start(view, root, report, finish, *, workbook=False, file_pause=False):
     from PySide6.QtCore import QTimer
     from desktop import history_store
     from core.task_ledger import get_ledger
@@ -23,7 +23,26 @@ def start(view, root, report, finish, *, workbook=False):
     second = root / "segundo.txt"
     injected = None
     publications = []
-    if workbook:
+    if file_pause:
+        from core.automation import AutomationEngine
+        from time import sleep
+        key, marker, button = "file_pause", "id", "Retomar sem repetir efeitos"
+        folder = root / "sequencia"
+        folder.mkdir()
+        names = [f"fase{i:02}" for i in range(1, 23)]
+        task = f'Na pasta "{folder}", crie as pastas ' + ", ".join(names)
+        original = AutomationEngine.execute
+
+        def observe(engine, action, params, dry_run=False):
+            if action == "create_folder" and not dry_run:
+                publications.append(Path(params["path"]).name)
+                if len(publications) == 12:
+                    sleep(1.5)  # Leave time for Qt to deliver the button click.
+            return original(engine, action, params, dry_run=dry_run)
+
+        injected = patch.object(AutomationEngine, "execute", observe)
+        injected.start()
+    elif workbook:
         from core import document_workbook
         first.write_text("duas palavras\nmais três palavras", encoding="utf-8")
         task = f'Crie uma planilha de contagens do arquivo "{first}" com retomada'
@@ -76,9 +95,18 @@ def start(view, root, report, finish, *, workbook=False):
             return
         QTimer.singleShot(250, lambda: page.runJavaScript(
             "document.querySelector('button[aria-label=\"Enviar pedido\"]')?.click()", 0,
-            lambda _: poll(interrupted, open_history, "initial")))
+            lambda _: poll(lambda: len(publications) >= 12, pause, "dispatch") if file_pause
+            else poll(interrupted, open_history, "initial")))
+
+    def pause(_):
+        js = """[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Pausar')?.click()"""
+        page.runJavaScript(js, 0, lambda _: poll(interrupted, open_history, "pause"))
 
     def abort(reason):
+        if file_pause:
+            report["file_dispatches"] = len(publications)
+            report["states"] = [row.get("status") for row in history_store.list_all()][:3]
+            view.grab().save(str(root / "shots" / "failure.png"))
         report[key] = reason
         done()
 
@@ -88,7 +116,11 @@ def start(view, root, report, finish, *, workbook=False):
                      and row.get(marker)), None)
 
     def open_history(row):
-        if not workbook:
+        if file_pause:
+            report["paused_after"] = len(publications)
+            if row.get("status") != "paused" or len(publications) != 12:
+                return abort("pause_mismatch")
+        elif not workbook:
             first.write_text("leitura retomada", encoding="utf-8")
         token = row[marker]
         js = """[...document.querySelectorAll('nav button')].find(
@@ -96,6 +128,9 @@ def start(view, root, report, finish, *, workbook=False):
         page.runJavaScript(js, 0, lambda _: QTimer.singleShot(800, lambda: expand(token)))
 
     def expand(token):
+        if file_pause:
+            view.grab().save(str(root / "shots" / "paused.png"))
+            return click_resume(token)
         js = """(() => {
             const b = [...document.querySelectorAll('button[aria-expanded]')].find(
                 b => b.textContent.includes('com retomada'));
@@ -125,10 +160,18 @@ def start(view, root, report, finish, *, workbook=False):
         page.runJavaScript(js, 0, clicked)
 
     def completed(token):
+        if file_pause:
+            return any(row.get("id") != token and row.get("success") and row.get("ended_at")
+                       for row in history_store.list_all())
         return any(row.get(marker) == token and row.get("goal_verified") is True
                    for row in history_store.list_all())
 
     def passed(token):
+        if file_pause:
+            report["file_dispatches"] = len(publications)
+            ok = publications == names and all((folder / name).is_dir() for name in names)
+            report[key] = "completed" if ok else "dispatch_mismatch"
+            return done()
         events = get_ledger().events(token, strict=True)
         nodes = [event["node"] for event in events if event["type"] == "graph_result"]
         if workbook:

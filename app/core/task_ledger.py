@@ -121,6 +121,8 @@ def replay(events: Iterable[dict]) -> dict:
             task["evidence"].append({"step": event.get("step"), "result": event.get("message", ""), "verified": False})
         elif kind == "note" and event.get("kind") == "interruption":
             task["interruptions"].append({"at": event.get("at"), "reason": event.get("reason", "")})
+        elif kind == "note" and event.get("kind") == "file_pause":
+            task["file_pause"] = {"completed": event.get("completed"), "total": event.get("total")}
         elif kind == "interrupted":
             task["state"] = "interrupted"
             task["interruptions"].append({"at": event.get("at"), "reason": event.get("reason", "")})

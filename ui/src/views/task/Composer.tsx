@@ -88,6 +88,8 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [sendError, setSendError] = useState("");
+  const [pauseNotice, setPauseNotice] = useState("");
+  useEffect(() => { if (!running) setPauseNotice(""); }, [running]);
   const canSend = !running && !sending && text.trim().length > 0;
   const [recSeconds, setRecSeconds] = useState(0);
   const [attachments, setAttachments] = useState<string[]>([]);
@@ -339,6 +341,7 @@ export function Composer({
           </div>
         )}
         {voice.error && <p className="px-4 pb-1 text-sm text-bad-ink">{voice.error}</p>}
+        {running && pauseNotice && <p role="status" className="px-4 pb-1 text-sm text-fg-muted">{pauseNotice}</p>}
         {sendError && <p role="alert" className="px-4 pb-1 text-sm text-bad-ink">{sendError}</p>}
         {attachments.length > 0 && (
           <ul className="flex flex-wrap gap-1.5 px-3 pb-1" aria-label="Anexos">
@@ -400,7 +403,17 @@ export function Composer({
             />
           </Hint>
           {running ? (
+            <>
+            <button type="button" className="rounded-r2 px-2 py-1 text-xs text-fg-muted hover:bg-row-hover"
+              title="Pausar uma sequência de arquivos após conferir a etapa atual"
+              onClick={() => void core().call("pauseFileTask").then(ok => setPauseNotice(ok
+                ? "Pausa solicitada. Após a confirmação, retome pelo Histórico."
+                : "Pausa disponível durante sequências de arquivos com etapas pendentes."))
+                .catch(() => setPauseNotice("Não foi possível solicitar a pausa."))}>
+              Pausar
+            </button>
             <IconButton icon="stop" label="Parar (Esc)" onClick={() => void core().call("forceStop")} className="bg-primary text-fg-inverse hover:bg-primary hover:text-fg-inverse" />
+            </>
           ) : (
             <button
               type="button"

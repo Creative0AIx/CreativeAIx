@@ -94,6 +94,7 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
   renameConversation: () => true,
   deleteConversation: () => true,
   newSession: () => null,
+  pauseFileTask: () => false,
   forceStop: () => null,
   loadHistory: () => ({ items: HISTORY, stats: { total: 3, success_rate: 66.7, total_cost_usd: 0.0667, avg_duration_ms: 28533 } }),
   getSettings: () => ({ splash: true, mini_chat: true, barge_in: true, earcon: true, live_conversation: false, authorization: "enforce", hotkeys: { voice: "ctrl+alt+v", stop: "ctrl+alt+x", quick: "alt+space" } }),

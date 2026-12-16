@@ -622,10 +622,15 @@ class BridgeCore(IntegrationBridge):
                 if task.get("state") != "interrupted" or task.get("dry_run"):
                     continue
                 plan = analyze(ledger, task_id)
+                paused = task.get("file_pause")
+                summary = plan.summary()
+                if paused and plan.resumable:
+                    summary = (f'{paused["completed"]} de {paused["total"]} passos conferidos nesta sequência. '
+                               'Retome na mesma conversa.')
                 if plan.reason.startswith("Esta tarefa já foi retomada"):
                     continue
                 rows.append({"id": task_id, "goal": mcp_server._clean(str(task.get("goal") or ""))[:200],
-                             "resumable": plan.resumable, "summary": plan.summary()[:300],
+                             "paused": bool(paused), "resumable": plan.resumable, "summary": summary[:300],
                              "command": command(task_id) if plan.resumable else ""})
             return _to_json({"ok": True, "items": rows})
         except Exception as e:
@@ -1262,6 +1267,9 @@ class BridgeCore(IntegrationBridge):
 
     def newSession(self) -> None:
         self._controller.new_session()
+
+    def pauseFileTask(self) -> bool:
+        return self._controller.request_file_pause()
 
     def forceStop(self) -> None:
         self._controller.force_stop()

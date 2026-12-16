@@ -132,6 +132,7 @@ slot mcpConnectionTemplates() -> QString
 slot newSession() -> void
 slot openBrainFolder() -> void
 slot openConversation(QString) -> QString
+slot pauseFileTask() -> bool
 slot providerCustomRemove(QString) -> QString
 slot providerCustomSave(QString) -> QString
 slot providerKeyRemove(QString) -> QString
