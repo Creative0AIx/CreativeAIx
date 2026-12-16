@@ -1354,7 +1354,9 @@ class BridgeCore(IntegrationBridge):
         if entry is None:
             return _to_json({"ok": False, "error": "Execução não encontrada no histórico."})
         try:
-            return _to_json({"ok": True, "replay": replay(entry), "interventions": interventions(entry)})
+            from core.failure_origin import origin
+            return _to_json({"ok": True, "replay": replay(entry), "interventions": interventions(entry),
+                             "origin": origin(entry)})
         except Exception as error:                   # replay é leitura: falha vira mensagem, nunca ação
             return _to_json({"ok": False, "error": f"Replay indisponível ({type(error).__name__})."})
 

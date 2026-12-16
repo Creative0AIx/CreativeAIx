@@ -275,6 +275,13 @@ type Replay = {
     compute: { difficulty: string; shift: number; reason: string };
     steps: Array<{ agent: string; action: string; allowed: boolean; refusal: string }> };
   interventions?: Array<{ change: string; label: string; changes: string[]; route: string; effort_shift: number }>;
+  origin?: { component: string | null; region: string | null; where: string; explanation: string; confidence: string;
+    first_failure: { stage: string; agent: string; action: string } | null } | null;
+};
+
+const STAGE_LABEL: Record<string, string> = {
+  understanding: "entendimento", decision: "decisão e políticas", planning: "planejamento", execution: "execução",
+  verification: "verificação", model: "chamada de modelo", memory: "memória", context: "contexto", stimulus: "pedido",
 };
 
 const ROUTE_LABEL: Record<string, string> = {
@@ -302,8 +309,24 @@ function ReplayPanel({ id }: { id: string }) {
   }
   if (!r.ok || !r.replay) return <p className="mt-3 text-sm text-fg-subtle">{r.error}</p>;
   const rp = r.replay;
+  const o = r.origin;
   return (
     <div className="mt-3 rounded-lg border border-hairline px-3 py-2 text-sm">
+      {o && (
+        <div className="mb-2 border-b border-hairline pb-2">
+          <p className="font-medium text-bad-ink">Onde a falha começou</p>
+          {o.explanation ? <p className="text-fg">{o.explanation}</p> : <p className="text-fg-muted">Causa não identificada pelas regras.</p>}
+          {o.first_failure && (
+            <p className="text-xs text-fg-muted">
+              Primeira etapa com falha: {STAGE_LABEL[o.first_failure.stage] ?? o.first_failure.stage}
+              {o.first_failure.agent ? ` · ${agentLabel(o.first_failure.agent)}` : ""}
+              {o.first_failure.action ? ` · ${o.first_failure.action}` : ""}
+            </p>
+          )}
+          {o.where && <p className="text-xs text-fg-muted">Onde olhar: <code>{o.where}</code></p>}
+          <p className="text-[11px] text-fg-subtle">Evidência: {o.confidence}</p>
+        </div>
+      )}
       <p className="text-fg">
         Replay: {ROUTE_LABEL[rp.route] ?? rp.route}
         {rp.reproduces === true && <span className="ml-1.5 text-xs text-ok-ink">igual ao registrado</span>}
