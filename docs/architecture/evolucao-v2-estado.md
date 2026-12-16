@@ -553,3 +553,36 @@ de link simbólico, 129 testes de interface, TypeScript e carimbo do build.
 Os ensaios nativos de retomada de leitura, recuperação de planilha e pausa
 de inventário passaram. Quatro entradas temporárias antes da limpeza.
 CODE_READY e MAIN_READY verdadeiros. PRODUCTION_READY falso.
+
+## Agendamento de observações no grafo
+
+O coordenador passou a agendar estágios observacionais que o adaptador
+declara como somente leitura e sem alternativas. Um lote contém até quatro
+nós prontos, dentro do saldo informado pelo adaptador. Os workers coletam
+observações sem usar o executor nem gravar no ledger. O coordenador
+consome as observações e produz recibos em ordem. Cancelamento ou perda
+da concessão impede o consumo do lote. Grafos com replanejamento
+estrutural seguem sequenciais para evitar reaproveitar dados de um plano
+substituído. A leitura retomável usa essa rota.
+
+O teste multicanal combinou WEB, FILE e DATA em 24 estágios. O servidor
+HTTP de teste fica em loopback. As três rodadas interromperam após 1, 4
+e 7 publicações e retomaram até completar oito XLSX com totais reabertos
+em cada rodada. Os recibos confirmaram que cada gravação ocorreu uma
+vez. Um teste com barreira verificou duas observações simultâneas, o
+bloqueio do dependente até ambas concluírem e o descarte sob cancelamento.
+Outro confirmou a execução sequencial com replanejamento estrutural.
+
+Provas adicionais com Haiku 4.5 usaram a consulta real via brain_guide
+para WEB e FILE, com catálogos sintéticos e pares de três tentativas.
+A primeira rodada de resposta livre teve 16/18 acertos com fonte e
+truncamentos no limite de 32 tokens, ao custo de US$ 0,008955.
+A rodada com resposta estruturada, orçamento de saída explícito e seis
+catálogos inéditos obteve 18/18 com fonte e 18/18 abstenções sem fonte.
+Custou US$ 0,012634. O resultado cobre seleção factual de origem.
+Não houve chamadas a páginas ou efeitos de máquina pelo modelo.
+
+Total reconciliado da campanha US$ 0,426617. Saldo US$ 9,573383.
+Foram 438 reservas liquidadas, sem custo desconhecido. O conjunto foi
+elaborado para esta avaliação e não certifica generalização para
+navegação pública, microfone humano ou integrações externas.

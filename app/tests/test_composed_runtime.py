@@ -257,3 +257,157 @@ class ComposedRuntimeTests(unittest.TestCase):
             workbook.close()
         self.assertEqual(len(read_attempts), 1)
         self.assertEqual(run.runtime.replans, 1)
+
+    def test_parallel_observations_wait_for_dependencies_and_discard_on_cancel(self):
+        from threading import Barrier, current_thread
+        from core.composed_runtime import GraphStopped, Observation
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel):
+                ready = Barrier(2, timeout=3)
+                cancelled = []
+                accepted = {}
+                def collect(value):
+                    self.assertNotEqual(current_thread().name, "MainThread")
+                    ready.wait()
+                    if cancel:
+                        cancelled.append(True)
+                    return value
+                def stage(node, value):
+                    return Stage((lambda _: accepted[node],), read_only=True, observation=Observation(
+                        lambda: collect(value),
+                        lambda snapshot: accepted.__setitem__(node, snapshot)))
+                nodes = [{"agent": "WEB"}, {"agent": "FILE"}, {"agent": "DATA", "depends_on": 1, "requires": [2]}]
+                output = []
+                def delivery(values):
+                    output.append((values[1], values[2]))
+                    return "done"
+                stages = (stage(1, "remote"), stage(2, "local"), Stage((delivery,)))
+                run = RunContext("Conferir duas origens e entregar", lambda: bool(cancelled))
+                if cancel:
+                    with self.assertRaises(GraphStopped):
+                        execute_graph(run, nodes, stages, observation_limit=2)
+                    self.assertFalse(accepted)
+                    self.assertFalse(output)
+                else:
+                    self.assertEqual(execute_graph(run, nodes, stages, observation_limit=2)[3], "done")
+                    self.assertEqual(output, [("remote", "local")])
+
+    def test_long_mixed_web_file_data_graph_reconciles_after_interruptions(self):
+        from threading import Barrier
+        from core.composed_runtime import Observation
+        from contextlib import ExitStack
+        from openpyxl import load_workbook
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = self.path.removeprefix("/item/").encode("ascii")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def build_graph(root, effects):
+            nodes, stages = [], []
+            for index in range(1, 9):
+                remote = str(index)
+                source = root / f"local-{index}.txt"
+                if not source.exists():
+                    source.write_text(str(index * 10), encoding="ascii")
+                rendezvous = Barrier(2, timeout=4)
+                snapshots = {}
+                web, file = len(nodes) + 1, len(nodes) + 2
+
+                def fetch(index=index):
+                    link = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                    try:
+                        link.request("GET", f"/item/{index}")
+                        response = link.getresponse()
+                        if response.status != 200:
+                            raise IOError("Fixture indisponível")
+                        return response.read().decode("ascii")
+                    finally:
+                        link.close()
+
+                def read_local(source=source):
+                    return source.read_text(encoding="ascii")
+
+                def read_stage(key, read, meeting=rendezvous, cache=snapshots):
+                    def collect():
+                        meeting.wait()
+                        return read()
+                    def accept(value):
+                        cache[key] = value
+                    def run(_):
+                        return cache[key] if key in cache else read()
+                    def reconcile(receipt, _):
+                        value = read()
+                        return value if sha256(value.encode()).hexdigest() == receipt else None
+                    return Stage((run,), True, lambda value: sha256(value.encode()).hexdigest(), reconcile,
+                                 observation=Observation(collect, accept))
+
+                def write(values, index=index, web=web, file=file):
+                    x, y = int(values[web]), int(values[file])
+                    manifest = {"name": f"Lote{index}", "sheets": [{"title": "Dados",
+                                "rows": [["WEB", "FILE", "Total"], [x, y, x + y]]}]}
+                    output = build_workbook(manifest, root=root / "sheets")
+                    if not output["verified"]:
+                        raise IOError("Planilha não conferida")
+                    effects.append(index)
+                    return output["artifacts"]["files"][0]
+
+                def receipt(path):
+                    return [path, bounded_content(path)]
+
+                def restore(saved, _):
+                    return saved[0] if saved[1] and bounded_content(saved[0]) == saved[1] else None
+
+                nodes.extend(({"agent": "WEB"}, {"agent": "FILE"},
+                              {"agent": "DATA", "depends_on": web, "requires": [file]}))
+                stages.extend((read_stage(web, fetch), read_stage(file, read_local),
+                               Stage((write,), receipt=receipt, reconcile=restore)))
+            return nodes, stages
+
+        for cut in (1, 4, 7):
+            with self.subTest(cut=cut):
+                root = self.root / f"case-{cut}"
+                root.mkdir()
+                ledger = TaskLedger(root / "ledger")
+                task_id = f"import-{cut}"
+                effects = []
+                for resume in (False, True):
+                    nodes, stages = build_graph(root, effects)
+                    run = RunContext("Importar oito lotes de teste e conferir os totais",
+                                     lambda: not resume and len(effects) == cut)
+                    with open_graph(run, ledger, task_id, nodes, stages, scope="mixed-test", resume=resume) as cp:
+                        with ExitStack() as context:
+                            if not resume:
+                                context.enter_context(self.assertRaises(LedgerUnavailable))
+                            outputs = execute_graph(run, nodes, stages, checkpoint=cp, observation_limit=16)
+                self.assertEqual(len(outputs), 24)
+                self.assertEqual(effects, list(range(1, 9)))
+                for index in range(1, 9):
+                    book = load_workbook(outputs[index * 3], read_only=True)
+                    try:
+                        self.assertEqual(list(book.active.values)[1], (index, index * 10, index * 11))
+                    finally:
+                        book.close()
+
+    def test_graph_with_structural_replanning_keeps_observations_sequential(self):
+        from core.composed_runtime import Observation
+        nodes = [{"agent": "WEB"}, {"agent": "FILE"}]
+        observed = Observation(lambda: self.fail("observation escapes its plan revision"),
+                               lambda _: self.fail("unexpected prefetched result"))
+        stages = [Stage((lambda _: "web",), True, observation=observed),
+                  Stage((lambda _: "file",), True, observation=observed)]
+        run = RunContext("Ler origens de teste", lambda: False)
+        self.assertEqual(execute_graph(run, nodes, stages, patcher=lambda *_: None,
+                                       stage_for=lambda *_: None, observation_limit=2),
+                         {1: "web", 2: "file"})

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from core.action_policy import authorize
 from core.automation_files import FileActions
-from core.composed_runtime import PendingOrder, Stage, execute_graph, open_graph
+from core.composed_runtime import Observation, PendingOrder, Stage, execute_graph, open_graph
 from core.paths import is_network_path
 from core.task_ledger import LedgerUnavailable
 from core.verification import bounded_content, file_identity
@@ -87,8 +87,6 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
     graph = RunContext(original, run.cancelled, run.deadline, run.budget, max_actions=run.max_actions,
                        dry_run=run.dry_run, file_roots=tuple(sorted({str(Path(p).parent) for p in sources})))
 
-    prefetched = {}
-
     def make_stage(source):
         params = {"path": source}
         parent = Path(source).parent
@@ -105,8 +103,30 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
                 raise LedgerUnavailable("A origem mudou durante a conferência.")
             return [list(identity), digest]
 
+        prefetched = None
+
+        def accept(value):
+            nonlocal prefetched
+            prefetched = value
+
+        def collect():
+            # Host admission already checked the explicit path. Recheck the file
+            # identity around the bounded read without touching the run or ledger.
+            try:
+                if not _plain_source(Path(source)):
+                    return None
+                identity = file_identity(source)
+                if identity is None or not stat.S_ISREG(identity[3]) or identity[4] > 20000:
+                    return None
+                digest = bounded_content(source)
+                if not digest or not _plain_source(Path(source)) or file_identity(source) != identity:
+                    return None
+                return [list(identity), digest]
+            except OSError:
+                return None
+
         def read(_inputs):
-            before = prefetched.get(source)
+            before = prefetched
             if before is None:
                 before = stamp()
             elif not _plain_source(Path(source)) or file_identity(source) != tuple(before[0]):
@@ -127,7 +147,7 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
                 return None
             return value, receipt
 
-        return Stage((read,), True, lambda result: result[1], reconcile)
+        return Stage((read,), True, lambda result: result[1], reconcile, observation=Observation(collect, accept))
 
     if initial_checkpoint is not None and not re.fullmatch(_TOKEN, initial_checkpoint):
         raise ValueError("Identificador de leitura inicial inválido.")
@@ -154,31 +174,9 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
             consumed = graph.journal.usage()[0]
             remaining = min(graph.journal.root.actions - consumed,
                             graph.journal.child.actions - graph.journal.usage("FILE")[0])
-            if len(pending) >= 2 and remaining >= 2 and not graph.interrupted():
-                from core.composed_runtime import observe_independently
-
-                def read_digest(index):
-                    source = sources[index - 1]
-                    if not _plain_source(Path(source)):
-                        return None
-                    identity = file_identity(source)
-                    if identity is None or not stat.S_ISREG(identity[3]) or identity[4] > 20000:
-                        return None
-                    digest = bounded_content(source)
-                    if not digest or not _plain_source(Path(source)) or file_identity(source) != identity:
-                        return None
-                    return [list(identity), digest]
-
-                # Observe only the next small window of host-authorized paths. The ordered
-                # graph still performs admission, full verification and ledger writes.
-                batch = pending[:min(4, remaining)]
-                values = observe_independently((lambda index=index: read_digest(index) for index in batch),
-                                               stopped=graph.interrupted, name="file-read")
-                for index, observed in zip(batch, values):
-                    if observed is not None:
-                        prefetched[sources[index - 1]] = observed
             order = PendingOrder(completed + pending)
-            outputs = execute_graph(graph, subtasks, stages, checkpoint=checkpoint, pending_order=order)
+            outputs = execute_graph(graph, subtasks, stages, checkpoint=checkpoint, pending_order=order,
+                                    observation_limit=max(0, remaining))
             run.verified_read_batch = True
             if structured:
                 from core.cli_context import record_read_completion
