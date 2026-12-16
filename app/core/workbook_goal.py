@@ -21,6 +21,8 @@ def extract(goal):
     text = fold(goal or "")
     start = re.search(r"\bnotas\s*:?\s*(?=[a-z]+\s*[:=]?\s+\d)", text)
     if not start:
+        if re.search(r"\bnotas\b.{0,80}\d", text) and "media" in text:
+            return Grades((), True, False)
         return None
     tail = text[start.end():]
     pairs = []
@@ -39,43 +41,60 @@ def extract(goal):
 
 
 def compare(wb, contract):
-    """Only adjacent label/value pairs. Never evaluate arbitrary Excel expressions."""
+    """Compare independent requirements. Keep names and values out of telemetry."""
     from openpyxl.utils import get_column_letter
+    checks = []
+
+    def add(label, state, detail):
+        checks.append({"label": label, "state": state, "detail": detail})
+
     if not contract.pairs or len(wb.worksheets) != 1:
-        return False, "Não foi possível identificar as notas sem ambiguidade."
+        add("Notas", "unknown", "Não foi possível identificar as notas sem ambiguidade.")
+        return checks
     sheet = wb.worksheets[0]
-    if (sheet.max_row or 0) > 2000 or (sheet.max_column or 0) > 100:
-        return False, "A planilha excede o limite da conferência de notas."
+    if not sheet.max_row or not sheet.max_column or sheet.max_row > 2000 or sheet.max_column > 100:
+        add("Notas", "unknown", "Dimensões fora do limite de conferência.")
+        return checks
     labels = dict(contract.pairs)
     found = {}
-    for row in sheet.iter_rows(max_row=sheet.max_row or 2000,
-                               max_col=sheet.max_column or 100):
+    for row in sheet.iter_rows():
         for index, cell in enumerate(row):
             if not isinstance(cell.value, str):
                 continue
             label = fold(cell.value)
-            if label not in labels and not (contract.mean and label == "media"):
-                continue
-            if label in found or index + 1 == len(row):
-                return False, "Rótulo duplicado ou valor ausente em " + cell.coordinate
-            found[label] = (cell.row, index + 2, row[index + 1].value)
+            if label in labels or (contract.mean and label == "media"):
+                value = row[index + 1].value if index + 1 < len(row) else None
+                found.setdefault(label, []).append((cell.row, index + 2, value))
+    positions = []
     for ordinal, (name, grade) in enumerate(contract.pairs, 1):
-        if name not in found:
-            return False, f"Nota {ordinal} do pedido ausente."
-        r, c, actual = found[name]
-        if type(actual) not in (float, int) or Decimal(str(actual)) != grade:
-            return False, f"Nota divergente em {get_column_letter(c)}{r}."
-    if contract.mean:
-        if "media" not in found:
-            return False, "Linha de média ausente."
-        _, _, value = found["media"]
-        positions = sorted(found[name][:2] for name in labels)
+        title = f"Nota {ordinal} do pedido"
+        matches = found.get(name, [])
+        if len(matches) != 1:
+            add(title, "refuted", "Rótulo duplicado." if matches else "Rótulo ausente.")
+            continue
+        r, c, actual = matches[0]
+        positions.append((r, c))
+        match = type(actual) in (float, int) and Decimal(str(actual)) == grade
+        add(title, "proved" if match else "refuted",
+            f"Valor {'conferido' if match else 'divergente'} em {get_column_letter(c)}{r}.")
+    if not contract.mean:
+        return checks
+    if len(found.get("media", [])) != 1:
+        add("Média", "refuted", "Linha ausente ou duplicada.")
+        return checks
+    _, _, value = found["media"][0]
+    if type(value) in (float, int) and not contract.formula:
+        correct = abs(Decimal(str(value)) - sum(labels.values()) / len(labels)) <= Decimal("1e-10")
+    elif len(positions) != len(labels):
+        add("Média", "unknown", "Faltam referências únicas para conferir a fórmula.")
+        return checks
+    else:
+        positions.sort()
         first, col = positions[0]
         letter = get_column_letter(col)
-        if type(value) in (float, int) and not contract.formula:
-            if abs(Decimal(str(value)) - sum(labels.values()) / len(labels)) > Decimal("1e-10"):
-                return False, "Média diferente da calculada a partir do pedido."
-        elif (positions != [(first + i, col) for i in range(len(labels))]
-              or not re.fullmatch(rf"=AVERAGE\(\$?{letter}\$?{first}:\$?{letter}\$?{positions[-1][0]}\)", str(value).upper())):
-            return False, "Fórmula da média ausente ou intervalo incorreto."
-    return True, "Notas solicitadas conferidas" + (" e média conferida." if contract.mean else ".")
+        pattern = rf"=AVERAGE\(\$?{letter}\$?{first}:\$?{letter}\$?{positions[-1][0]}\)"
+        correct = (positions == [(first + i, col) for i in range(len(labels))]
+                   and bool(re.fullmatch(pattern, str(value).upper())))
+    add("Média", "proved" if correct else "refuted",
+        "Cálculo conferido." if correct else "Valor ou intervalo da média incorreto.")
+    return checks

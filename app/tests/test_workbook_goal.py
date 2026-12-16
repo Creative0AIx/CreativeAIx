@@ -101,3 +101,17 @@ class WorkbookGoal(unittest.TestCase):
             task = ledger.load(ledger.task_ids()[0])
             self.assertNotEqual(task["state"], "completed")
             self.assertIn("B2", task["error"])
+            import json
+            from unittest.mock import patch
+            from desktop.bridge_core import BridgeCore
+            with patch("core.task_ledger.get_ledger", return_value=ledger):
+                detail = json.loads(BridgeCore.historyDetail(None, ledger.task_ids()[0]))
+            checks = detail["steps"][0]["requirements"]
+            self.assertEqual([c["state"] for c in checks], ["refuted", "proved", "proved", "proved"])
+            self.assertIn("B2", checks[0]["detail"])
+
+    def test_ambiguous_request_is_not_a_proven_mismatch(self):
+        result = self.check([["Ana", 8]], "notas Ana 8 e Ana 9 com média")
+        self.assertEqual(result["status"], "uncertain")
+        self.assertFalse(result["verified"])
+        self.assertFalse(result["false_success"])

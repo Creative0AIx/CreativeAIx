@@ -587,6 +587,10 @@ class BridgeCore(IntegrationBridge):
                              "goal_verified": task.get("goal_verified", False), "outcome": task.get("outcome"),
                              "evidence_level": task.get("evidence_level"),
                              "steps": [{"step": s.get("step"), "action": s.get("action", ""), "description": clean(s.get("description")),
+                                        "requirements": [{"label": clean(c.get("label")), "state": c["state"],
+                                                          "detail": clean(c.get("detail"))}
+                                                         for c in s.get("requirements", [])
+                                                         if c.get("state") in ("proved", "refuted", "unknown")],
                                         "ok": s["ok"], "complete": s.get("complete"), "outcome": s.get("outcome"), "verified": bool(s.get("verified"))} for s in steps],
                              "evidence": [{"step": e.get("step"), "result": clean(e.get("result")), "verified": e.get("verified")}
                                           for e in task["evidence"]][:40],

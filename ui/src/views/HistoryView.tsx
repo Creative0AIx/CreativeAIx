@@ -39,7 +39,8 @@ interface Detail {
   ok: boolean;
   found?: boolean;
   state?: string;
-  steps?: Array<{ step: number; action: string; description: string; ok: boolean | null; verified: boolean }>;
+  steps?: Array<{ step: number; action: string; description: string; ok: boolean | null; verified: boolean;
+    requirements?: Array<{ label: string; state: "proved" | "refuted" | "unknown"; detail: string }> }>;
   error?: string;
 }
 
@@ -249,6 +250,12 @@ function DetailView({ entry }: { entry: Entry }) {
               <StatusDot status={s.ok === null ? "warn" : s.ok ? "ok" : "failed"} size={13} />
               <span className={cn("text-fg", s.ok === false && "text-bad-ink")}>
                 {s.description || s.action}
+                {s.requirements?.map((item) => (
+                  <span key={item.label} className={cn("mt-1 block text-xs",
+                    item.state === "proved" ? "text-ok-ink" : item.state === "refuted" ? "text-bad-ink" : "text-fg-muted")}>
+                    {item.label} · {{ proved: "Comprovado", refuted: "Refutado", unknown: "Não verificável" }[item.state]} — {item.detail}
+                  </span>
+                ))}
                 {s.verified && <span className="ml-1.5 text-xs text-ok-ink">conferido</span>}
               </span>
             </li>
