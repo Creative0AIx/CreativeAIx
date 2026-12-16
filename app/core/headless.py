@@ -479,7 +479,9 @@ def compile_goal(goal, session, *, budget, allow_models=False, conversation='', 
         if maestro is None:
             from agents.maestro import Maestro
             maestro = Maestro()
-        proposed = maestro.analyze(goal, conversation=conversation)
+        from core.document_artifact import artifact_route
+        # Mesma regra do app de desktop: formato explícito vai direto ao agente que o produz
+        proposed = artifact_route(goal, contract.sources) or maestro.analyze(goal, conversation=conversation)
         if proposed.get('empty_plan'):
             raise ValueError('O modelo não propôs nenhuma etapa; nada foi executado.')
         if proposed.get('error'):

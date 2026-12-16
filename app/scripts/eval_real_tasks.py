@@ -411,8 +411,12 @@ def evaluation_brain(root, mode):
     return cls(str(_brain_base(root, mode)), str(root / "ledger" / "pessoal"))
 
 
-def run_trial(task: Task, budget, *, allow_models: bool, brain: str = "factory") -> dict:
+def run_trial(task: Task, budget, *, allow_models: bool, brain: str = "factory", compute: str = "fixed") -> dict:
+    """`compute`: "adaptive" aplica a computação adaptativa do app (core/compute_policy) ao pedido inteiro;
+    "fixed" usa o esforço configurado por agente (braço de controle)."""
+    from contextlib import nullcontext
     from unittest.mock import patch
+    from core.compute_policy import scope as compute_scope
     from core.cli_context import conversation_context
     from core.panorama import ActivityTrace, activity_scope
     from core.headless import compile_goal, execute
@@ -436,10 +440,11 @@ def run_trial(task: Task, budget, *, allow_models: bool, brain: str = "factory")
              patch("core.artifact_builder._default_root", return_value=root / "_projetos_gerenciados"), \
              patch("core.brain.get_brain", return_value=evaluation_brain(root, brain)), activity_scope(trace):
             try:
-                request = compile_goal(goal, "eval-" + task.id, budget=budget, allow_models=allow_models,
-                                       conversation=conversation_context(ledger, "eval-" + task.id))
-                with budget_scope(budget):
-                    result = execute(request, ledger, "eval-" + task.id, budget=budget)
+                with compute_scope(goal) if compute == "adaptive" else nullcontext():
+                    request = compile_goal(goal, "eval-" + task.id, budget=budget, allow_models=allow_models,
+                                           conversation=conversation_context(ledger, "eval-" + task.id))
+                    with budget_scope(budget):
+                        result = execute(request, ledger, "eval-" + task.id, budget=budget)
                 outcome = {"status": result["status"], "goal_verified": result.get("goal_verified") is True,
                            "read_texts": [row["text"] for row in result.get("outputs", [])]}
             except Exception as exc:          # recusa, esclarecimento ou falha: sem efeito declarado
@@ -538,6 +543,10 @@ def main(argv=None) -> int:
     parser.add_argument("--only", default="", help="ids separados por vírgula")
     parser.add_argument("--suite", choices=("v1", "v2-dev", "v2-holdout"), default="v1")
     parser.add_argument("--label", default="baseline")
+    parser.add_argument("--compute", choices=("fixed", "adaptive"), default="fixed",
+                        help="esforço por agente (controle) ou computação adaptativa do app")
+    parser.add_argument("--render-review", action="store_true",
+                        help="confere cada planilha no Excel, como o app de desktop (sem custo de modelo)")
     parser.add_argument("--candidate", type=Path, default=None,
                         help="mutação RSI tipada (JSON) aplicada em escopo isolado; sem ela, a baseline também é isolada")
     parser.add_argument("--output", type=Path, default=APP / "reports" / "evals")
@@ -548,6 +557,9 @@ def main(argv=None) -> int:
         # Mutação validada pelo mesmo contrato tipado do Lab; categoria fora do contrato é recusada antes de gastar
         candidate = parse_mutation(json.loads(args.candidate.read_text(encoding="utf-8"))).model_dump()
 
+    if args.render_review:
+        from core import artifact_render_review
+        artifact_render_review.ENABLED = True
     tasks, negatives = suite_tasks(args.suite)
     suite_name = SUITE_VERSION if args.suite == "v1" else "real-tasks-" + args.suite
     calibration = calibrate(tasks, negatives)
@@ -603,7 +615,8 @@ def main(argv=None) -> int:
             budget = Budget(max(0.0, remaining_usd()), 900, 60, 4_000_000, lambda: False, parent_journal=journal)
             # Os dois braços correm isolados: a baseline não herda versão ativa e a candidata só vê a própria mutação
             with evaluation_scope(candidate):
-                row = run_trial(task, budget, allow_models=args.allow_paid, brain=args.brain)
+                row = run_trial(task, budget, allow_models=args.allow_paid, brain=args.brain, compute=args.compute)
+                row["compute"] = args.compute
             row["trial"] = trial
             row["budget_stop"] = budget.stop or None
             row["unsettled_reservations"] = len(budget._pending)
@@ -614,7 +627,8 @@ def main(argv=None) -> int:
     report = {"suite": suite_name, "suite_sha256": suite_digest(args.suite), "label": args.label,
               "source_digest": revision, "source_unchanged": revision == source_digest(),
               "candidate": candidate, "candidate_pin": component_pin(candidate) if candidate else None,
-              "model": args.model or None, "brain": args.brain, "prices_per_million": [args.price_in, args.price_out] if args.allow_paid else None,
+              "model": args.model or None, "brain": args.brain, "compute": args.compute,
+              "render_review": bool(args.render_review), "prices_per_million": [args.price_in, args.price_out] if args.allow_paid else None,
               "budget_usd": args.budget_usd, "spent_usd_journal": round(args.budget_usd - remaining_usd(), 6) if journal else 0.0,
               "run_stop": run_stop or None, "not_run": not_run,
               "unsettled_reservations": sum(r["unsettled_reservations"] for r in rows), "calibration": calibration,

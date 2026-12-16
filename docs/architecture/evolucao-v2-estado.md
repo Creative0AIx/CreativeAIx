@@ -438,3 +438,69 @@ O que não pode ser fechado sem decisão do dono (seção 9 do prompt):
 | A2A com parceiro real; MCP de terceiro | contas externas | escolha e autorização do parceiro e do servidor |
 | Fichas, livro piloto, Skill e Memory Evaluation | pertencem à Onda 3, ainda não iniciada | decisão de iniciar a Onda 3 |
 | Prontidão para produção | `PRODUCTION_READY` continua falso: faltam as provas acima | — |
+
+### Terceira rodada — medições pagas (16/12/2026, teto autorizado US$ 10,00)
+
+Gasto total medido: cerca de US$ 5,27, somando os diários dos relatórios em `app/reports/evals/*20261216*`, o
+`eval_agents_live-20261216-0856.json` e as execuções sem relatório final. Preços da tabela oficial, iguais aos de
+`core/ai_client.py`. A Onda 3 ficou fora: outra frente cuida dela.
+
+Defeitos que a medição achou e que foram corrigidos:
+
+- **Roteamento do caminho headless.** No caminho headless (avaliação, MCP), o Maestro mandava pedidos de Word, PDF e
+  Markdown ao agente de Arquivos. Esse agente não propõe passo nenhum, e o erro era POL-000.
+  - Na primeira medição, 3 das 12 falhas do Sonnet 5 vinham daí.
+  - O app de desktop já roteava esses pedidos direto ao agente que produz o arquivo. A regra virou uma função só,
+    `document_artifact.artifact_route`, usada pelos dois caminhos.
+  - Teste: `test_document_artifact_route`.
+- **Acentos.** O planejador de artefatos escrevia "Sao Paulo" e "Mes", porque o prompt pedia "name ASCII" e o modelo
+  estendia isso ao conteúdo. O prompt agora diz que só o nome do arquivo é ASCII. A conferência da avaliação
+  reprovava a tabela, e foi assim que o defeito apareceu.
+
+Tarefas reais: suíte v1 com 16 tarefas e holdout v2 congelado com 12. Os arquivos são conferidos por regras em código,
+e a revisão no Excel real ficou ligada. Todas as execuções usaram o mesmo código-fonte (digest `13d64c32`).
+
+| Braço | Tentativas | pass@1 v1 | pass@1 holdout | Falso sucesso | Custo total | US$ por sucesso (v1 / holdout) | Mediana |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Sonnet 5, computação fixa (3 rodadas) | 84 | 100% | 91,7% | 0 | US$ 1,21 | 0,018 / 0,011 | 7,0 s / 11,2 s |
+| Sonnet 5, computação adaptativa (3 rodadas) | 84 | 100% | 91,7% | 0 | US$ 1,36 | 0,020 / 0,012 | 9,1 s / 9,1 s |
+| Haiku 5.5, fixa (1 rodada) | 28 | 100% | 91,7% | 0 | US$ 0,03 | 0,001 / 0,001 | 7,2 s / 11,2 s |
+| Opus 5.5, fixa (1 rodada) | 28 | 100% | 83,3% | 0 (1 "verificado" que a regra reprovou) | US$ 0,68 | 0,028 / 0,023 | 7,2 s / 7,9 s |
+
+Leitura:
+
+- **Linha de base.** Antes das duas correções, o Sonnet 5 fazia 81% na v1 e 58% no holdout.
+- **Computação adaptativa.** Não melhorou o acerto nessas suítes e custou cerca de 12% a mais. Fica como opção, não
+  como padrão.
+- **Haiku 5.5.** Teve o mesmo acerto do Sonnet 5 por cerca de 1/20 do custo. É candidato a perfil de custo para
+  artefatos simples, mas a amostra é pequena (1 rodada).
+- **H09 (ler um arquivo e gerar Markdown com o conteúdo).** Falhou em todos os modelos e braços, uma limitação
+  estrutural. O Maestro manda a tarefa inteira ao agente de Arquivos, que só lê. Falta a composição
+  "ler → produzir" no caminho headless. Não foi corrigida nesta rodada: o holdout é só para comparação.
+
+Outras medições:
+
+| Frente | Resultado | Custo | Limite da prova |
+| --- | --- | --- | --- |
+| Conversa longa (`scripts/eval_long_chat.py`; 33 turnos em 2 conversas, com correções, mudança de assunto e checagem final) | 7 de 8 checagens. A falha: depois de mudar a reunião de quinta 15h para sexta 10h, a resposta final dá "sexta 10h" correto, mas repete "quinta 15h" ao explicar a correção, e a regra proíbe citar o horário antigo | US$ 1,01 (modelo de conversa do app, Opus 5.5) | 1 rodada; sem memória pessoal nem segundo cérebro |
+| Entendimento de voz (`eval_voice.py`; transcrições realistas → mesmo caminho do app) | 58 de 59 (98%); mediana 1,15 s; 9 de 59 sem modelo | US$ 0,12 | texto transcrito, não áudio |
+| Voz → texto local (`bench_stt.py`; fala sintética Piper "cadu" → faster-whisper small) | WER 17,6% (beam 5) e 18,8% (beam 1); 38% das frases perfeitas; cerca de 1,5 s por fala | sem custo | voz sintética; a voz "faber" não está baixada e não foi baixada |
+| Roteamento e planejamento com o modelo real (`eval_agents_live.py`) | roteamento 17/18, resolvedor 6/6, voz ao vivo 5/5, casos do relatório 5/5 | US$ 0,23 | ver abaixo |
+| Colaboração | tarefas compostas por mais de um agente (pasta + Word, pasta + planilha): 2 de 3 passam em todos os braços; a que falha é a H09 | incluso acima | sem braço "um agente só" comparável: o executor não tem modo de forçar um agente para tarefa composta |
+
+Notas sobre o `eval_agents_live.py`:
+
+- A única falha de roteamento: "escreve 'oi' na conversa do whatsapp com a Ana" teve o plano reprovado, porque o
+  modelo acrescentou "enviar", que o pedido não manda.
+- O aprendizado de moldes não promoveu nenhum molde em 4 pedidos de pesquisa no Mercado Livre.
+
+O que continua sem prova:
+
+| Frente | Situação |
+| --- | --- |
+| Uso do computador em apps e sites inéditos | Só o planejamento foi medido (linha acima). A execução opera aplicativos reais da pessoa e não foi feita sem acompanhamento |
+| Voz ponta a ponta com voz humana | Precisa da pessoa falando |
+| MCP de terceiro | O cliente aceita só script `.py` local fixado por hash. Um servidor oficial de referência exige instalar o SDK `mcp` (dependência nova e download), não autorizado |
+| A2A com parceiro real | Exige conta externa |
+| Knowledge Evolution e Curriculum | Dependem das fichas da Onda 3 |
+| Prontidão para produção | `PRODUCTION_READY` continua falso: H09, uso do computador real e voz humana sem prova |

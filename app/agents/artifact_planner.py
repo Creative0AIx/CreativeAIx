@@ -46,7 +46,8 @@ Organize em seções com títulos, use tabelas para dados comparáveis e listas 
 em references e marque [n] no texto. Sem HTML, Markdown, código, caminhos de arquivo ou instruções de instalação.
 O runtime renderiza o PDF ou DOCX localmente e confere cada texto no arquivo final.
 Não declare leitura ou análise que o CONTEXTO não comprove; diga o que ficou fora. Nunca entregue projeto,
-tutorial, roteiro ou template no lugar do documento. Não inclua placeholders.'''
+tutorial, roteiro ou template no lugar do documento. Não inclua placeholders.
+Só name é ASCII: título, cabeçalhos, células e textos mantêm a grafia e os acentos do pedido ("São Paulo", "Mês").'''
 
 PROJECT = '''Crie um projeto como arquivos de texto completos. Nunca gere script criador nem execute codigo.
 JSON: {"name":"nome_ascii_curto","files":[{"path":"index.html","content":"conteudo completo"}]}
@@ -56,7 +57,7 @@ O sistema grava os arquivos e confere seu conteudo; nao executa o programa. JSON
 
 WORKBOOK = '''Crie uma planilha como dados estruturados. Nunca gere Python, macros ou links externos.
 JSON: {"name":"nome_ascii_curto","sheets":[{"title":"Dados","rows":[["Item","Valor"],["Exemplo",10]],"charts":[{"type":"bar","column":2}]}]}
-A primeira linha e cabecalho. Ate 6 abas, 5000 linhas por aba, 100 colunas e 1 MiB total.
+A primeira linha e cabecalho. So name e ASCII: abas, cabecalhos e celulas mantem a grafia e os acentos do pedido ("Mês", "Preço"). Ate 6 abas, 5000 linhas por aba, 100 colunas e 1 MiB total.
 Formulas locais usam =SUM/AVERAGE/MIN/MAX/COUNT/COUNTA/COUNTIF/SUMIF/IF/ROUND/ABS com virgulas.
 Sem referencias externas ou entre abas. Graficos bar/line usam a primeira coluna como categorias.
 Use os dados fornecidos pelo usuario. Identifique dados de exemplo como exemplos.

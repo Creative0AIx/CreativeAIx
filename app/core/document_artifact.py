@@ -593,3 +593,19 @@ def cleanup(root=None, *, now=None, retention_days=0, staging_age_s=3600):
                     remove_tree(entry)
                     removed["expired"] += 1
     return removed
+
+
+def artifact_route(said: str, sources=()) -> "dict | None":
+    """Pedido de artefato com formato explícito vai direto ao agente que o produz (DATA para xlsx, CODE para os
+    demais), sem o Maestro escolher. Uma regra só para o app de desktop e para o caminho headless (avaliação,
+    MCP): no headless o Maestro mandava docx/pdf/markdown ao agente de Arquivos, que não propõe passo nenhum.
+    Pedido que lê uma origem segue o Maestro, salvo relatório de origem (pdf/docx)."""
+    fmt = requested_format(said)
+    if not fmt:
+        return None
+    from core.source_report import request as source_request
+    if sources and not (fmt in ("pdf", "docx") and source_request(said) is not None):
+        return None
+    return {"analysis": "Produzir o artefato solicitado no formato " + fmt.upper(),
+            "subtasks": [{"agent": "DATA" if fmt == "xlsx" else "CODE", "task": said, "params": {},
+                          "original_task": said}]}

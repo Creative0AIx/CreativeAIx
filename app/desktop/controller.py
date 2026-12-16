@@ -891,14 +891,10 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             # mesmo plano -> executa o plano sem chamar o Maestro (core/learned_plans.py). Validado como um do modelo.
             from core.learned_plans import get_learned
             learnable = kind == "new" and res.get("via") != "pending" and not dry_run and resume is None
-            from core.source_report import request as source_request
             from core.inventory_plan import parse as inventory_request
             inventory = inventory_request(said) if external_plan is None and not from_voice else None
-            source_report_request = artifact_format in ("pdf", "docx") and source_request(said) is not None
-            artifact_plan = ({"analysis": "Produzir o artefato solicitado no formato " + artifact_format.upper(),
-                              "subtasks": [{"agent": "DATA" if artifact_format == "xlsx" else "CODE",
-                                            "task": said, "params": {}, "original_task": said}]}
-                             if artifact_format and (not run.contract.sources or source_report_request) else None)
+            from core.document_artifact import artifact_route
+            artifact_plan = artifact_route(said, run.contract.sources) if artifact_format else None
             resume_plan = ({"analysis": "Retomada de " + resume.task_id + ": " + resume.summary(),
                             "subtasks": [dict(sub) for sub in resume.subtasks], "fast_path": "retomada"}
                            if resume is not None else None)
