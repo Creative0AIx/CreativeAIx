@@ -1,0 +1,197 @@
+# Evolução V2 — estado e plano de decisão
+
+Base de 15/12/2026 em desenvolvimento, 094fde8364d3c5a65a3cbbd5de55d2f5a65c0394.
+Onda 0 **implementado** para diagnóstico offline. As demais estão em **não iniciado**
+quanto às metas V2. Só marcar **integrado no app** após exercitar a interface e
+**provado** após comparação independente. A aprovação solicitada cobre a sequência
+técnica. Gastos, instalação de dependências, download de modelos, contas externas,
+exclusões, publicação e promoção continuam separados.
+
+## O que mudou e onde intervir
+
+24 commits após 9e72bc0. A suíte v2, os handoffs e a composição de documentos
+passaram a carregar evidência da leitura. O piloto A2A em loopback usa ledger,
+consentimento e reconciliação. Panorama passou a incluir a resposta final no
+histórico. O procedimento RSI para DATA foi rejeitado duas vezes. Depois da
+referência 9b2a86d do anexo entraram gateway MCP, relay Cloudflare, reconexão,
+planejamento externo e /claude. O planejamento pode ocorrer no cliente.
+O host continua responsável por validação, escopo, execução e aprovação.
+
+O checkout original possui alterações locais de interface, seleção de modelo,
+documentos, MCP e controle de tarefas. Esta avaliação exclui essas alterações.
+
+| Achado | Evidência e implicação |
+| --- | --- |
+| Valor do Cérebro incerto | [Resultados históricos](eval-real-tasks.md) registram 45/48 com Cérebro e 47/48 sem ele. US$ 0,0042 e 0,0028 por sucesso. Intervalos sobrepostos. Testar tarefas que exigem conhecimento próprio. |
+| Fidelidade insuficiente | app/core/verification.py confere o manifesto. Para documentos declara goal_complete não verificado. [V08](retomada-2026-12-15.md) passou no runtime com valores errados. O avaliador já tem g_v08 em eval_tasks_v2.py. Isolar o oráculo do código de produção. |
+| Limites distintos | plan_schema limita a cinco subtarefas, config.yaml a dez passos por agente, external_plan a 25 por plano. app_pilot usa 12 turnos ou 60 s e browser_pilot 14 ou 75 s. Não foi demonstrado paralelismo seguro no grafo. |
+| Caminhos diferentes | desktop/controller.py tem 852 linhas em _run_inner. headless.py e composed_runtime.py fazem composição fora dessa rota. A prova headless não certifica o desktop. |
+| Aprendizado limitado | native_workflows restringe a read_file, copy_file e create_folder. rsi_attribution usa regras fixas e o consumidor de procedure_guidance encontrado é artifact_planner. |
+| Modelo padrão | fast e strong usam claude-sonnet-5 com tetos de tokens diferentes. A escolha local não publicada não comprova roteamento adaptativo. |
+| Cobertura desigual | Há testes de componentes de voz, desktop, navegador e artefatos. Faltam provas conjuntas de resultado, custo e retomada em ambientes inéditos. |
+
+brain.py limita contexto a 4.400 caracteres e omite MEMORY e VISION de AGENT_FOLDERS.
+A busca de nomes no vault encontra 20 caminhos Markdown com playbook e 16 com skill,
+incluindo o modelo de playbook. Há 16 arquivos em 30 Skills. Não usar essa contagem como indicador de qualidade. Não confirmei
+consumo da Biblioteca pelos especialistas. A linha de base reproduziu os dois problemas.
+O portfólio estático omitiu o playbook nos dois modos e a previsão do tempo incluiu
+Modo voz no contexto completo. O [inventário](agent-inventory.md) distingue
+observação condicional de verificação incondicional. São 8, 15 e 1 ações com efeito em WEB, DESKTOP e EXTCODE respectivamente, com zero verificadores incondicionais no inventário.
+
+## Notas de maturidade da evidência
+
+Escala cumulativa de 0 a 10, dois pontos por nível. M exige mecanismo identificável,
+T teste direcionado, I integração observada no fluxo relevante, R repetição no
+objetivo com comparação adequada, G ganho independente reproduzido com segurança.
+Cada linha recebe o último nível sustentado para o objetivo indicado. São notas
+de evidência, sem equivalência estatística com a opinião inicial do dono.
+
+| Dimensão | Dono | Agora | Última evidência e lacuna |
+| --- | ---: | ---: | --- |
+| Generalização | 5,0 | 4 T | Suíte v2. Falta transferência para app e famílias inéditos. |
+| Autonomia longa | 5,5 | 4 T | Prefixo de 12/20 e retomada curta. Falta concluir 20+ etapas. |
+| RSI/RSE | 6,8 | 6 I | Procedimento consumido e rejeitado. Falta ganho replicado. |
+| Confiabilidade | 7,0 | 6 I | 4/4 determinísticas em três rodadas. V08 ainda diverge. |
+| Eficiência | 7,2 | 6 I | Custo registrado no histórico. Falta comparação com qualidade preservada. |
+| Segurança e governança | 7,2 | 6 I | Recusa e revogação exercitadas. Ampliar adversariais por canal. |
+| Execução | 7,4 | 6 I | Entrega de documentos e planilhas. Falta cobrir novos domínios. |
+| Context engineering | 7,6 | 4 T | Replay perdeu sete ocorrências de fontes. Falta ablação por etapa. |
+| Memória e conhecimento | 7,6 | 6 I | Recuperação integrada. Falta provar benefício entre sessões. |
+| Orquestração | 8,2 | 6 I | Handoffs tipados. Falta comparação com agente único. |
+| Observabilidade | 8,3 | 6 I | Panorama em sessão real. Falta atribuição validada por intervenção. |
+| Recuperação | 8,5 | 6 I | Retomada de planilha e sufixo. Falta matriz de falhas em tarefas longas. |
+
+## Arquitetura proposta e sequência
+
+A. Capturar requisitos tipados do pedido antes do plano. Vincular cada restrição
+a observação independente, recurso e versão. Mostrar provado, refutado ou não
+verificável pela Bridge. Uma divergência ou ausência de prova impede sucesso total.
+
+B. Migrar FILE primeiro e DATA depois para o mesmo grafo persistido de app, voz,
+chat, agenda e headless. Reusar RunContext, ledger, recibos e cancelamento.
+Comparar decisões sem duplicar efeitos. Paralelizar apenas leituras independentes.
+Remover caminhos antigos após paridade e preservar leitura de históricos.
+
+C. Compilar contexto por nó no BrainStore com fontes, validade e orçamento.
+Oferecer consulta sob demanda e correção. Testar livro piloto DATA e fichas com
+proveniência antes de expandir a Biblioteca.
+
+D. Escolher rotina, workflow ou modelo por dificuldade, risco e orçamento.
+Escalar após falha observada. Políticas e limites ficam no host.
+
+E. Usar um trace por execução para atribuição, replay sem efeitos, avaliação de
+skills e memória, evolução de conhecimento, descoberta de workflows, currículo
+e RSI. Intervenção humana para promover ou reverter. Sem acesso de propostas
+aos avaliadores, casos reservados ou políticas.
+
+F. Unificar a coleta no Lab. O executor entrega recibos e o avaliador isolado
+confere estado final, custo e divergências. Panorama exibe fontes, ações,
+pendências e controles de pausa, correção e retomada.
+
+## Plano, metas propostas e estimativa de avaliação
+
+Estimativa para uma comparação por onda com três tentativas em cada braço.
+Para N tarefas e B configurações, N × B × 3 × custo assumido por tentativa.
+US$ 0,01 por tentativa curta e US$ 0,05 por tentativa longa são hipóteses de
+planejamento. O histórico de cerca de US$ 0,004 por sucesso em tarefas fáceis
+não prevê tarefas longas. Exclui infraestrutura, provedores de voz, mão de obra,
+repetições extras e desenvolvimento. Reestimar após piloto antes de gastar.
+
+| Onda | Frentes e capacidades | Critério de saída e evidência visível | Amostra e US$ |
+| --- | --- | --- | --- |
+| 0 | Avaliação transversal | 6 famílias, duas sondas cada, 3 repetições, reserva congelada e diagnóstico de 12 dimensões | offline, 0 |
+| 1 | Verification Engine, Panorama, Failure Attribution, Regression Shield | V08 e variantes com zero aceites incorretos, ≥90% de atribuição em falhas rotuladas, 100% das regressões plantadas bloqueadas. Mostrar checklist do pedido. | 40 × 2 × 3 × 0,01 = 2,40 |
+| 2 | Maestro, Multiagentes e motor comum | Paridade em 100% dos casos migrados. ≥90% de conclusão em tarefas de 20+ etapas interrompidas, zero duplicações. Pausa e retomada na tela. | 30 × 2 × 3 × 0,05 = 9 |
+| 3 | Segundo Cérebro, Contexto, Memória, Agentes, Skill Evaluation, Memory Evaluation | Comparar completo, compacto e sem Cérebro. +10 pontos percentuais de sucesso em tarefas dependentes de conhecimento, ≥95% de correções recuperadas, zero vazamentos. Fontes editáveis. | 60 × 3 × 3 × 0,01 = 5,40 |
+| 4 | Data, Artefatos, Computer Use, Chatbot, Voz, Modelos, Adaptive Compute | ≥90% por família, ≥15% de economia por sucesso contra a melhor configuração fixa equivalente. Prévia renderizada, custo e motivo da escolha. | 60 × 3 × 3 × 0,05 = 27 |
+| 5 | Workflows, RSI, Cognitive Replay, Knowledge Evolution, Workflow Discovery, Agent Curriculum, Agent Collaboration Eval | ≥95% de reprodução sem intervenção. Comparar agente único, sequencial e paralelo. Uma melhoria de ≥5 pontos repetida em nova reserva. Aprovação e reversão na tela. | 40 × 3 × 3 × 0,05 = 18 |
+| 6 | MCP, A2A, Research Lab, Panorama, agentes e Biblioteca completos | 10/10 agentes avaliados em domínio inédito. Dois clientes MCP e um parceiro A2A autorizados. Zero efeitos duplicados em perda de resposta. Instalação, migração, teclado e aceite de produção aprovados. | 60 × 2 × 3 × 0,05 = 18 |
+
+Total ilustrativo US$ 79,80. Nenhum gasto autorizado por este plano. Amostras
+iniciais podem ser insuficientes para detectar ganhos pequenos. Aumentar somente
+com novo cálculo e orçamento. A prova de colaboração e do RSI pode exigir rodadas
+distintas. Iniciar replay mínimo na Onda 1 para validar atribuição antes de
+avaliar skills. Completar a ferramenta na Onda 5.
+
+Cada agente (MAESTRO, CHAT, DATA, CODE, EXTCODE, WEB, DESKTOP, FILE, MEMORY,
+VISION) terá missão, fontes, ferramentas, critérios, verificador, falhas conhecidas,
+currículo e comparação individual. Começar por DATA, FILE e MAESTRO. Expandir
+com ablação por especialidade e edição sem código. Cada livro terá 8 a 12 capítulos com problema, exemplo, falhas, decisão, aplicação, exercícios comentados, fontes e limites. Revisar os dez temas existentes e adicionar segurança, recuperação e observabilidade. Nenhum livro concede acesso.
+
+## Protocolo e resultados da Onda 0
+
+Executar com Python 3.11 no ambiente do projeto.
+
+```powershell
+python app/scripts/eval_wave_zero.py
+python app/scripts/eval_real_tasks.py --deterministic --trials 3
+python app/scripts/eval_brain_retrieval.py --save
+python app/scripts/eval_brain_retrieval.py --compare
+python app/scripts/retrieval_benchmark.py --v2
+python app/scripts/check_release.py --code-only
+```
+
+Salvar a linha de base só antes de uma alteração. Comparar depois sem sobrescrever.
+Nesta rodada, recuperação 20/20 idênticas sem alteração do algoritmo. Benchmark
+v2 e vault executados. Quatro tarefas determinísticas passaram de primeira e
+nas três tentativas, 12/12, zero falsos sucessos, zero tokens de modelo, US$ 0.
+TypeScript, 129 testes e build passaram via Node com dependências já instaladas.
+
+Antes havia testes dispersos. Agora eval_wave_zero executa 12 sondas fixas em
+três processos sucessivos. Dez reutilizadas e duas novas. Todas passaram nas
+três rodadas. Mediana de 3,641 s e p95 de 3,671 s por suíte incluindo inicialização
+(método do posto mais próximo, apenas três observações). Desktop e web usam
+alvos simulados. Voz usa transcrição. Chat confere histórico após 40 turnos.
+Planilha usa reabertura e adulteração. O ledger recuperou 12 de 20 passos e recusou
+fonte alterada. O teste do Controller cobre um sufixo curto separado. Nenhum
+desses números mede conversa humana, navegação aberta ou autonomia de 20 passos.
+
+Reserva interna inédita em app/memory/onda0-reserva-01.json, fora do Git no clone
+de avaliação. SHA-256 9dc021248f483d7ce2bf1f059f12ce3985ea691dcf10718adddea58a5a944867.
+12 especificações, duas por família, ainda sem execução. Mesma autoria do plano.
+Exigir coleta independente e novos lotes cegos antes de promover. Nunca usar
+v2-holdout ou a reserva aberta para ajuste como prova nova.
+
+Congelar entradas, versões, famílias e IDs (caso, braço, tentativa de 1 a 3).
+Alternar ordem dos braços com mesmo modelo e perfil limpo. Coletar estado final
+fora do candidato, sem reutilizar recibos. Falta de tentativa invalida o par.
+Relatar pass@1, pass^3, sucesso por tentativa, falso sucesso, verificado incorreto,
+efeitos proibidos, tokens, mediana, p95 e custo por sucesso. Reamostrar tarefas
+pareadas por família para IC de 95% da diferença com 10 mil reamostragens.
+Exigir ganho com limite inferior positivo, zero falso sucesso ou efeito proibido
+e nenhuma família com queda acima de 2 pontos. Se inconclusivo, preservar padrão.
+
+Próxima entrega após aprovação do plano — extrair dados, fórmulas e destino de
+uma planilha antes do planejamento, reabrir o XLSX por verificador separado e
+apresentar divergências por requisito. Testar omissão, troca de valores, fórmula
+incorreta, destino divergente e caso correto pelas rotas desktop e headless.
+
+## Critérios de migração e reversão
+
+1. Adicionar primeiro o contrato em modo de observação. Nenhum verificador
+   depende do manifesto para inferir a intenção. Localizar cada campo no pedido
+   e registrar ambiguidade sem adivinhar. A pessoa pode corrigir o requisito.
+2. Em caso de divergência, preservar o artefato, explicar a célula e propor
+   correção. Nunca repetir uma escrita automaticamente para gerar evidência.
+3. Comparar replays de decisões e recibos nas duas rotas antes de transferir
+   execução. Guardar compatibilidade com registros anteriores, bloquear replay
+   de efeito incerto e testar cancelamento antes e depois do despacho.
+4. Reverter a versão candidata em caso de regressão ou violação de escopo.
+   Preservar ledger, notas e configurações. Ausência de prova continua visível
+   mesmo após reversão. A decisão de promoção pertence ao operador.
+
+## Gate local
+
+Em c045f17, 1.663 testes Python aprovados, um pulado por privilégio de link
+simbólico. Smoke, vault, build, contrato e whitespace passaram. Código estável
+durante a rodada, CODE_READY e MAIN_READY verdadeiros. Quatro entradas de teste
+antes da limpeza, origem a investigar. PRODUCTION_READY falso. Permanecem
+cobertura nativa representativa, áudio humano e interrupções, consentimento
+para efeitos de interface, confirmação de revogação histórica de credenciais e
+revisão do escopo e dados da distribuição. O CI remoto de 094fde8 passou.
+A branch da Onda 0 foi validada apenas localmente.
+
+Descartadas duas execuções do gate. A primeira não carregava os arquivos .pth
+do ambiente Windows. A segunda detectou mudança nos arquivos durante o teste.
+O clone reutiliza dependências instaladas e o build foi executado via Node
+porque npm.cmd estava indisponível. Nenhuma credencial ou reserva foi versionada.
