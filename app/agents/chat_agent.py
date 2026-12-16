@@ -64,6 +64,15 @@ _FALSE_INCAPACITY = re.compile(
 LOCAL_READS = frozenset({"listar_pasta", "ler_arquivo", "ver_imagem", "buscar_arquivos", "buscar_no_cerebro",
                          "ler_nota_do_cerebro", "tarefas_recentes", RECALL})
 
+def _mcp_tool():
+    """Ferramenta MCP externa desta volta (None sem servidor aprovado e conectado). Falha nunca derruba a conversa."""
+    try:
+        from core.mcp_agent_tools import tool_definition
+        return tool_definition()
+    except Exception:
+        return None
+
+
 SYSTEM = """Você é o assistente do Creative AIx, um app de desktop no Windows que conversa com a pessoa e opera o computador dela por meio de agentes (Web, Desktop, Código, Dados, Arquivos e, quando ela pede pelo nome, Claude Code ou Codex).
 
 Como conversar
@@ -337,6 +346,9 @@ class ChatAgent:
         sees = caps.images and provider_of(self.model).kind == "anthropic"
         out = [t for t in TOOLS if (allow_actions or t["name"] not in (ACT, OPEN))
                and (self.context_hybrid or t["name"] != RECALL) and (sees or t["name"] != "ver_imagem")]
+        external = _mcp_tool()
+        if external:
+            out = out + [external]             # servidores MCP aprovados pela pessoa (só leitura, sob demanda)
         return out + [web_search_tool(self.model)] if self.web_search and web and server else out
 
     # ── prompt ───────────────────────────────────────────────────────
@@ -372,6 +384,13 @@ class ChatAgent:
         """Entrada da ferramenta conferida aqui: com eager_input_streaming a API nao valida mais o JSON."""
         if not isinstance(args, dict):
             return "argumentos devem ser um objeto"
+        from core.mcp_agent_tools import NAME as MCP_TOOL
+        if name == MCP_TOOL:
+            if not all(isinstance(args.get(k), str) and args.get(k) for k in ("servidor", "ferramenta")):
+                return "informe servidor e ferramenta"
+            if not isinstance(args.get("argumentos", {}), dict) or set(args) - {"servidor", "ferramenta", "argumentos"}:
+                return "argumentos deve ser um objeto"
+            return None
         schema = next((t["input_schema"] for t in TOOLS if t["name"] == name), None)
         if schema is None:
             return f"ferramenta desconhecida: {name}"
@@ -404,6 +423,9 @@ class ChatAgent:
                                            args.get("limite", 40))
         import mcp_server
         try:
+            from core import mcp_agent_tools
+            if name == mcp_agent_tools.NAME:
+                return mcp_agent_tools.call(args["servidor"], args["ferramenta"], args.get("argumentos") or {})
             if name == "buscar_no_cerebro":
                 return mcp_server.call_tool("brain_search", {"query": args["consulta"]})
             if name == "ler_nota_do_cerebro":
@@ -427,6 +449,7 @@ class ChatAgent:
             "buscar_no_cerebro": f"Consultando o Cérebro: {a.get('consulta', '')}",
             "ler_nota_do_cerebro": f"Lendo a nota {where('caminho')}",
             "tarefas_recentes": "Consultando as tarefas recentes",
+            "consultar_mcp": f"Consultando {a.get('servidor', '')}: {a.get('ferramenta', '')}",
         }.get(name, name)
 
     # ── laco ─────────────────────────────────────────────────────────

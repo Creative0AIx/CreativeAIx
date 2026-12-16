@@ -1,7 +1,7 @@
 # Evolução V2 — estado e plano de decisão
 
 Base de 15/12/2026 em desenvolvimento, 094fde8364d3c5a65a3cbbd5de55d2f5a65c0394.
-Onda 0 **implementado** para diagnóstico offline. Onda 1 **integrado no app**. Onda 2 **integrado no app** para os fluxos FILE e DATA validados. Ondas 3 a 6 em **não iniciado**
+Onda 0 **implementado** para diagnóstico offline. Onda 1 **integrado no app**. Onda 2 **integrado no app** para os fluxos FILE e DATA validados. Onda 3 **não iniciado**. Ondas 4, 5 e 6 com fatias **integrado no app** (branch desenvolvimento-chat, seção abaixo); nenhuma frente **provado**
 quanto às metas V2. Só marcar **integrado no app** após exercitar a interface e
 **provado** após comparação independente. A aprovação solicitada cobre a sequência
 técnica. Gastos, instalação de dependências, download de modelos, contas externas,
@@ -395,3 +395,27 @@ TypeScript, 129 testes da interface, verificação do build e Regression
 Shield passaram. O comparador reteve 12/12 sucessos determinísticos.
 Três rodadas nativas e uma confirmação após o ajuste de compatibilidade
 entregaram um único XLSX com os 22 itens esperados em cada rodada.
+
+## Ondas 4, 5 e 6 — primeiras fatias integradas (branch desenvolvimento-chat)
+
+Feito sobre a união de desenvolvimento (50521a2) com a branch do chat. Sem chamada paga: saldo V2 de US$ 10,00.
+Nenhuma frente desta seção está **provado**: as metas de promoção exigem tarefas inéditas, braços pareados e
+custo, e nada disso rodou. Cada fatia tem teste que falha sem a mudança, ou cobre o mecanismo novo de ponta a ponta.
+
+| Frente | Situação | O que a plataforma faz agora | Evidência | Falta para provar |
+| --- | --- | --- | --- | --- |
+| Data (Onda 4) | integrado no app | Linha de total vira =SUM conferido contra a soma das células; total errado do planejador é corrigido e registrado na evidência; moeda pelo cabeçalho; gráfico de pizza; total fora do gráfico | test_artifact_builder (4 novos casos); planilha real pelo MCP com total 3590 conferido | gabarito recalculado por motor de planilha; fórmulas entre abas, SUMIFS, validação |
+| Computação adaptativa (Onda 4, D) | integrado no app | Esforço por execução pela dificuldade do pedido (sinais do texto), um degrau a mais por falha observada (plano refeito, replanejamento), teto em código, efeito nunca desce; decisão no histórico e no painel Desempenho | test_compute_policy (9 casos); no histórico real, 14 de 68 pedidos seriam simples e 13 difíceis | curva custo × acerto contra a melhor configuração fixa (≥15% de economia), com braços pareados pagos |
+| Modelos (Onda 4) | integrado no app | Perfil por modelo medido no histórico: execuções, verificadas, custo por verificada, mediana e p95 | histórico real: sem modelo do app 29 execuções (US$ 0); opus-5-5 5 execuções, 1 verificada, US$ 0,37 por verificada; sonnet-5 3, 1 verificada, US$ 0,36 (amostras pequenas, tarefas diferentes, não comparáveis entre si) | mesma suíte em 3 modelos |
+| Workflows e Workflow Discovery (Onda 5) | integrado no app | Rotinas aprendidas aparecem em linguagem simples; a pessoa aprova uma candidata que já deu certo ou esquece qualquer uma (aba "Rotinas aprendidas") | test_learned_plans (2 novos); tela conferida na demonstração | reúso correto com parâmetros novos em tarefas inéditas; descoberta entre moldes diferentes |
+| RSI (Onda 5) | implementado | A orientação proposta cita as conferências que falharam e o motivo do verificador | test_rsi_attribution | melhoria promovida com confirmação em holdout novo |
+| MCP (Onda 6) | integrado no app | A conversa usa ferramentas de servidores MCP que a pessoa aprovou: só leitura, raízes de recurso, cota e revogação no host; a ferramenta só aparece com servidor conectado; esquema sob demanda no erro; resultado marcado como dado | test_mcp_agent_tools com servidor stdio real (4 casos) | conexão com servidor externo de terceiro autorizado pela pessoa; uso pelos agentes de execução além da conversa |
+
+Também nesta branch, fora das metas V2: correções do chat C1 a C9 e bateria real pelo MCP
+([retomada-2026-12-15.md](retomada-2026-12-15.md)).
+
+Não iniciado nestas ondas: Artefatos com revisão visual, Computer Use com modelo de estado, Chatbot longo, Voz
+com áudio real, Cognitive Replay além do contexto, Knowledge Evolution, Agent Curriculum, Collaboration Eval,
+A2A com parceiro real, Research Lab sem terminal, Panorama com navegação da falha à origem, livros da Biblioteca
+e prontidão para produção. Várias dependem de decisões e autorizações do dono (gasto em avaliações, conta de
+parceiro A2A, servidor MCP de terceiro).
