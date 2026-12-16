@@ -1326,4 +1326,14 @@ class BridgeCore(IntegrationBridge):
         return _to_json({
             "items": items[:200],
             "stats": history_store.stats(items),
+            "profiles": _model_profiles(items),
         })
+
+
+def _model_profiles(items):
+    """Custo por pedido verificado e tempo por modelo, medidos no histórico (painel Desempenho)."""
+    try:
+        from core.model_profiles import profiles
+        return profiles(items)
+    except Exception:
+        return []

@@ -15,7 +15,7 @@ WORKBOOK_SCHEMA = _object({'name': {'type': 'string'}, 'sheets': {'type': 'array
     'title': {'type': 'string'},
     'rows': {'type': 'array', 'items': {'type': 'array', 'items': {'anyOf': [
         {'type': kind} for kind in ('string', 'number', 'boolean', 'null')]}}},
-    'charts': {'type': 'array', 'items': _object({'type': {'type': 'string', 'enum': ['bar', 'line']},
+    'charts': {'type': 'array', 'items': _object({'type': {'type': 'string', 'enum': ['bar', 'line', 'pie']},
                                                'column': {'type': 'integer'}})}})}})
 _TEXT = {'type': 'string'}
 _TEXTS = {'type': 'array', 'items': _TEXT}

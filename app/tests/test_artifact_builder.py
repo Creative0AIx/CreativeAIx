@@ -61,6 +61,34 @@ class ArtifactTests(unittest.TestCase):
                 self.assertEqual(series.cat.numRef.f, "'Sales'!$A$2:$A$3")
             finally: wb.close()
 
+    def test_literal_total_becomes_checked_sum_formula(self):
+        """Onda 4 (Data): o total literal do planejador vira =SUM e é conferido contra a soma das células."""
+        from openpyxl import load_workbook
+        rows = [['Categoria', 'Valor (R$)'], ['Aluguel', 1800], ['Mercado', 950], ['Lazer', 400], ['Total', 3000]]
+        manifest = {'name': 'orc', 'sheets': [{'title': 'Orc', 'rows': rows, 'charts': [{'type': 'pie', 'column': 2}]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_workbook(manifest, tmp)
+            self.assertTrue(result['verified'], result)
+            self.assertEqual(result['evidence']['totals'],
+                             [{'sheet': 'Orc', 'cell': 'B5', 'expected': 3150, 'written': 3000, 'status': 'corrigido'}])
+            self.assertIn('corrigido', result['result'])
+            wb = load_workbook(result['artifacts']['files'][0])
+            try:
+                ws = wb['Orc']
+                self.assertEqual(ws['B5'].value, '=SUM(B2:B4)')
+                self.assertEqual(ws['B2'].number_format, '"R$" #,##0.00')
+                self.assertEqual(type(ws._charts[0]).__name__, 'PieChart')
+            finally: wb.close()
+        self.assertEqual(manifest['sheets'][0]['rows'][-1][1], 3000)     # o manifesto de quem chamou não muda
+
+    def test_correct_total_is_marked_ok_and_text_columns_are_left_alone(self):
+        from core.artifact_builder import reconcile_totals
+        manifest = {'name': 'x', 'sheets': [{'title': 'A', 'rows': [['Item', 'Qtd', 'Obs'], ['a', 2, 'x'], ['b', 3, 'y'],
+                                                                     ['Total', 5, '']]}]}
+        fixed, checks = reconcile_totals(manifest)
+        self.assertEqual(checks, [{'sheet': 'A', 'cell': 'B4', 'expected': 5, 'written': 5, 'status': 'ok'}])
+        self.assertEqual(fixed['sheets'][0]['rows'][-1], ['Total', '=SUM(B2:B3)', ''])
+
     def test_external_formulas_and_oversize_rejected(self):
         for formula in ('=HYPERLINK("https://example.com","x")', '=WEBSERVICE("https://example.com")', "='[other.xlsx]Sheet'!A1", '@SUM(A1:A2)', '=SUM(Other!A1:A2)'):
             manifest = self.workbook()

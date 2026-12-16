@@ -413,7 +413,8 @@ class AIClient:
             # API simplesmente nao cacheia — sem custo extra.
             params["system"] = [{"type": "text", "text": system,
                                  "cache_control": {"type": "ephemeral"}}]
-        level = effort_for(model, effort)
+        from core.compute_policy import effective
+        level = effort_for(model, effective(effort))
         if level:
             params["output_config"] = {"effort": level}
         if json_schema is not None:
@@ -501,7 +502,8 @@ class AIClient:
             params["system"] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
         if tools:
             params["tools"] = tools
-        level = effort_for(model, effort)
+        from core.compute_policy import effective
+        level = effort_for(model, effective(effort))
         if level:
             params["output_config"] = {"effort": level}
         start = time.time()

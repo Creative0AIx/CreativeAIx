@@ -85,7 +85,8 @@ def catalog() -> dict[str, Any]:
                       "converte nomes com espaço ou acento, ex.: \"Lista de Tarefas\" -> \"Lista_de_Tarefas\"). Não ponha "
                       "caminho no name: a pasta de entrega é a que a pessoa citou no pedido, e o app entrega lá.",
              "Planilha: charts[].column conta as colunas a partir de 1; a coluna 1 são os rótulos, então os valores "
-             "começam na 2. Todas as linhas da aba precisam ter pelo menos essa coluna.",
+             "começam na 2. Todas as linhas da aba precisam ter pelo menos essa coluna. Tipos: bar, line, pie. "
+             "Uma última linha \"Total\" vira =SUM conferido pelo app e fica fora do gráfico.",
                       "Cada subtarefa tem agent, task (o que ela faz, em português) e steps [{action, params}].",
                       "O app valida a forma e as políticas, mostra o plano para a pessoa aprovar e executa.",
                       "O app não chama modelo nesta execução: todo texto e conteúdo vem pronto no plano."]}

@@ -131,7 +131,7 @@ def validate_workbook(manifest):
         if not isinstance(charts, list) or len(charts) > 4:
             raise ValueError('Graficos invalidos.')
         for chart in charts:
-            if not isinstance(chart, dict) or chart.get('type') not in ('bar', 'line'):
+            if not isinstance(chart, dict) or chart.get('type') not in CHART_TYPES:
                 raise ValueError('Tipo de grafico invalido.')
             col = chart.get('column')
             if type(col) is not int or not 2 <= col <= min(len(row) for row in rows):
@@ -223,6 +223,55 @@ def build_project(manifest, root=None, folder=None):
 _TOTAL_ROW = re.compile(r'^\s*(?:sub)?tota(?:l|is)(?:\s+geral)?\s*:?\s*$|^\s*soma\s*:?\s*$', re.I)
 
 
+CHART_TYPES = ('bar', 'line', 'pie')
+_MONEY_HEADER = re.compile(r'(?:R\$|US\$|€|\b(?:valor|preço|preco|custo|receita|despesa|saldo|total)\b)', re.I)
+
+
+def _number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def reconcile_totals(manifest):
+    """Linha de total no fim de uma aba vira =SUM do intervalo acima, conferida contra a soma das células.
+
+    O valor literal escrito pelo planejador podia estar errado e a planilha saía "verificada" (o verificador
+    comparava com o próprio manifesto). Devolve (manifesto novo, conferências); a planilha continua viva no Excel.
+    """
+    from copy import deepcopy
+    from openpyxl.utils import get_column_letter
+    manifest, checks = deepcopy(manifest), []
+    for sheet in manifest['sheets']:
+        rows = sheet['rows']
+        if len(rows) < 4 or not _TOTAL_ROW.match(str(rows[-1][0] if rows[-1] else '')):
+            continue
+        last = len(rows)
+        for c in range(1, len(rows[-1])):
+            body = [row[c] if c < len(row) else None for row in rows[1:-1]]
+            numbers = [v for v in body if _number(v)]
+            if not numbers or len(numbers) < len([v for v in body if v not in (None, '')]):
+                continue                     # coluna com texto: não é soma
+            written, expected = rows[-1][c], round(math.fsum(numbers), 10)
+            if isinstance(written, str) and written.startswith('='):
+                continue                     # fórmula já escrita: o validador cuida dela
+            letter = get_column_letter(c + 1)
+            rows[-1][c] = f'=SUM({letter}2:{letter}{last - 1})'
+            checks.append({'sheet': sheet['title'], 'cell': f'{letter}{last}', 'expected': expected,
+                           'written': written if _number(written) else None,
+                           'status': 'ok' if _number(written) and abs(written - expected) <= 0.005 else 'corrigido'})
+    return manifest, checks
+
+
+def _money_columns(ws):
+    """Colunas de dinheiro pelo cabeçalho ("Valor (R$)", "Custo"): formato de moeda nas células numéricas."""
+    for c in range(2, ws.max_column + 1):
+        if _MONEY_HEADER.search(str(ws.cell(1, c).value or '')):
+            symbol = 'US$' if 'US$' in str(ws.cell(1, c).value) else ('€' if '€' in str(ws.cell(1, c).value) else 'R$')
+            for r in range(2, ws.max_row + 1):
+                cell = ws.cell(r, c)
+                if _number(cell.value) or (isinstance(cell.value, str) and cell.value.startswith('=')):
+                    cell.number_format = f'"{symbol}" #,##0.00'
+
+
 def _chart_last_row(ws):
     """Última linha do gráfico: a linha de total no fim fica de fora (uma barra "Total" achata as outras;
     planilha de orçamento real de 15/12/2026)."""
@@ -234,9 +283,10 @@ def _chart_last_row(ws):
 
 def build_workbook(manifest, root=None):
     validate_workbook(manifest)
+    manifest, totals = reconcile_totals(manifest)
     from openpyxl import Workbook, load_workbook
     from openpyxl.styles import Font, PatternFill
-    from openpyxl.chart import BarChart, LineChart, Reference
+    from openpyxl.chart import BarChart, LineChart, PieChart, Reference
     from openpyxl.utils import get_column_letter
     root = Path(root) if root is not None else _default_root()
     root.mkdir(parents=True, exist_ok=True)
@@ -257,8 +307,9 @@ def build_workbook(manifest, root=None):
             ws.auto_filter.ref = ws.dimensions
             for c in range(1, ws.max_column + 1):
                 ws.column_dimensions[get_column_letter(c)].width = min(60, max(12, max(len(str(ws.cell(r, c).value or '')) for r in range(1, ws.max_row + 1)) + 2))
+            _money_columns(ws)
             for i, spec in enumerate(sheet.get('charts', [])):
-                chart = BarChart() if spec['type'] == 'bar' else LineChart()
+                chart = {'bar': BarChart, 'line': LineChart, 'pie': PieChart}[spec['type']]()
                 last = _chart_last_row(ws)
                 chart.add_data(Reference(ws, min_col=spec['column'], max_col=spec['column'], min_row=1, max_row=last), titles_from_data=True)
                 chart.set_categories(Reference(ws, min_col=1, min_row=2, max_row=last))
@@ -277,7 +328,12 @@ def build_workbook(manifest, root=None):
                     verified = verified and ws.cell(r, c).value == (None if value == '' else value)
     finally:
         checked.close()
+    fixed = [t for t in totals if t['status'] == 'corrigido']
+    note = ''.join(f"\nTotal em {t['sheet']}!{t['cell']} corrigido: escrito {t['written']}, soma {t['expected']:g}; "
+                   "agora é fórmula." for t in fixed)
     return {'success': verified, 'verified': verified, 'status': 'succeeded' if verified else 'failed',
-            'result': 'Planilha criada; celulas, formulas e graficos conferidos. Formulas serao calculadas no Excel.\n' + str(path),
+            'result': 'Planilha criada; celulas, formulas e graficos conferidos. Formulas serao calculadas no Excel.'
+                      + note + '\n' + str(path),
             'artifacts': {'folder': str(folder), 'files': [str(path)]},
-            'evidence': {'verifier': 'filesystem', 'scope': 'workbook_structure_and_cells', 'path': str(path)}}
+            'evidence': {'verifier': 'filesystem', 'scope': 'workbook_structure_and_cells', 'path': str(path),
+                         'totals': totals}}

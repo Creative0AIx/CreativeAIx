@@ -9,6 +9,9 @@ import { fmtCost, fmtDuration, fmtTokens, type TaskState } from "../../lib/taskS
 import { shortModel } from "./ModelPicker";
 
 interface Stats { total: number; success_rate: number; total_cost_usd: number; avg_duration_ms: number }
+interface Profile { model: string; runs: number; verified: number; cost_per_verified: number | null; median_ms: number | null; small_sample: boolean }
+interface Compute { difficulty: string; shift: number; escalations: number; reason: string }
+interface HistoryItem { task?: string; compute?: Compute }
 
 function Metric({ icon, label, value }: { icon: IconName; label: string; value: string }) {
   return (
@@ -22,6 +25,8 @@ function Metric({ icon, label, value }: { icon: IconName; label: string; value: 
 export function TaskInsights({ s, now }: { s: TaskState; now: number }) {
   const [brain, setBrain] = useState("");
   const [stats, setStats] = useState<Stats | null>(null);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [compute, setCompute] = useState<Compute | null>(null);
 
   const refresh = () => {
     void Promise.all([core().call("getSettings"), core().call("providerStatus"), core().call("loadHistory")])
@@ -29,7 +34,10 @@ export function TaskInsights({ s, now }: { s: TaskState; now: number }) {
         const b = (settings as { chat_brain?: string }).chat_brain ?? "app";
         const strong = (status as { models?: { strong?: { chosen: string; default: string } } }).models?.strong;
         setBrain(b === "claude" ? "Claude · assinatura" : b === "codex" ? "Codex · assinatura" : shortModel(strong?.chosen || strong?.default || "") + " · API");
-        setStats((history as { stats?: Stats }).stats ?? null);
+        const h = history as { stats?: Stats; profiles?: Profile[]; items?: HistoryItem[] };
+        setStats(h.stats ?? null);
+        setProfiles(h.profiles ?? []);
+        setCompute(h.items?.[0]?.compute ?? null);
       })
       .catch(() => undefined);
   };
@@ -53,6 +61,12 @@ export function TaskInsights({ s, now }: { s: TaskState; now: number }) {
         <h3 className="text-xs font-medium uppercase tracking-[0.1em] text-fg-muted">Quem pensa</h3>
         <p className="mt-1 flex items-center gap-2 text-md text-fg"><Icon name="sparkle" size={14} className="text-accent-ink" /> {brain || "…"}</p>
         {s.planRoute && <p className="mt-1 text-sm text-fg-muted">Rota: {s.planRoute}</p>}
+        {compute && !s.busy && (
+          <p className="mt-1 text-sm text-fg-muted" title={compute.reason}>
+            Raciocínio: {compute.difficulty === "dificil" ? "pedido difícil" : compute.difficulty === "simples" ? "pedido simples" : "pedido normal"}
+            {compute.shift + compute.escalations !== 0 ? ` · ${compute.shift + compute.escalations > 0 ? "+" : ""}${compute.shift + compute.escalations} nível` : ""}
+          </p>
+        )}
       </section>
 
       <section>
@@ -96,6 +110,23 @@ export function TaskInsights({ s, now }: { s: TaskState; now: number }) {
           </ul>
         )}
       </section>
+
+      {profiles.length > 0 && (
+        <section>
+          <h3 className="text-xs font-medium uppercase tracking-[0.1em] text-fg-muted">Modelos no seu histórico</h3>
+          <ul className="mt-2 space-y-1.5">
+            {profiles.slice(0, 5).map((p) => (
+              <li key={p.model} className="text-sm text-fg-muted">
+                <span className="text-fg">{p.model === "sem modelo do app" ? "Sem modelo do app" : shortModel(p.model)}</span>
+                {` · ${p.verified}/${p.runs} verificados`}
+                {p.cost_per_verified !== null ? ` · ${fmtCost(p.cost_per_verified)} por verificado` : ""}
+                {p.median_ms !== null ? ` · ${fmtDuration(p.median_ms)} (mediana)` : ""}
+                {p.small_sample ? " · amostra pequena" : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {stats && stats.total > 0 && (
         <section>

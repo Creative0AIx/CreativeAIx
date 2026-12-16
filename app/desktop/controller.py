@@ -412,6 +412,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         repaired = run.recover_pending_plan(node, agent_name, agent_plan)
         if repaired is None:
             def propose_again():
+                from core.compute_policy import escalate
+                escalate("plano ilegível refeito")
                 replacement = agent_task
                 if run.pending_replanner is not None:
                     proposed = run.pending_replanner(node.id, agent_task)
@@ -607,6 +609,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 run.read_replanner = lambda observation, choices: choose_read_strategy(
                     self._ai_client, config.get_model("maestro"), observation, choices)
                 def replan_graph(objective, observation, choices):
+                    from core.compute_policy import escalate
+                    escalate("replanejamento após observação")
                     with budget_scope(budget):
                         proposed = choose_strategy(self._ai_client, config.get_model("maestro"),
                                                    objective, observation, choices)
@@ -637,9 +641,11 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             self._tls.queued_at, self._tls.phase_clock = None, clock
             from core.memory_types import access_scope
             from core.file_egress import scope as file_egress_scope
+            from core.compute_policy import scope as compute_scope
             with file_egress_scope(self.session, lambda question: self._wait_effect(question, False)), \
                     budget_scope(run.budget), activity_scope(trace), phase_scope(clock), access_scope(
-                    self.session.id, allow_personal=config.get('memory.allow_personal_retrieval', False) is True):
+                    self.session.id, allow_personal=config.get('memory.allow_personal_retrieval', False) is True), \
+                    compute_scope(task):
                 self._run_inner(task, dry_run, gen_report, run_id, run=run)
         except Exception as error:
             # Falha antes do try interno (registro, metricas): a tarefa termina com erro em vez de deixar o app
@@ -1598,6 +1604,10 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     metrics_before, self._ai_client.metrics)
                 from core.source_revision import current_revision
                 entry["revision"] = current_revision()       # versão exibida no Panorama
+                from core.compute_policy import current as compute_decision
+                decision = compute_decision()
+                if decision is not None and (entry.get("metrics") or {}).get("api_calls"):
+                    entry["compute"] = decision.to_dict()     # motivo do esforço (painel Desempenho)
                 try:
                     trace = getattr(self._tls, "cognitive_trace", None)
                     if trace is not None:
