@@ -99,9 +99,10 @@ PROMPT = (
     "   (digita e para). Use action_type='send_message' e o verbo enviar na task SO quando o pedido\n"
     "   disser enviar/mandar/responder. Enviar e decisao da pessoa (politica POL-009).\n"
     "6. PROIBIDO acoplar CODE + DESKTOP notepad/word com o codigo gerado.\n"
-    "   Se voce roteou para CODE, o CODE ja cria os arquivos e abre o\n"
-    "   VS Code. NUNCA crie uma subtask DESKTOP escrevendo o HTML/python\n"
-    "   no notepad/word como 'visualizacao'. Isso confunde o usuario.\n\n"
+    "   Se voce roteou para CODE, o CODE ja cria os arquivos. NUNCA crie uma subtask DESKTOP\n"
+    "   escrevendo o HTML/python no notepad/word como 'visualizacao'. Isso confunde o usuario.\n"
+    "7. So acrescente abrir (VS Code, navegador, pasta) quando a pessoa PEDIU abrir. Efeito que\n"
+    "   ninguem pediu nao entra na task; no fim o app oferece abrir.\n\n"
 
     "═══ EXEMPLOS ═══\n\n"
 

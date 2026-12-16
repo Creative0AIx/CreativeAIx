@@ -164,6 +164,18 @@ describe("taskReducer", () => {
     expect(s.steps).toEqual([{ kind: "note", n: -1, agent: "WEB", desc: "cuidado", state: "warn", result: "" }]);
   });
 
+  it("a failed step is not repeated as a warning note", () => {
+    // Chat real (15/12/2026): "Procurando *charlotte* em Desktop" aparecia com X e de novo como aviso
+    const s = run([
+      { type: "start", text: "x", dryRun: false, now: 0 },
+      ev("stepStart", { step: 1, total: 1, desc: "[CHAT] Procurando *charlotte* em Desktop" }),
+      ev("stepDone", { step: 1, total: 1, ok: false, result: "Erro: fora das pastas liberadas (nenhuma).", desc: "[CHAT] Procurando *charlotte* em Desktop" }),
+      ev("logEntry", { level: "WARN", agent: "CHAT", msg: "Procurando *charlotte* em Desktop: Erro: fora das pastas liberadas (nenhuma)." }),
+      ev("logEntry", { level: "WARN", agent: "CHAT", msg: "outro aviso" }),
+    ]);
+    expect(s.steps.map((x) => [x.kind, x.state])).toEqual([["step", "fail"], ["note", "warn"]]);
+  });
+
   it("does not reset the conversation while running", () => {
     const s = run([{ type: "start", text: "x", dryRun: false, now: 0 }, ev("phaseChanged", {}), { type: "newConversation" }]);
     expect(s.task).toBe("x");

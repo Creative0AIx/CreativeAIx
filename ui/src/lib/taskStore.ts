@@ -284,6 +284,10 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
       const level = str(p.level).toUpperCase();
       const msg = str(p.msg);
       if (!s.busy || (level !== "ERROR" && level !== "WARN") || msg.startsWith("Step falhou")) return s;
+      // O registro "rótulo: erro" de um passo que já aparece com falha não vira um segundo item (cada erro da
+      // conversa aparecia duas vezes: o passo com X e o mesmo texto como aviso)
+      if (s.steps.some((x) => x.kind === "step" && x.state === "fail" && msg.startsWith(x.desc) &&
+        (!x.result || msg.includes(x.result.slice(0, 60))))) return s;
       const note: Step = { kind: "note", n: -1, agent: str(p.agent), desc: msg, state: level === "ERROR" ? "fail" : "warn", result: "" };
       return { ...s, steps: [...s.steps, note] };
     }

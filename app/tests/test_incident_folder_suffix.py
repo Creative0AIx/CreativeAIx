@@ -118,5 +118,41 @@ class ContinueIsACodeChangeTests(unittest.TestCase):
                 self.assertFalse(_asks_to(_CHANGE, text))
 
 
+
+class AnsweredFolderReplacesAskedFolderTests(unittest.TestCase):
+    """Chat real (15/12/2026, C3): "C:\\...\\Creative AIx crie nessa pasta" era anexado ao pedido e o caminho antigo
+    continuava valendo, então a mesma pergunta voltava."""
+
+    def test_answer_with_existing_folder_replaces_the_missing_one(self):
+        from core.followup import with_answer
+        with tempfile.TemporaryDirectory() as folder:
+            target = os.path.join(folder, "Creative AIx")
+            os.mkdir(target)
+            task = r"abra no navegador o site em C:\Users\x\Desktop\site-charlotte-xyz (index.html)"
+            question = r"Não encontrei a pasta C:\Users\x\Desktop\site-charlotte-xyz. Confere o caminho para eu abrir a certa?"
+            merged = with_answer(task, question, target + " quero que voce mude de pasta, crie nessa pasta")
+            self.assertIn(target + " (index.html)", merged)
+            self.assertNotIn(r"Desktop\site-charlotte-xyz (index", merged.split(" — ")[0])
+
+    def test_answer_without_a_real_folder_keeps_the_request(self):
+        from core.followup import with_answer
+        task = r"abra a pasta C:\Users\x\Desktop\nao-existe-abc"
+        question = r"Não encontrei a pasta C:\Users\x\Desktop\nao-existe-abc. Confere o caminho para eu abrir a certa?"
+        merged = with_answer(task, question, r"C:\Users\x\tambem-nao-existe-abc")
+        self.assertTrue(merged.startswith(task))
+
+
+
+class UnrequestedOpenTests(unittest.TestCase):
+    """Chat real (15/12/2026, C7): o plano do site do interclasse terminava em "e abrir no VS Code" sem a pessoa
+    pedir. O prompt do Maestro afirmava que o CODE "abre o VS Code", o que não é mais verdade."""
+
+    def test_maestro_no_longer_says_code_opens_the_editor_and_forbids_unrequested_opens(self):
+        from agents.maestro import PROMPT
+        self.assertNotIn("abre o\n   VS Code", PROMPT)
+        self.assertNotIn("ja cria os arquivos e abre", PROMPT)
+        self.assertIn("So acrescente abrir (VS Code, navegador, pasta) quando a pessoa PEDIU abrir", PROMPT)
+
+
 if __name__ == "__main__":
     unittest.main()

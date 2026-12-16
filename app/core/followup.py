@@ -18,6 +18,7 @@ tipo desconhecido vira "new", tarefa vazia mantem a frase original.
 from __future__ import annotations
 
 import json
+import os
 import time
 import re
 import unicodedata
@@ -67,8 +68,32 @@ PENDING_TTL_S = 180
 ANSWER_MARK = " — resposta à pergunta "
 
 
+_MISSING_FOLDER = re.compile(r"Não encontrei a pasta (?P<path>[A-Za-z]:[\\/].*?)\. Confere")
+
+
 def with_answer(task: str, question: str, answer: str) -> str:
+    """Pedido original + resposta. Se a pergunta era por uma pasta que não existe e a resposta traz uma pasta que
+    existe, o caminho do pedido é trocado: antes a resposta era só anexada e o caminho antigo, primeiro no texto,
+    vencia ("C:\\...\\Creative AIx crie nessa pasta" voltava a "Não encontrei a pasta ...\\Desktop\\site-x")."""
+    missing = _MISSING_FOLDER.search(question or "")
+    folder = _answered_folder(answer) if missing else None
+    if folder and missing["path"] in task:
+        task = task.replace(missing["path"], folder)
     return f"{task}{ANSWER_MARK}\"{question}\": {answer}"
+
+
+def _answered_folder(answer: str) -> Optional[str]:
+    """A pasta que existe no começo da resposta ("C:\\x\\Projetos quero que crie aqui" -> "C:\\x\\Projetos")."""
+    from core.paths import extract_path, resolve_path
+    raw = extract_path(answer or "")
+    if not raw or not re.match(r"^[A-Za-z]:[\\/]", raw):
+        return None
+    words = raw.split(" ")
+    for size in range(len(words), 0, -1):
+        candidate = resolve_path(" ".join(words[:size]).rstrip(" ,.;:"))
+        if candidate and os.path.isdir(candidate):
+            return candidate
+    return None
 
 
 def answered_rounds(task: str) -> int:

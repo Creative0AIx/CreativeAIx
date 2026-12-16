@@ -449,8 +449,12 @@ class ChatAgent:
         scope = ReadScope.for_conversation(user_texts, files)
         # Pastas citadas pela pessoa + as que o app criou/abriu: unico lugar onde conteudo ativo abre pelo sistema
         from core.file_contracts import conversation_roots
+        created = [Path(r) for r in conversation_roots(session)]
         trusted = ReadScope.for_conversation(user_texts, files, include_home=False)
-        trusted.roots.extend(Path(r) for r in conversation_roots(session))
+        trusted.roots.extend(created)
+        # Ler o que o próprio app criou nesta conversa ("não achei a pasta do site") sem a pessoa citar o caminho.
+        # Só essas pastas: a pasta de saída inteira também guarda o Cérebro pessoal (chat real de 15/12/2026, C5).
+        scope.roots.extend(r for r in created if r not in scope.roots)
         context = app_context(session, model=self.model, effort=self.effort or "")
         content = f"<contexto_do_app>\n{context}\n</contexto_do_app>\n\n{said}"
         if task and task.strip() != said.strip():
