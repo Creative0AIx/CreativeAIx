@@ -98,6 +98,21 @@ class KnowledgeContextTests(unittest.TestCase):
             (self.root / 'personal/10 Agentes/Chat/Pessoal.md').write_text('Orçamento Nexo: 999999.', encoding='utf-8')
             self.assertNotIn('999999', self.brain.knowledge_packet('CHAT', 'orçamento Nexo').render())
 
+    def test_only_personal_notes_in_the_packet_ask_for_send_consent(self):
+        """Chat real (15/12/2026, C8): pedir um site travava pedindo consentimento para enviar a nota pessoal
+        "Sugeridas pelos agentes", que só tinha sido candidata (descartada por relevância) e nunca seria enviada."""
+        from core.file_egress import scope
+        session = Session()
+        with access_scope(session.id), scope(session):
+            self.brain.store.write('60 Aprendizados/Sugeridas.md', 'Site: conferir os links antes de entregar.')
+            packet = self.brain.knowledge_packet('CHAT', 'faça um site profissional sobre a gata Charlotte com design avançado')
+            self.assertEqual(packet.evidence, ())
+            self.assertFalse(getattr(session, 'local_file_sources', {}))
+            self.brain.store.write('60 Aprendizados/Nexo.md', 'Orçamento Nexo aprovado: 4200.')
+            packet = self.brain.knowledge_packet('CHAT', 'orçamento Nexo')
+        self.assertIn('4200', packet.render())
+        self.assertEqual([Path(p).name for p in session.local_file_sources], ['nexo.md'])
+
     def test_function_words_are_not_subject_evidence(self):
         self.note('Regiao do Windows', 'Ajuste a região e o formato das datas nas configurações; faz mais sentido aqui.')
         rel = self.note('Vendas', 'O gráfico das vendas por região usa a planilha Vendas 2026.')

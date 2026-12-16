@@ -154,5 +154,30 @@ class UnrequestedOpenTests(unittest.TestCase):
         self.assertIn("So acrescente abrir (VS Code, navegador, pasta) quando a pessoa PEDIU abrir", PROMPT)
 
 
+
+class ResolverDoesNotInventPlacesTests(unittest.TestCase):
+    """Chat real (15/12/2026, C9): o "Entendi:" acrescentava pasta e detalhes que a pessoa não disse, e o
+    executor tratava como restrição."""
+
+    def resolve(self, said, rewritten):
+        import json
+        from core.followup import resolve
+        from core.session import Session
+        session = Session()
+        session.add_turn("crie um site sobre a Charlotte", "crie um site sobre a Charlotte", "new", ["CODE"], True, "feito")
+        llm = lambda system, user: json.dumps({"kind": "new", "task": rewritten, "target": "none"})
+        return resolve(said, session, llm=llm)
+
+    def test_invented_folder_is_dropped(self):
+        out = self.resolve("agora faz outro sobre o interclasse",
+                           r"criar um site sobre o interclasse em C:\Users\x\Projetos\interclasse com React")
+        self.assertEqual(out["task"], "agora faz outro sobre o interclasse")
+
+    def test_folder_the_person_said_is_kept(self):
+        said = r"agora faz outro sobre o interclasse em C:\Users\x\Projetos"
+        out = self.resolve(said, r"criar um site sobre o interclasse em C:\Users\x\Projetos")
+        self.assertIn("criar um site sobre o interclasse", out["task"])
+
+
 if __name__ == "__main__":
     unittest.main()

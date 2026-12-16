@@ -307,7 +307,9 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
       const effect = !!p.effect;
       const closingEffect = !!s.review?.effect && !token;
       let steps = ((plan.steps as unknown[]) ?? []).map(str);
-      if (effect && p.spoken_code) steps = [...steps, `Por voz, diga: confirmo ${str(p.spoken_code)}`];
+      // Código falado só em pedido por voz: num pedido digitado ele parecia instrução e a pessoa digitava
+      // "confirmo 1 0 0 1" na conversa em vez de clicar em Confirmar (chat real de 15/12/2026, C8)
+      if (effect && p.voice && p.spoken_code) steps = [...steps, `Por voz, diga: confirmo ${str(p.spoken_code)}`];
       const phaseMsg = token ? "Aguardando sua aprovação" : closingEffect && s.busy ? "Executando" : s.phaseMsg;
       return { ...s, review: token ? { token, effect, summary: str(plan.summary), steps } : null, phaseMsg };
     }

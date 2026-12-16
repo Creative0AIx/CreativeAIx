@@ -273,6 +273,28 @@ class AnswerInResultTests(unittest.TestCase):
         self.assertNotIn("answer", _summary({"id": "2"}))
 
 
+class FollowSubmittedTaskTests(unittest.TestCase):
+    """Bateria real de 15/12/2026: run_task devolvia "submitted" e mandava usar task_result, que não aceitava o
+    número da tarefa nem esperava por ela (o cliente tinha de adivinhar pelo histórico)."""
+
+    def gateway(self, finished):
+        waits = []
+        gate = g.Gateway(FakeBridge(), FakeApprovals(True),
+                         history_wait=lambda run_id, s: waits.append((run_id, s)) or finished)
+        return gate, waits
+
+    def test_waits_for_the_given_run(self):
+        gate, waits = self.gateway({"id": "x", "run_id": 7, "success": True, "answer": "pronto"})
+        out = json.loads(gate.call("task_result", {"run_id": 7, "wait_seconds": 60}))
+        self.assertEqual((out["status"], out["answer"]), ("finished", "pronto"))
+        self.assertEqual(waits, [(7, 60)])
+
+    def test_still_running_says_so(self):
+        gate, _ = self.gateway(None)
+        out = json.loads(gate.call("task_result", {"run_id": 8, "wait_seconds": 5}))
+        self.assertEqual(out["status"], "running")
+
+
 class DirectoryModeTests(unittest.TestCase):
     def test_directory_mode_hides_generic_tools_and_all_tools_are_annotated(self):
         typed = {t["name"] for t in g.tool_definitions(generic=False)}

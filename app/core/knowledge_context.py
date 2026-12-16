@@ -115,6 +115,11 @@ class KnowledgePacket:
         return result if (rows or self.conflicts) and len(result.encode('utf-8')) <= max_bytes else ''
 
 
+def _title(rel):
+    from core.brain_store import _title_of
+    return _title_of(rel)
+
+
 def retrieve_knowledge(store, query, *, agent, limit=4):
     """A busca e os trechos usam o mesmo lote; uma troca de pasta invalida o pacote inteiro."""
     if not _terms(query) or limit <= 0:
@@ -141,12 +146,16 @@ def _retrieve_knowledge(store, query, *, agent, limit=4):
     byte_cap = min(3000, byte_cap) if type(byte_cap) is int and byte_cap >= 512 else 3000
     excerpt_cap = min(450 if strategy == 'compact' else 900, byte_cap)
     accept = lambda rel, text: _accepted(rel, text, agent)
-    matches = store.search_memory(query, limit=MAX_CANDIDATES, accept=accept)
+    # Ranquear e descartar não é enviar: candidatos são lidos sem entrar no inventário de consentimento; só as
+    # notas pessoais que ficam no pacote são registradas no fim (antes, toda nota pessoal candidata, até as
+    # descartadas por relevância, pedia autorização de envio: chat real de 15/12/2026, C8)
+    matches = store.search_memory(query, limit=MAX_CANDIDATES, accept=accept, ranking_only=True)
     candidates, facts = [], {}
     for position, match in enumerate(matches, 1):
-        text = store.read_memory(match['rel'])
+        text = store.read_memory(match['rel'], track=False)
         if not text or not accept(match['rel'], text):
             continue
+        match = {**match, 'title': match.get('title') or _title(match['rel'])}
         body = _body(text)
         overlap = len(want & _terms(match['title'] + ' ' + body))
         coverage = overlap / len(want)
@@ -180,6 +189,11 @@ def _retrieve_knowledge(store, query, *, agent, limit=4):
         if fingerprint in seen:
             continue
         seen.add(fingerprint)
+        if row['layer'] != 'base':
+            # Relida com registro: a mesma versão que foi ranqueada, ou fica de fora
+            current = store.read_memory(row['source'])
+            if not current or hashlib.sha256(current.encode()).hexdigest() != row['sha256']:
+                continue
         evidence.append({key: row[key] for key in ('source', 'title', 'excerpt', 'sha256', 'layer', 'memory_kind')})
         if len(evidence) == limit:
             break

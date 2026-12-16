@@ -49,6 +49,18 @@ class ArtifactTests(unittest.TestCase):
                 self.assertEqual(len(wb['Sales']._charts), 1)
             finally: wb.close()
 
+    def test_chart_leaves_the_total_row_out(self):
+        """Planilha de orçamento real (15/12/2026): a barra "Total" entrava no gráfico e achatava as outras."""
+        from openpyxl import load_workbook
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_workbook(self.workbook(), tmp)
+            wb = load_workbook(result['artifacts']['files'][0])
+            try:
+                series = wb['Sales']._charts[0].series[0]
+                self.assertEqual(series.val.numRef.f, "'Sales'!$B$2:$B$3")
+                self.assertEqual(series.cat.numRef.f, "'Sales'!$A$2:$A$3")
+            finally: wb.close()
+
     def test_external_formulas_and_oversize_rejected(self):
         for formula in ('=HYPERLINK("https://example.com","x")', '=WEBSERVICE("https://example.com")', "='[other.xlsx]Sheet'!A1", '@SUM(A1:A2)', '=SUM(Other!A1:A2)'):
             manifest = self.workbook()

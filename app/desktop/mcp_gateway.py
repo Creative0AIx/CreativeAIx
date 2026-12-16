@@ -176,8 +176,10 @@ def _all_tools() -> list[dict]:
              {"agent": {"type": "string", "enum": ["claude", "codex"]}, "folder": text, "prompt": text,
               "wait_seconds": seconds}, ["agent", "folder", "prompt"], False),
         tool("task_result", "Resultado das últimas tarefas",
-             "Últimas execuções registradas no app (estado, erro, arquivos, custo).",
-             {"limit": {"type": "integer", "minimum": 1, "maximum": 20}}, [], True),
+             "Últimas execuções registradas no app (estado, erro, arquivos, custo, resposta). Com run_id (devolvido "
+             "por run_task quando a tarefa ainda roda), traz só ela e espera até wait_seconds pelo fim.",
+             {"limit": {"type": "integer", "minimum": 1, "maximum": 20},
+              "run_id": {"type": "integer", "minimum": 1, "maximum": 1000000}, "wait_seconds": seconds}, [], True),
         tool("agents_catalog", "Catálogo dos agentes do app",
              "Agentes do Creative AIx (FILE, DATA, CODE, WEB, DESKTOP, EXTCODE), as ações que cada um executa, os "
              "parâmetros e os esquemas de planilha, documento e projeto. Use antes de agents_run_plan.",
@@ -296,9 +298,22 @@ class Gateway:
             self._approve("Um agente conectado por MCP quer criar uma nota no Cérebro.",
                           ["Nota: " + args["path"], "Início: " + args["text"][:300]])
             return self._invoke("brainCreate", [args["path"], args["text"]])
+        if args.get("run_id"):
+            return self._one_result(args["run_id"], args.get("wait_seconds", 0))
         from desktop import history_store
         rows = history_store.list_all(limit=args.get("limit", 5))
         return _fit({"tasks": [_summary(row) for row in rows]})
+
+    def _one_result(self, run_id, wait_seconds):
+        """Acompanhar a tarefa que run_task devolveu como "submitted" sem varrer o histórico nem repetir o pedido."""
+        if wait_seconds and self._history_wait is not None:
+            entry = self._history_wait(run_id, min(int(wait_seconds), WAIT_MAX_S))
+        else:
+            from desktop import history_store
+            entry = next((row for row in history_store.list_all(limit=20) if row.get("run_id") == run_id), None)
+        if entry is None:
+            return _fit({"status": "running", "run_id": run_id, "hint": "Ainda não terminou; chame de novo com wait_seconds."})
+        return _fit({"status": "finished", **_summary(entry)})
 
     def _approve(self, summary, steps):
         if not self.approvals.ask(summary, steps):

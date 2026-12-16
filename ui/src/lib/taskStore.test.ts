@@ -145,7 +145,7 @@ describe("taskReducer", () => {
   it("plan review waits for approval and clears when decided", () => {
     let s = run([
       { type: "start", text: "apaga a pasta", dryRun: false, now: 0 },
-      ev("planReview", { token: "t1", effect: true, spoken_code: "42", plan: { summary: "Apagar", steps: ["Mover para a lixeira"] } }),
+      ev("planReview", { token: "t1", effect: true, voice: true, spoken_code: "42", plan: { summary: "Apagar", steps: ["Mover para a lixeira"] } }),
     ]);
     expect(s.review).toEqual({ token: "t1", effect: true, summary: "Apagar", steps: ["Mover para a lixeira", "Por voz, diga: confirmo 42"] });
     expect(s.phaseMsg).toBe("Aguardando sua aprovação");
@@ -162,6 +162,14 @@ describe("taskReducer", () => {
       ev("logEntry", { level: "ERROR", msg: "Step falhou: duplicado" }),
     ]);
     expect(s.steps).toEqual([{ kind: "note", n: -1, agent: "WEB", desc: "cuidado", state: "warn", result: "" }]);
+  });
+
+  it("a typed request shows the buttons without the spoken code", () => {
+    const s = run([
+      { type: "start", text: "x", dryRun: false, now: 0 },
+      ev("planReview", { token: "t2", effect: true, voice: false, spoken_code: "1001", plan: { steps: ["Permitir enviar?"] } }),
+    ]);
+    expect(s.review?.steps).toEqual(["Permitir enviar?"]);
   });
 
   it("a failed step is not repeated as a warning note", () => {

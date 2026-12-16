@@ -142,6 +142,9 @@ Regras:
 - Texto a escrever sem tema ("escreva um texto") → task pede um texto curto coerente com a conversa; se não
   houver tema nenhum, um texto curto e neutro. Não pergunte.
 - Nunca invente itens, URLs ou nomes que não estejam no contexto.
+- task completa REFERÊNCIAS ("isso", "o mesmo", "outro"), não o pedido: não acrescente pasta, caminho,
+  tecnologia, biblioteca, formato, quantidade ou estilo que a pessoa não disse. O executor escolhe o que
+  faltar; detalhe inventado aqui vira exigência lá.
 - O executor NÃO vê a conversa: quando a fala aponta para um conteúdo anterior ("a mesma mensagem",
   "esse texto", "o que eu disse", "aquela busca"), COPIE o conteúdo literal do CONTEXTO (linha
   "conteudo:") para o pedido, já com as mudanças pedidas (ex.: "coloca bom dia no começo" → a mensagem
@@ -269,6 +272,19 @@ def from_hint(said: str, session: Session, hint: Optional[dict]) -> Optional[dic
     return {"kind": kind, "task": said, "target": target, "answer": "", "question": "", "via": "voz"}
 
 
+_PLACE = re.compile(r"[A-Za-z]:[\\/][^\s\"'<>|,;]*|https?://[^\s\"'<>]+|www\.[^\s\"'<>]+")
+
+
+def _invented_places(task: str, said: str, context: str) -> bool:
+    """O pedido reescrito cita pasta, arquivo ou endereço que ninguém disse nem aparece no contexto?"""
+    known = _norm(said + "\n" + context).replace("/", "\\")
+    for place in _PLACE.findall(task or ""):
+        place = _norm(place.rstrip(".:)")).replace("/", "\\")
+        if place and place not in known:
+            return True
+    return False
+
+
 def resolve(said: str, session: Session,
             llm: Optional[Callable[[str, str], str]] = None) -> dict:
     """-> {"kind", "task", "target", "answer", "question", "via"}"""
@@ -392,6 +408,10 @@ def resolve(said: str, session: Session,
     if target and session.target(target) is None:
         target = None                      # alvo inventado: nao continua em nada
     task = str(d.get("task") or "").strip() or said
+    if _invented_places(task, said, user):
+        # Caminho ou endereço que não está na fala nem no contexto vira restrição real no executor ("criar em
+        # C:\\Projetos\\site" sem a pessoa dizer). O pedido segue com a fala dela (chat real de 15/12/2026, C9).
+        task = said
     out = {**base, "kind": kind, "task": task, "target": target, "via": "llm",
            "answer": str(d.get("answer") or "").strip(),
            "question": str(d.get("question") or "").strip()}

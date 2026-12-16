@@ -220,6 +220,18 @@ def build_project(manifest, root=None, folder=None):
             'evidence': {'verifier': 'filesystem', 'checks': hashes, 'scope': 'artifact_content'}}
 
 
+_TOTAL_ROW = re.compile(r'^\s*(?:sub)?tota(?:l|is)(?:\s+geral)?\s*:?\s*$|^\s*soma\s*:?\s*$', re.I)
+
+
+def _chart_last_row(ws):
+    """Última linha do gráfico: a linha de total no fim fica de fora (uma barra "Total" achata as outras;
+    planilha de orçamento real de 15/12/2026)."""
+    last = ws.max_row
+    if last > 3 and _TOTAL_ROW.match(str(ws.cell(last, 1).value or '')):
+        return last - 1
+    return last
+
+
 def build_workbook(manifest, root=None):
     validate_workbook(manifest)
     from openpyxl import Workbook, load_workbook
@@ -247,8 +259,9 @@ def build_workbook(manifest, root=None):
                 ws.column_dimensions[get_column_letter(c)].width = min(60, max(12, max(len(str(ws.cell(r, c).value or '')) for r in range(1, ws.max_row + 1)) + 2))
             for i, spec in enumerate(sheet.get('charts', [])):
                 chart = BarChart() if spec['type'] == 'bar' else LineChart()
-                chart.add_data(Reference(ws, min_col=spec['column'], max_col=spec['column'], min_row=1, max_row=ws.max_row), titles_from_data=True)
-                chart.set_categories(Reference(ws, min_col=1, min_row=2, max_row=ws.max_row))
+                last = _chart_last_row(ws)
+                chart.add_data(Reference(ws, min_col=spec['column'], max_col=spec['column'], min_row=1, max_row=last), titles_from_data=True)
+                chart.set_categories(Reference(ws, min_col=1, min_row=2, max_row=last))
                 ws.add_chart(chart, f'{get_column_letter(ws.max_column + 2)}{i * 16 + 2}')
         wb.save(path)
     finally:
