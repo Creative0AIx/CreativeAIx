@@ -586,3 +586,33 @@ Total reconciliado da campanha US$ 0,426617. Saldo US$ 9,573383.
 Foram 438 reservas liquidadas, sem custo desconhecido. O conjunto foi
 elaborado para esta avaliação e não certifica generalização para
 navegação pública, microfone humano ou integrações externas.
+
+## Ondas 2 e 3 — conferência WEB e edição pela proveniência
+
+Na leitura literal de uma URL explícita, o verificador reabre a árvore
+de acessibilidade da mesma janela e confere novamente a URL e o trecho
+entregue. O objetivo exige o recibo dessa segunda leitura e confere os
+hashes do pedido e da resposta. Mudanças de janela, endereço ou conteúdo
+invalidam a prova. A troca de foco conta como efeito de desktop e exige
+revisão quando a interrupção deixa o efeito sem confirmação.
+
+No replay do Panorama, a referência de uma nota Markdown em evento de
+memória abre a nota no Cérebro, onde a edição segue pelo editor existente.
+Referências que não são caminhos relativos do cofre aparecem como texto.
+A prova nativa executou o replay, abriu a nota referenciada e conferiu
+seu conteúdo no editor. A prova nativa de retomada de leitura também
+passou, junto com as sondas de acessibilidade, síntese SAPI e OCR.
+
+A repetição com Haiku 4.5 manteve a matriz congelada de 48 tentativas.
+O braço com fontes obteve 11/12 no DATA e 12/12 no CODE. O braço sem
+fontes obteve 0/24. Foram 45 artefatos renderizados e US$ 0,112538
+de custo. Essa repetição mede estabilidade do resultado na mesma
+amostra de avaliação.
+
+Na Onda 2, continuam pendentes a migração dos adaptadores legados com
+efeitos externos e uma amostra independente de tarefas longas para medir
+a meta de retomada. Na Onda 3, o ganho medido cobre as famílias avaliadas,
+com a validação de skills e memória ainda concentrada nas rotas que a
+matriz exercita. A autonomia em navegação pública e voz humana entra
+na Onda 4. A integração real com serviços e agentes externos entra
+na Onda 6.

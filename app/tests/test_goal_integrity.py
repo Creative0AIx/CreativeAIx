@@ -98,3 +98,28 @@ class GoalIntegrityTests(unittest.TestCase):
         for dependencies in ([1, 1], [True], [3], [0]):
             with self.assertRaises(ValueError):
                 TaskSchedule([{}, {}, {"requires": dependencies}], set())
+
+class BoundBrowserReadTests(unittest.TestCase):
+    def test_only_the_requested_stable_excerpt_can_complete_the_web_goal(self):
+        from unittest.mock import patch
+        from core.automation import AutomationEngine
+
+        url = "https://fixture.invalid/relatorio"
+        observed = {"ok": True, "title": "Relatório", "url": url, "window": 71,
+                    "text": "Trecho observado.", "links": [], "blocked": None}
+        for change in ({}, {"window": 72}, {"url": url + "-outra"}, {"text": "Novo conteúdo."}):
+            with self.subTest(change=change):
+                run = RunContext(f'Leia a página "{url}"', lambda: False)
+                engine = AutomationEngine()
+                engine.current_agent, engine.authorized_task = "WEB", run.goal
+                engine.should_stop = lambda: False
+                with patch("core.browser_uia.read", side_effect=[observed, {**observed, **change}]) as reader, patch(
+                        "core.action_logger.log_action"):
+                    result = execute(run, "WEB", "browser_read", {},
+                                     lambda args: engine.execute("browser_read", args))
+                self.assertEqual(reader.call_count, 2)
+                self.assertEqual(reader.call_args.kwargs["expected_window"], 71)
+                self.assertEqual(assess(run, result["success"]).goal_verified, not change)
+                if not change:
+                    self.assertEqual(result["evidence_level"], 3)
+                    self.assertEqual(result["independent_check"]["method"], "browser_bound_url_and_excerpt")

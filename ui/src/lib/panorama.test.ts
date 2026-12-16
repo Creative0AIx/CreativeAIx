@@ -109,3 +109,13 @@ describe("distribuição", () => {
     for (const p of pts) expect(Math.hypot(...p)).toBeCloseTo(50, 0);
   });
 });
+
+it("opens only relative Markdown notes from memory provenance", async () => {
+  const { isVaultNoteRef } = await import("./panorama");
+  expect(isVaultNoteRef("10 Agentes/Data/Nota.md")).toBe(true);
+  expect(isVaultNoteRef("Nota.md")).toBe(true);
+  for (const ref of ["../nota.md", "/nota.md", "C:/nota.md", "https://x/nota.md",
+                     "Pasta\\nota.md", "Pasta//nota.md", "Pasta/arquivo.pdf"]) {
+    expect(isVaultNoteRef(ref)).toBe(false);
+  }
+});

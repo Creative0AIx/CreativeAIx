@@ -25,7 +25,7 @@ from core.task_ledger import LedgerUnavailable, replay
 
 READ_ONLY = frozenset({
     "wait", "wait_for_window", "wait_for_element", "screenshot", "vision_analyze", "vision_verify",
-    "list_files", "find_files", "read_file", "browser_read", "web_read", "focus_window",
+    "list_files", "find_files", "read_file", "browser_read", "web_read",
 })
 _GRAPH_KEYS = ("agent", "task", "params", "depends_on", "requires", "original_task", "removed", "patched")
 _COMMAND = re.compile(r"/retomar-tarefa (\d{8}_\d{6}_[0-9a-f]{4})")

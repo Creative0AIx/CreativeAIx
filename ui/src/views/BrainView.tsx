@@ -92,7 +92,7 @@ let cachedSuggestions: Suggestion[] = [];
 // Pasta aberta na arvore: sair do Cerebro e voltar retoma o mesmo lugar
 let cachedBranch = "";
 
-export function BrainView() {
+export function BrainView({ initialNote }: { initialNote?: string }) {
   const [ov, setOv] = useState<Overview | null>(cachedOverview);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -173,6 +173,14 @@ export function BrainView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [dirty, note, filter],
   );
+
+  const initialOpened = useRef("");
+  useEffect(() => {
+    if (initialNote && initialOpened.current !== initialNote) {
+      initialOpened.current = initialNote;
+      void open(initialNote);
+    }
+  }, [initialNote, open]);
 
   const openByTitle = (title: string) => {
     const hit = ov?.notes.find((n) => fold(n.title) === fold(title));

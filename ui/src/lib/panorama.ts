@@ -378,3 +378,9 @@ export function traceLit(events: import("./cognitive").CognitiveEvent[], scene: 
   const outcome = event.status === "verified" ? "ok" : ["failed", "blocked", "uncertain"].includes(event.status) ? "fail" : "";
   return { nodes, working, path, outcome };
 }
+
+export function isVaultNoteRef(ref: string): boolean {
+  const parts = ref.split("/");
+  return ref.length <= 160 && /\.md$/i.test(ref) && !/[:\\\x00-\x1f]/.test(ref)
+    && parts.every((part) => part.length > 0 && !part.startsWith(".") && !part.endsWith("."));
+}

@@ -10,10 +10,10 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | --- | --- | ---: | ---: | ---: |
 | CODE | `agents/code_agent.py` | 6 | 5 | 5 |
 | DATA | `agents/data_agent.py` | 3 | 2 | 2 |
-| DESKTOP | `agents/desktop_agent.py` | 22 | 15 | 0 |
+| DESKTOP | `agents/desktop_agent.py` | 22 | 16 | 0 |
 | EXTCODE | `agents/extcode_agent.py` | 2 | 1 | 0 |
 | FILE | `agents/file_agent.py` | 9 | 5 | 4 |
-| WEB | `agents/web_agent.py` | 13 | 8 | 0 |
+| WEB | `agents/web_agent.py` | 13 | 9 | 0 |
 
 ## Agentes sem ferramentas próprias
 
@@ -43,7 +43,7 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | DESKTOP | `blank_document` | efeito | condicional (host) | não | só com recibo; senão revisão |
 | DESKTOP | `click` | efeito | condicional (host) | não | só com recibo; senão revisão |
 | DESKTOP | `close_app` | efeito | condicional (host) | não | só com recibo; senão revisão |
-| DESKTOP | `focus_window` | leitura | - | não | roda de novo |
+| DESKTOP | `focus_window` | efeito | - | não | só com recibo; senão revisão |
 | DESKTOP | `hotkey` | efeito | condicional (host) | não | só com recibo; senão revisão |
 | DESKTOP | `open_app` | efeito | condicional (host) | não | só com recibo; senão revisão |
 | DESKTOP | `open_in_editor` | efeito | condicional (host) | não | só com recibo; senão revisão |
@@ -71,9 +71,9 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | FILE | `read_file` | leitura | sim | sim (só pastas do pedido) | roda de novo |
 | FILE | `wait` | leitura | - | sim | roda de novo |
 | WEB | `browser_click` | efeito | condicional (host) | não | só com recibo; senão revisão |
-| WEB | `browser_read` | leitura | - | sim | roda de novo |
+| WEB | `browser_read` | leitura | sim | sim | roda de novo |
 | WEB | `browser_task` | efeito | condicional (host) | não | só com recibo; senão revisão |
-| WEB | `focus_window` | leitura | - | não | roda de novo |
+| WEB | `focus_window` | efeito | - | não | só com recibo; senão revisão |
 | WEB | `open_url` | efeito | condicional (host) | não | só com recibo; senão revisão |
 | WEB | `wait` | leitura | - | sim | roda de novo |
 | WEB | `wait_for_window` | leitura | - | não | roda de novo |
@@ -86,7 +86,7 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 
 ## Lacunas conhecidas
 
-0 ações com efeito não têm verificador independente implementado; 25 têm observador condicional do host.
+2 ações com efeito não têm verificador independente implementado; 25 têm observador condicional do host.
 Para as ações sem verificador, a conferência é a do próprio
 executor ou a observação da interface (receptor, título, árvore UIA), não uma segunda leitura do
 estado final feita fora do handler.
@@ -142,5 +142,7 @@ Sem pós-condição independente, não liberar aprendizado E3/E4 nem retomada au
 
 | Agente / ação | Recurso e risco | Autorização | Estado anterior → posterior e evidência exigida | Reconciliação / liberação |
 | --- | --- | --- | --- | --- |
+| DESKTOP / `focus_window` | processo, janela, aba, conta, documento e elemento; risco depende do efeito real | pedido, escopo e política; confirmação quando sensível | alvo e conteúdo vinculados → pós-condição estruturada e recibo correlacionado à intenção | observador confiável específico; sem prova mantém revisão, sem repetição automática |
+| WEB / `focus_window` | processo, janela, aba, conta, documento e elemento; risco depende do efeito real | pedido, escopo e política; confirmação quando sensível | alvo e conteúdo vinculados → pós-condição estruturada e recibo correlacionado à intenção | observador confiável específico; sem prova mantém revisão, sem repetição automática |
 
 A ausência de VM não bloqueia fixtures locais. Operações reais de comunicação, financeiras e em contas pessoais continuam fora deste inventário de validação.

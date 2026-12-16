@@ -210,7 +210,7 @@ class RunContext:
             if action == 'create_workbook':
                 effective['_requested_grades'] = self._requested_grades
                 effective['_source_request'] = self._original_goal
-            if action == 'create_source_report':
+            if action == 'create_source_report' or (action == 'browser_read' and self.contract.intent == 'read_web'):
                 effective['_source_request'] = self._original_goal
             if action == 'delete_file':
                 from core.automation_files import expand

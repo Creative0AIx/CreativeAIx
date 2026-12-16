@@ -80,6 +80,14 @@ class AnalyzeTests(unittest.TestCase):
         self.assertFalse(plan.resumable)
         self.assertIn("sem resultado conhecido", plan.reason)
 
+    def test_focus_change_is_not_replayed_after_an_uncertain_dispatch(self):
+        run = Crash(self.ledger)
+        run.node(1)
+        run.started(1, "focus_window")
+        resume = run.crash()
+        self.assertFalse(resume.resumable)
+        self.assertIn("focus_window", resume.reason)
+
     def test_crash_during_read_reruns_the_read(self):
         run = Crash(self.ledger)
         run.node(1)

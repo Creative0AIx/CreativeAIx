@@ -568,6 +568,12 @@ def read(max_chars: int = 1500, max_links: int = 15, *, expected_url: str = "", 
             "blocked": blocked_reason(url, text)}
 
 
+def format_read_result(observed: dict) -> str:
+    links = "\n".join(f"- {item['name']}: {item['url']}" for item in observed["links"][:10])
+    text = f"🌐 {observed['title']}\n{observed['url']}\n{observed['text']}"
+    return text + (f"\nLinks:\n{links}" if links else "")
+
+
 def _signature(win) -> tuple:
     try:
         return (win.window_text(), current_url(win))

@@ -155,6 +155,16 @@ def assess(run, success, *, skipped=False, stop_reason=None):
             proven = (row.get("action") == "read_file" and check.get("complete") is True
                       and check.get("identity") is not None
                       and check["identity"] == file_identity(goal.resource))
+        elif goal.intent == "read_web" and len(meaningful) == 1:
+            import hashlib
+            row = meaningful[0]
+            check = row.get("independent_check") or {}
+            text = row.get("result")
+            proven = (row.get("action") == "browser_read" and check.get("method") == "browser_bound_url_and_excerpt"
+                      and check.get("complete") is True
+                      and check.get("resource") == hashlib.sha256(goal.resource.encode("utf8")).hexdigest()
+                      and isinstance(text, str)
+                      and check.get("excerpt_sha256") == hashlib.sha256(text.encode("utf8")).hexdigest())
         elif goal.intent == "deliver_artifact" and len(run.exported) == 1:
             from core.inventory_plan import parse as inventory_request
             proof = run.exported[0]
@@ -195,5 +205,5 @@ def admit(task, subtasks, run):
             or any(r.get("run_id") != run.task_id for r in run.evidence)):
         return False
     agents = tuple(s.get("agent") for s in subtasks)
-    expected = {"read_file": ("FILE",), "document_workbook": ("FILE", "DATA"), 'native_file': ('FILE',)}
+    expected = {"read_file": ("FILE",), "read_web": ("WEB",), "document_workbook": ("FILE", "DATA"), 'native_file': ('FILE',)}
     return agents == expected.get(run.contract.intent) and assess(run, True).goal_verified
