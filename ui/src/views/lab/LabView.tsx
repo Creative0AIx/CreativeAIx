@@ -11,6 +11,7 @@ import { AgentSpec } from "./AgentSpec";
 import { AgentErrors, AgentRoute, AgentSkills } from "./AgentWork";
 import { Experiments } from "./Experiments";
 import { ScientificHistory } from "./ScientificHistory";
+import { ReplayFidelity } from "./ReplayFidelity";
 import { AgentList, LabHub, type LabArea } from "./LabHub";
 import { AgentKnowledge } from "./AgentKnowledge";
 import { HarnessPanorama } from "./HarnessPanorama";
@@ -195,7 +196,8 @@ export function LabView() {
                   options={[{ value: "comparar", label: "Comparar versões" }, { value: "evidencias", label: "Evidências" }]} />
               </div>
               <div className="lab-editor-panel">
-                <><ScientificHistory key={"science-" + agent} agent={agent} />
+                <><ReplayFidelity />
+                <ScientificHistory key={"science-" + agent} agent={agent} />
                 <Experiments key={agent} agent={agent} evidence={evidence} onEvidence={() => setEvidence(true)} onExperiments={() => setEvidence(false)} /></>
               </div>
             </>}

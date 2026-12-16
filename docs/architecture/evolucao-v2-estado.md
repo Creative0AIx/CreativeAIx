@@ -414,8 +414,27 @@ custo, e nada disso rodou. Cada fatia tem teste que falha sem a mudança, ou cob
 Também nesta branch, fora das metas V2: correções do chat C1 a C9 e bateria real pelo MCP
 ([retomada-2026-12-15.md](retomada-2026-12-15.md)).
 
-Não iniciado nestas ondas: Artefatos com revisão visual, Computer Use com modelo de estado, Chatbot longo, Voz
-com áudio real, Cognitive Replay além do contexto, Knowledge Evolution, Agent Curriculum, Collaboration Eval,
-A2A com parceiro real, Research Lab sem terminal, Panorama com navegação da falha à origem, livros da Biblioteca
-e prontidão para produção. Várias dependem de decisões e autorizações do dono (gasto em avaliações, conta de
-parceiro A2A, servidor MCP de terceiro).
+### Segunda rodada (revisão de código e frentes pendentes)
+
+Revisão do código das ondas 4 a 6 achou três defeitos, corrigidos com teste de regressão: `task_result` podia
+devolver a execução de mesmo número de uma sessão anterior; a conferência de totais somava coluna de preço unitário
+deixada vazia; o resultado de servidor MCP ia ao provedor externo sem o consentimento de envio da leitura local.
+
+| Frente | Situação | O que a plataforma faz agora | Evidência | Falta para provar |
+| --- | --- | --- | --- | --- |
+| Artefatos e Data: revisão renderizada (Onda 4) | integrado no app | Cada planilha abre no Excel (instância própria, invisível, só leitura, processo filho com tempo limite): texto exibido de cada célula, fórmulas recalculadas, gráficos exportados como imagem. "####" alarga a coluna e confere de novo; erro de fórmula, gráfico em branco ou total recalculado diferente da soma reprovam a entrega. Largura agora pelo texto exibido | Excel real: "R$ 1.234.567,89" aparecia como "####" em 4 células; depois da correção, nenhuma; total corrigido recalculado pelo Excel = soma esperada. test_artifact_render_review (6 casos + 1 com Excel real sob AIX_OFFICE_TESTS=1) | documentos e apresentações; revisão visual às cegas por modelo (paga) |
+| Cognitive Replay (Onda 5) | integrado no app | Refaz rotina aprendida, atalho e nível de raciocínio de uma execução gravada, com os passos pela autorização do executor em modo simulado; troca uma variável por vez (intervenção). Botão no detalhe do Histórico e medição no Lab | Histórico real: 20 de 26 rotas reproduzidas (77%, tolerância 90%); as 6 diferenças são planos escritos pelo Claude que o Panorama rotulava "atalho sem IA" (defeito corrigido: agora "externo"; registros antigos não foram alterados) | replay de decisões do modelo (pago); tolerância atingida em registros novos |
+| Panorama da falha à origem (Onda 6) | integrado no app | Para execução que falhou: componente, primeira etapa com falha no trace, arquivo onde olhar e nível de evidência | Histórico real: 26 de 30 falhas com componente (19 entendimento, 6 planejador, 1 execução); 4 dizem "sem evidência". test_failure_origin com falhas plantadas e rotuladas | falhas plantadas encontradas por uma pessoa na tela |
+| Research Lab (Onda 6) | integrado no app | Ciclo sem terminal já existia (criar variante, rodar, comparar em pares, conferir promoção, promover, desfazer); agora com o replay | demonstração conferida | uma pessoa rodar e decidir um experimento (rodar gasta modelo) |
+
+O que não pode ser fechado sem decisão do dono (seção 9 do prompt):
+
+| Frente | Por que está parada | O que destrava |
+| --- | --- | --- |
+| Provas com braços pareados (computação adaptativa, perfis de modelo em 3 modelos, RSI com holdout, conversa longa, Knowledge Evolution, Curriculum) | exigem chamadas pagas | autorização de gasto dentro do teto de US$ 10,00 |
+| Collaboration Eval | histórico real sem nenhuma execução com mais de um agente (41 com um, 27 sem agente); comparação exige execuções novas | o mesmo gasto acima |
+| Computer Use em apps e sites inéditos | opera aplicativos reais da pessoa | autorização e acompanhamento da pessoa |
+| Voz ponta a ponta | precisa de áudio real | a pessoa falar numa sessão de teste |
+| A2A com parceiro real; MCP de terceiro | contas externas | escolha e autorização do parceiro e do servidor |
+| Fichas, livro piloto, Skill e Memory Evaluation | pertencem à Onda 3, ainda não iniciada | decisão de iniciar a Onda 3 |
+| Prontidão para produção | `PRODUCTION_READY` continua falso: faltam as provas acima | — |

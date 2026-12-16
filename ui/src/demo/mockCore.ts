@@ -108,6 +108,10 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
       { change: "sem_atalhos", label: "sem atalhos sem IA", changes: ["route"], route: "modelo", effort_shift: -1 },
       { change: "computacao_fixa", label: "com esforço fixo (sem computação adaptativa)", changes: ["compute"], route: "atalho", effort_shift: 0 },
     ] }),
+  rsiHistory: () => ({ ok: true, entries: [
+    { id: "r1", when: "2026-12-14T10:02", objective: "Planejar determinístico primeiro reduz planos vazios", candidate: "maestro-c1",
+      baseline: "maestro-v1", result: "aguardando decisão", origin: "real", reasons: ["2 de 3 casos melhoraram"] }] }),
+  rsiDecide: () => ({ ok: true }),
   replayFidelity: () => ({ runs: 20, reproduced: 20, rate: 1, tolerance: 0.9, within_tolerance: true, mismatches: {} }),
   loadHistory: () => ({ items: HISTORY, stats: { total: 3, success_rate: 66.7, total_cost_usd: 0.0667, avg_duration_ms: 28533 },
     profiles: [{ model: "sem modelo do app", runs: 2, verified: 1, cost_per_verified: 0, median_ms: 3100, small_sample: true },
