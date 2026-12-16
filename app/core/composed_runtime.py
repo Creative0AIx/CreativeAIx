@@ -38,6 +38,13 @@ class PendingOrder:
 
 
 @dataclass(frozen=True)
+class Observation:
+    """Host-supplied read-only collection and coordinator-thread consumption."""
+    collect: Callable
+    accept: Callable
+
+
+@dataclass(frozen=True)
 class Stage:
     attempts: tuple[Callable, ...]
     read_only: bool = False
@@ -45,12 +52,13 @@ class Stage:
     reconcile: Callable | None = None
     strategies: tuple[str, ...] = ()
     recover: Callable | None = None
+    observation: Observation | None = None
 
 
 def execute_graph(run, subtasks, stages, *, on_replan=lambda node, ordinal: None, checkpoint=None,
                   skipped=(), on_state=lambda node, state: None, allow_incomplete=False,
                   pending_order: PendingOrder | None = None, patcher=None, stage_for=None,
-                  on_patch=lambda patch, removed: None):
+                  on_patch=lambda patch, removed: None, observation_limit=0):
     """Executa cada nó uma vez. O chamador fornece estratégias e verificadores confiáveis.
 
     O grafo e os vínculos ficam fixos. Alternativas exigem que o adaptador
@@ -67,10 +75,19 @@ def execute_graph(run, subtasks, stages, *, on_replan=lambda node, ordinal: None
             len(stage.strategies) != len(stage.attempts) or len(set(stage.strategies)) != len(stage.strategies)))
             for stage in stages):
         raise ValueError("Grafo composto incompleto.")
+    if type(observation_limit) is not int or observation_limit < 0:
+        raise ValueError("Limite inválido de observações paralelas.")
+    if any(stage.observation is not None and (not stage.read_only or len(stage.attempts) != 1)
+           for stage in stages):
+        raise ValueError("Observação paralela exige um estágio de leitura sem alternativas.")
     if checkpoint:
         if allow_incomplete or skipped:
             raise LedgerUnavailable("Execução durável exige o grafo aprovado completo.")
         checkpoint.claim(run, subtasks, stages)
+    # Structural replans can replace pending stages. Keep those graphs sequential
+    # so no observation survives the plan revision that authorized it.
+    if patcher is not None:
+        observation_limit = 0
     schedule = run.make_schedule(subtasks, set(skipped))
     completed = {}
     order = tuple(node.id for node in schedule.nodes if not subtasks[node.id - 1].get('removed'))
@@ -95,6 +112,7 @@ def execute_graph(run, subtasks, stages, *, on_replan=lambda node, ordinal: None
     order = list(order)
     patches = 0
     position = 0
+    observed = {}
     while position < len(order):
         node_id = order[position]
         position += 1
@@ -131,6 +149,30 @@ def execute_graph(run, subtasks, stages, *, on_replan=lambda node, ordinal: None
             if allow_incomplete:
                 raise GraphStopped(reason)
             raise LedgerUnavailable("Orçamento insuficiente para a próxima etapa.")
+        if stage.observation is not None and node.id not in observed and observation_limit >= 2:
+            batch = []
+            for candidate in order[position - 1:position - 1 + min(4, observation_limit)]:
+                candidate_stage = stages[candidate - 1]
+                if (candidate in observed or candidate in getattr(run, "prior_done", ())
+                        or not candidate_stage.observation
+                        or not candidate_stage.read_only or (checkpoint and candidate in checkpoint.saved)
+                        or schedule.availability(schedule.nodes[candidate - 1]) is not Availability.READY):
+                    break
+                batch.append(candidate)
+            if len(batch) >= 2:
+                snapshots = observe_independently((stages[key - 1].observation.collect for key in batch),
+                                                  stopped=run.interrupted, name="file-read")
+                if len(snapshots) != len(batch):
+                    raise GraphStopped("cancelled" if run.cancelled() else "timeout")
+                if getattr(run, "fence", None) is not None:
+                    try:
+                        run.fence()
+                    except (LedgerUnavailable, OSError) as error:
+                        raise GraphStopped("lease_lost") from error
+                observed.update(zip(batch, snapshots))
+                observation_limit -= len(batch)
+        if node.id in observed:
+            stage.observation.accept(observed.pop(node.id))
         first = checkpoint.next_attempt.get(node.id, 0) if checkpoint else 0
         index = first
         while index < len(stage.attempts):
@@ -234,6 +276,18 @@ def _apply_graph_patch(run, subtasks, stages, schedule, failed, patcher, stage_f
     replaced = [n for n, _ in patch.replace]
     on_patch(patch, sorted(removed))
     return schedule, replaced, list(range(before + 1, len(new) + 1))
+
+
+def observe_independently(calls, *, stopped, workers=4, name="graph-observation"):
+    """Run host-supplied, independent observations. Main thread owns admission and receipts."""
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = tuple(calls)
+    if not jobs or stopped():
+        return ()
+    with ThreadPoolExecutor(max_workers=min(len(jobs), workers, 4), thread_name_prefix=name) as pool:
+        futures = [pool.submit(observe) for observe in jobs]
+        values = tuple(future.result() for future in futures)
+    return () if stopped() else values
 
 
 def _checked_order(schedule, order):

@@ -2124,7 +2124,9 @@ def test_voice_round4():
     import re as _re
     import tempfile
     import time as _time
+    from datetime import datetime
     from pathlib import Path
+    from unittest.mock import patch as _patch
     from core.lexicon import get_lexicon
     from core.session import Session
     from core.voice.understand import understand, yes_no
@@ -2169,9 +2171,13 @@ def test_voice_round4():
 
     # ── entendimento sem modelo ───────────────────────────────────
     t0 = _time.time()
-    u = understand("que horas são?", 0.9, llm=never)
-    check("'que horas são' responde na hora, sem modelo", u["kind"] == "answer" and u["via"] == "local"
-          and _re.search(r"\d|meio|meia", u["reply"]))
+    with _patch("core.voice.persona.random.choice", side_effect=lambda options: options[-1]):
+        for hour, minute, expected in ((0, 0, "meia-noite"), (12, 0, "meio-dia"), (9, 5, "9:05")):
+            with _patch("core.voice.understand.datetime") as clock:
+                clock.now.return_value = datetime(2026, 1, 1, hour, minute)
+                u = understand("que horas são?", 0.9, llm=never)
+            check(f"'que horas são' responde {expected} sem modelo",
+                  u["kind"] == "answer" and u["via"] == "local" and expected in u["reply"].casefold())
     check("'que dia é hoje' responde a data local", understand("que dia é hoje", 0.9, llm=never)["kind"] == "answer")
     u = understand("abre o...", 0.8, llm=never)
     check("pedido cortado ('abre o...') pergunta o que falta (nunca 'abrir algum app')",
@@ -2273,7 +2279,6 @@ def test_voice_round4():
         def speak(self, t): said.append(t)
         def stop(self): pass
 
-    from unittest.mock import patch as _patch
     Ctrl.session.save = lambda *args, **kwargs: None
     with _patch("core.voice.tts.create_speaker", return_value=Mute()):
         vc = VoiceController(Ctrl(), {"progress_after_s": 0.2})

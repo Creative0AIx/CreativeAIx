@@ -93,7 +93,19 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             return {'agent': kind, 'steps': [], 'error': 'A análise requer uma origem local explícita e acessível. Nenhum relatório de fontes foi gerado.'}
         system, validator, action, schema = DOCUMENT, validate_document, 'create_document', DOCUMENT_SCHEMA
     effort = agent.effort
-    guide = brain_guide(kind, task_text) if lab is None else ''
+    guide = ""
+    consulted = False
+    if lab is None:
+        from core.agent_knowledge import consult
+        query, packet = consult(original or task_text, kind)
+        if query is not None:
+            if packet is None:
+                return {"agent": kind, "steps": [],
+                        "error": "Consulta ao Cérebro ambígua, sem fonte acessível ou com fatos em conflito."}
+            guide = brain_guide(kind, task_text, focused=True) + packet
+            consulted = True
+    if lab is None and not consulted:
+        guide = brain_guide(kind, task_text)
     if lab is not None:
         system += '\n\nInstruções da versão avaliada: ' + lab['instructions']
     else:

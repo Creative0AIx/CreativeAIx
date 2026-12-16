@@ -107,8 +107,12 @@ export function App() {
   const [lookPreview, setLookPreview] = useState<Appearance | null>(null);
   const [suggestions, setSuggestions] = useState(0);
   const [palette, setPalette] = useState(false);
-  const [deep, setDeep] = useState<{ topic?: string; entry?: string; profile?: boolean; at: number }>({ at: 0 });
+  const [deep, setDeep] = useState<{ topic?: string; entry?: string; profile?: boolean; source?: string; at: number }>({ at: 0 });
   const modules = harness?.modules ?? {};
+
+  useEffect(() => {
+    if (page !== "brain" && deep.source) setDeep({ at: 0 });
+  }, [page, deep.source]);
 
   const refreshConversations = useCallback(() => {
     core()
@@ -363,7 +367,8 @@ export function App() {
               <ErrorBoundary resetKey={page} onHome={() => setPage("task")}>
                 {/* key: cada troca de tela refaz a entrada suave */}
                 <div key={page} className="h-full">
-                  <PageView page={page} go={setPage} deep={deep} harness={harness} onHarness={setHarness} onAppearancePreview={setLookPreview} />
+                  <PageView page={page} go={setPage} deep={deep}
+                    onOpenSource={(source) => { setDeep({ source, at: Date.now() }); setPage("brain"); }} harness={harness} onHarness={setHarness} onAppearancePreview={setLookPreview} />
                 </div>
               </ErrorBoundary>
             </Suspense>
@@ -393,13 +398,15 @@ function PageView({
   harness,
   onHarness,
   onAppearancePreview,
+  onOpenSource,
 }: {
   page: Page;
   go: (p: Page) => void;
-  deep: { topic?: string; entry?: string; profile?: boolean; at: number };
+  deep: { topic?: string; entry?: string; profile?: boolean; source?: string; at: number };
   harness: Harness | null;
   onHarness: (h: Harness) => void;
   onAppearancePreview: (look: Appearance | null) => void;
+  onOpenSource: (rel: string) => void;
 }) {
   switch (page) {
     case "task":
@@ -413,11 +420,11 @@ function PageView({
     case "settings":
       return <HarnessView onChanged={onHarness} onPreview={onAppearancePreview} onOpenLab={() => go("lab")} />;
     case "lab":
-      return <LabView />;
+      return <LabView onOpenSource={onOpenSource} />;
     case "journal":
       return <JournalView key={`diary-${deep.at}`} initialEntry={deep.entry} initialProfile={deep.profile} onOpenBrain={() => go("brain")} />;
     case "brain":
-      return <BrainView />;
+      return <BrainView key={"brain-" + deep.at} initialNote={deep.source} />;
   }
 }
 

@@ -431,3 +431,8 @@ def _looks_like_inline_program(code: str) -> tuple[bool, str]:
         m = _re.search(r"detectei ([A-Z][\w/.]+ ?[\w/.]*)", motivo)
     label = m.group(1) if m else "inline"
     return True, label
+
+def verify_inventory_markdown(spec, path):
+    """Verify the exact ordered list in the rendered inventory."""
+    from core.document_formats import read_md
+    return read_md(path).splitlines() == ["# Inventário", "", *("- " + name for name in spec.names)]

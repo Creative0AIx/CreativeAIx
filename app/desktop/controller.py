@@ -804,9 +804,9 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             from_voice = voice_source
             from core import document_workbook, resumable_reads
             from core.document_artifact import requested_format
-            artifact_format = requested_format(said) if not from_voice else ""
-            document_request = document_workbook.request(said) if not from_voice else None
-            read_request = resumable_reads.parse(said) if not from_voice else None
+            artifact_format = requested_format(said)
+            document_request = document_workbook.request(said)
+            read_request = resumable_reads.parse(said)
             if said.lstrip().startswith("/planilha-documento") and not document_request:
                 raise ValueError('Digite /planilha-documento "caminho absoluto do arquivo.txt".')
             resume = getattr(self._tls, "resume", None)
@@ -862,7 +862,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             # Pergunta que o resolvedor respondeu so com o resumo da conversa: com a conversa ligada, quem
             # responde e ela (historico inteiro + leitura de arquivos). Papo e confirmacao seguem sem modelo.
             chat_on = self._chat_enabled(dry_run, from_voice)
-            if external_plan is None and not (document_request or read_request or artifact_format) and self._answer_without_running(res, said, task, target, entry, turn, ledger, task_id, dry_run,
+            if external_plan is None and kind != "undo" and not (document_request or read_request or artifact_format) and self._answer_without_running(res, said, task, target, entry, turn, ledger, task_id, dry_run,
                                             from_voice, chat_on):
                 entry.setdefault("route", "resposta")          # panorama do harness (core/panorama.py)
                 return
@@ -892,9 +892,22 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             from core.learned_plans import get_learned
             learnable = kind == "new" and res.get("via") != "pending" and not dry_run and resume is None
             from core.inventory_plan import parse as inventory_request
-            inventory = inventory_request(said) if external_plan is None and not from_voice else None
+            inventory = inventory_request(said) if external_plan is None else None
+            undo_plan = None
+            undo_step = None
+            if kind == "undo":
+                folder = (self.session.code or {}).get("folder")
+                if not folder:
+                    entry["error"] = "Esta conversa não tem um projeto para restaurar."
+                    self._emit("error", {"msg": entry["error"]})
+                    return
+                undo_step = {"action": "revert_project", "params": {"folder": folder},
+                             "description": "Voltar à versão anterior do projeto"}
+                undo_plan = {"analysis": undo_step["description"], "subtasks": [
+                    {"agent": "CODE", "task": said, "params": {}}]}
             from core.document_artifact import artifact_route
             artifact_plan = artifact_route(said, run.contract.sources) if artifact_format else None
+            fixed_plan = undo_plan is not None or inventory is not None
             resume_plan = ({"analysis": "Retomada de " + resume.task_id + ": " + resume.summary(),
                             "subtasks": [dict(sub) for sub in resume.subtasks], "fast_path": "retomada"}
                            if resume is not None else None)
@@ -906,7 +919,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 entry['rsi_workflow'] = selected_workflow['workflow_id']
                 preferred_workflow_plan = learned_workflow['plan']
             rsi_route = route_plan(route_task) if kind == 'new' and not target else None
-            plan = external_plan or resume_plan or (inventory.plan(said) if inventory else None) or (resumable_reads.plan(read_request[1]) if read_request else None) \
+            plan = external_plan or resume_plan or undo_plan or (inventory.plan(said) if inventory else None) or (resumable_reads.plan(read_request[1]) if read_request else None) \
                 or (document_workbook.plan() if document_request else None) or ext_plan or artifact_plan \
                 or preferred_workflow_plan or vault_plan(route_task) or rsi_route or existing_plan(route_task, self.session) \
                 or continue_plan(route_task, kind, target, self.session) \
@@ -1079,6 +1092,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
 
             self._ledger_call(ledger.plan, task_id, [f"[{s['agent']}] {s['task']}" for s in subtasks])
             from core.conventional_resume import record_graph
+            if undo_plan is not None and ledger.enabled and not dry_run:
+                ledger.note(task_id, "project_undo", required=True)
             self._ledger_call(record_graph, ledger, task_id, subtasks)
             if resume is not None:
                 skipped |= set(resume.skipped)
@@ -1199,12 +1214,14 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 workflow_args = {'workflow': learned_workflow} if learned_workflow is not None else {}
                 if plan.get("external"):
                     workflow_args = {'external_steps': subtask.get("steps") or []}
-                if inventory:
+                if undo_plan is not None:
+                    agent_plan = {"agent": agent_name, "steps": [undo_step]}
+                elif inventory:
                     agent_plan = {"agent": agent_name, "steps": inventory.steps(agent_name)}
                 else:
                     agent_plan = self._agent_plan(agent, agent_name, agent_task, original_task, subtask_params,
                                                   legacy_ctx, **workflow_args)
-                if objective_replan and not inventory:
+                if objective_replan and not fixed_plan:
                     agent_plan = self._recover_plan(run, node, agent, agent_name, agent_plan, agent_task,
                                                     original_task, subtask_params, legacy_ctx, ledger, task_id)
                 self._emit_usage()
@@ -1268,6 +1285,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 self._arm_engine(run, agent_name, said, task_id, ledger, from_voice, dry_run,
                                  document_parent if not document_parent_missing else None, lambda: step_n)
 
+                from core.conventional_resume import READ_ONLY
                 from core.node_progress import record_contract, record_receipt, restore_step, steps_digest
                 from core.task_ledger import LedgerUnavailable
                 prefix = resume.prefixes.get(node.id) if resume else None
@@ -1306,8 +1324,13 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                         "progress": round(si / max(1, len(subtasks)) * 100),
                     })
 
-                    self._ledger_call(ledger.step_started, task_id, step_n, agent_name, action, params, desc,
-                                      node=node.id)
+                    external_effect = agent_name in ("WEB", "DESKTOP", "EXTCODE") and action not in READ_ONLY
+                    if not dry_run and (external_effect or action == "revert_project"):
+                        ledger.step_started(task_id, step_n, agent_name, action, params, desc,
+                                            node=node.id, required=True)
+                    else:
+                        self._ledger_call(ledger.step_started, task_id, step_n, agent_name, action, params, desc,
+                                          node=node.id)
                     def dispatch(arguments):
                         if prefix and j < len(prefix['receipts']):
                             return restore_step(prefix, agent_steps, j + 1)
@@ -1327,7 +1350,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     run.observation_cursor = (step_n, node.id, self.session.id)
                     result = timed("tool")(run.execute_step)(
                         agent_name, action, params, dispatch, retry=action in RETRY_ACTIONS,
-                        adaptive=objective_replan, phase_iv=not objective_replan,
+                        adaptive=objective_replan and not fixed_plan, phase_iv=not objective_replan,
                         authorize_patch=lambda updated: not authorize(agent_name, said, action, updated),
                         allow_directory=lambda path: not authorize("FILE", said, "list_files", {"path": path}),
                         on_patch=lambda patch: self._ledger_call(ledger.note, task_id, "replan", step=step_n,
@@ -1452,7 +1475,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                                     and (event.get('payload') or {}).get('node') in resume.done):
                                 ctx_mgr.restore_output(event, session=self.session.id, rehydrate=True)
                     execute_graph(run, subtasks, stages, skipped=skipped, on_state=on_node_state,
-                                  allow_incomplete=True, patcher=patcher if not skipped and not inventory else None,
+                                  allow_incomplete=True, patcher=patcher if not skipped and not fixed_plan else None,
                                   stage_for=stage_for, on_patch=on_patch)
             except GraphStopped as error:
                 if error.reason == "paused":

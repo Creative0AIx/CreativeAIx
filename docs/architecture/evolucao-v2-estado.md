@@ -1,7 +1,9 @@
 # Evolução V2 — estado e plano de decisão
 
 Base de 15/12/2026 em desenvolvimento, 094fde8364d3c5a65a3cbbd5de55d2f5a65c0394.
-Onda 0 **implementado** para diagnóstico offline. Onda 1 **integrado no app**. Onda 2 **integrado no app** para os fluxos FILE e DATA validados. Onda 3 **não iniciado**. Ondas 4, 5 e 6 com fatias **integrado no app** (branch desenvolvimento-chat, seção abaixo); nenhuma frente **provado**
+Onda 0 implementada para diagnóstico offline. Ondas 1 e 2 integradas nos fluxos validados.
+Onda 3 implementada nos agentes e cenários de avaliação descritos abaixo.
+Ondas 4, 5 e 6 com primeiras entregas integradas. Nenhuma frente está **provada**
 quanto às metas V2. Só marcar **integrado no app** após exercitar a interface e
 **provado** após comparação independente. A aprovação solicitada cobre a sequência
 técnica. Gastos, instalação de dependências, download de modelos, contas externas,
@@ -396,7 +398,278 @@ Shield passaram. O comparador reteve 12/12 sucessos determinísticos.
 Três rodadas nativas e uma confirmação após o ajuste de compatibilidade
 entregaram um único XLSX com os 22 itens esperados em cada rodada.
 
-## Ondas 4, 5 e 6 — primeiras fatias integradas (branch desenvolvimento-chat)
+## Onda 3 — consulta por etapa para planilhas
+
+DATA aceita no pedido a frase `Consulte o Cérebro sobre "indicador Nexo"`.
+A consulta usa até 1.800 bytes de fontes selecionadas pelo BrainStore.
+O prompt combina as regras compactas do agente e a consulta específica
+com proveniência. Ambiguidade, conflito e ausência de fontes elegíveis
+interrompem o planejamento antes de chamar o modelo. A edição continua
+no Cérebro. O Panorama registra as fontes enviadas para essa etapa.
+A consulta preserva as regras de acesso e de saída de dados do aplicativo.
+
+O playbook de auditoria de indicadores ficou disponível para o DATA nos
+modos completo e compacto. O catálogo recupera o playbook de site para
+o pedido de portfólio. A nota de voz só participa da busca semântica
+quando o pedido contém termos do assunto.
+
+### Evidências e critérios pendentes
+
+- Reabertura do BrainStore recuperou as 20 correções sintéticas e omitiu
+  os valores anteriores. Conflito e nota de outra conversa impediram a
+  chamada ao planejador. O teste de integração inspecionou a mensagem
+  enviada a um cliente simulado.
+- A linha de base de recuperação manteve 17/20 casos idênticos. Os três
+  registros alterados correspondem a portfólio completo e compacto e a
+  previsão do tempo completa. O benchmark de recuperação manteve no
+  método atual Recall@1 de 0,778 e Recall@3 de 0,833, zero resultados
+  nas três consultas sem resposta.
+- Factory, compacto e desligado obtiveram 12/12 tentativas determinísticas
+  em cada braço, zero falsos sucessos. O desenho dessas tarefas dispensa
+  conhecimento e serve como verificação de paridade.
+- O avaliador de skills usa por padrão calibração local, com 7/7 critérios
+  na fixture correta e 0/7 na incorreta. Avaliação com modelo exige modo
+  pago explícito, limite por execução e reserva na campanha V2. Nenhum
+  crédito utilizado. Teto acumulado US$ 10,00.
+- Seguem abertos os critérios de promoção sobre tarefas inéditas que
+  dependem de conhecimento, a meta de ganho de 10 pontos percentuais e
+  a cobertura de outros agentes. A matriz de autonomia e a migração
+  genérica da Onda 2 também exigem trabalho adicional.
+
+## Ondas 2 e 3 — integração adicional e avaliação com modelo
+
+O headless reaproveita o contrato de planilha de contagens do aplicativo.
+Os dois caminhos usam as mesmas regras de sessão, leitura, conferência e
+reconciliação. Um teste interrompeu pela rota de aplicativo, retomou pela
+rota headless e reabriu a planilha sem republicar. Alterar a dependência
+ou tentar retomar em outra sessão foi recusado.
+
+A leitura retomável confere hashes em paralelo em uma janela de até quatro
+origens autorizadas, dentro do saldo de ações e com identidade revalidada
+antes do despacho. O grafo mantém a ordem dos despachos e recibos. Uma
+barreira no teste confirmou duas leituras de conferência simultâneas.
+O planejamento headless ganhou o contrato de transcrição literal de TXT
+em Markdown. Ele monta FILE → CODE a partir dos campos explícitos do
+pedido e usa a saída da leitura como dado. Pedidos de síntese e análise
+continuam no fluxo normal.
+
+A consulta por assunto usa o escopo de cada agente. DATA e CODE usam a
+mesma extração explícita no planejador de artefatos. Os agentes que
+consomem brain_guide recebem a referência selecionada no prompt da etapa.
+O teste de CODE recebeu a fonte própria e omitiu a nota exclusiva de DATA.
+
+### Avaliações reais e gastos
+
+Modelo claude-haiku-4-5-20251001. O ensaio de conhecimento usou 12 fatos
+sintéticos novos, 3 tentativas por fato e 3 braços. O script congelado
+tem SHA-256 53e0839a1fe5c8a1a63d378f1715eb064094bd4095bb767dcb8c8a78197137fc.
+Completo e compacto acertaram 36/36 cada. Sem Cérebro houve 0/36 acertos
+e 36/36 abstenções. A diferença observada foi de 100 pontos para a
+recuperação factual desta amostra. Ela mede resposta com evidência
+recuperada, sem estimar ganho geral do planejador. Custo US$ 0,019707.
+
+Na suíte v2-holdout, H06 e H08 passaram nas três tentativas com modelo.
+H09 passou 1/3 antes da correção porque o planejamento não produzia
+passos válidos em duas tentativas. Após o contrato de transcrição literal,
+o mesmo recorte obteve 9/9, pass^3 de 3/3 e zero falsos sucessos. Na
+rodada final H09 rodou sem modelo e H06 e H08 continuaram usando modelo.
+As rodadas custaram US$ 0,079844 e US$ 0,046910.
+
+A primeira rodada factual usou um cliente de avaliação isolado. A versão
+publicada usa o gateway do projeto e repetiu os mesmos resultados.
+SHA-256 c7353b8e7fcd1432843c1f7748139ca0cccfde3f71cd4742047ce1ad623d1c63.
+A repetição custou US$ 0,019707. Três ensaios adicionais pelo planejador
+DATA real renderizaram e reabriram XLSX com o identificador esperado em
+3/3, ao custo de US$ 0,003464.
+
+Total reconciliado da campanha neste ponto US$ 0,169632. Saldo
+US$ 9,830368. 258 reservas liquidadas, zero custos desconhecidos.
+O avaliador factual mantém as fontes sintéticas em perfil descartável.
+Resultados detalhados, credenciais e journals não integram o repositório.
+
+### Cobertura
+
+Os critérios foram exercitados para inventários longos, planilhas de
+contagens, leitura retomável e transcrição literal. A amostra da autonomia
+continua concentrada em arquivos locais. A meta geral de 90% em tarefas
+longas variadas exige nova amostra, incluindo outros canais. A execução
+paralela genericamente aplicável a agentes e a migração de todas as rotas
+legadas ainda requerem trabalho.
+
+## Continuidade das ondas 2 e 3 — leituras, inventários e qualidade dos artefatos
+
+A CLI e o aplicativo agora compartilham o protocolo de leitura retomável
+para pedidos de TXT compatíveis. A CLI pode retomar pelo mesmo identificador
+de admissão. Depois da confirmação, as referências anteriores continuam
+disponíveis para a mesma sessão e são conferidas por identidade e hash.
+Planos de leitura antigos com passos declarados mantêm sua rota de retomada.
+Planilhas de contagens novas também passam a usar um identificador de
+checkpoint estável derivado do identificador da CLI.
+
+O grafo oferece um único mecanismo para agrupar observações independentes
+definidas pelo host, com até quatro workers. Os lotes de leitura e a revisão
+de inventários reutilizam esse mecanismo. Os efeitos, a admissão e os
+recibos continuam sob controle da thread do grafo. FILE confere as origens
+e o agente que entrega o artefato confere o conteúdo em paralelo. No caso
+Markdown o revisor é CODE e no caso Excel é DATA.
+
+A matriz local de autonomia reuniu 32 retomadas de criação de pastas ou
+cópia de TXT com inventário. Foram 12 casos com XLSX e 20 com Markdown,
+com pontos de interrupção nos dois adaptadores e entre 20 e 39 operações
+FILE nos casos novos. A validação verificou o conteúdo e o destino do
+inventário e contou cada despacho com efeito. As 32 retomadas passaram sem
+efeitos duplicados. O resultado atende ao limiar de 90% nesta matriz, cuja
+cobertura se concentra em automação local de arquivos e documentos.
+
+A primeira comparação de planejamento com o Haiku 4.5 teve 0/24
+acertos em cada braço. Pedidos longos diluíram a busca pelo tópico.
+A consulta passou a aceitar uma correspondência exata de assunto curto
+entre aspas no título de uma fonte elegível. A restrição de acesso
+continua aplicável antes da comparação. A regra foi avaliada em oito
+remessas inéditas, com três tentativas por braço, ordem alternada e
+oráculo que reabriu o artefato. SHA-256
+3295c9dca3c88408c7209b6deeed12734014ea7e28028381a2f9c21668f71658.
+
+| Braço | DATA | CODE | Pass@1 | Pass^3 | Mediana |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cérebro | 11/12 | 12/12 | 8/8 | 7/8 | 2,758 s |
+| Sem Cérebro | 0/12 | 0/12 | 0/8 | 0/8 | 3,164 s |
+
+Ganho de 95,8 pontos percentuais nesta amostra de tarefas dependentes
+de conhecimento. O oráculo é independente do planejador. Os casos são
+sintéticos de autoria da avaliação. Uma tentativa DATA com contexto
+não chegou a renderizar. A comparação controla o modelo e a tarefa e
+não mede generalização para todos os agentes nem tarefas abertas.
+
+As duas comparações custaram US$ 0,123782 e US$ 0,111614. O diário da
+campanha totalizou US$ 0,405028 e saldo de US$ 9,594972, com 366 reservas
+liquidadas, zero pendentes e zero custos desconhecidos.
+
+A migração do conjunto de rotas exercitado está validada. Os adaptadores
+legados de efeitos externos continuam separados e o agendamento paralelo
+se limita a estágios de observação independentes. Ficam fora da evidência
+desta matriz a autonomia longa em navegadores, voz e serviços externos.
+
+Gate final com 1.693 testes Python aprovados, um pulado por privilégio
+de link simbólico, 129 testes de interface, TypeScript e carimbo do build.
+Os ensaios nativos de retomada de leitura, recuperação de planilha e pausa
+de inventário passaram. Quatro entradas temporárias antes da limpeza.
+CODE_READY e MAIN_READY verdadeiros. PRODUCTION_READY falso.
+
+## Agendamento de observações no grafo
+
+O coordenador passou a agendar estágios observacionais que o adaptador
+declara como somente leitura e sem alternativas. Um lote contém até quatro
+nós prontos, dentro do saldo informado pelo adaptador. Os workers coletam
+observações sem usar o executor nem gravar no ledger. O coordenador
+consome as observações e produz recibos em ordem. Cancelamento ou perda
+da concessão impede o consumo do lote. Grafos com replanejamento
+estrutural seguem sequenciais para evitar reaproveitar dados de um plano
+substituído. A leitura retomável usa essa rota.
+
+O teste multicanal combinou WEB, FILE e DATA em 24 estágios. O servidor
+HTTP de teste fica em loopback. As três rodadas interromperam após 1, 4
+e 7 publicações e retomaram até completar oito XLSX com totais reabertos
+em cada rodada. Os recibos confirmaram que cada gravação ocorreu uma
+vez. Um teste com barreira verificou duas observações simultâneas, o
+bloqueio do dependente até ambas concluírem e o descarte sob cancelamento.
+Outro confirmou a execução sequencial com replanejamento estrutural.
+
+Provas adicionais com Haiku 4.5 usaram a consulta real via brain_guide
+para WEB e FILE, com catálogos sintéticos e pares de três tentativas.
+A primeira rodada de resposta livre teve 16/18 acertos com fonte e
+truncamentos no limite de 32 tokens, ao custo de US$ 0,008955.
+A rodada com resposta estruturada, orçamento de saída explícito e seis
+catálogos inéditos obteve 18/18 com fonte e 18/18 abstenções sem fonte.
+Custou US$ 0,012634. O resultado cobre seleção factual de origem.
+Não houve chamadas a páginas ou efeitos de máquina pelo modelo.
+
+Total reconciliado da campanha US$ 0,426617. Saldo US$ 9,573383.
+Foram 438 reservas liquidadas, sem custo desconhecido. O conjunto foi
+elaborado para esta avaliação e não certifica generalização para
+navegação pública, microfone humano ou integrações externas.
+
+## Ondas 2 e 3 — conferência WEB e edição pela proveniência
+
+Na leitura literal de uma URL explícita, o verificador reabre a árvore
+de acessibilidade da mesma janela e confere novamente a URL e o trecho
+entregue. O objetivo exige o recibo dessa segunda leitura e confere os
+hashes do pedido e da resposta. Mudanças de janela, endereço ou conteúdo
+invalidam a prova. A troca de foco conta como efeito de desktop e exige
+revisão quando a interrupção deixa o efeito sem confirmação.
+
+No replay do Panorama, a referência de uma nota Markdown em evento de
+memória abre a nota no Cérebro, onde a edição segue pelo editor existente.
+Referências que não são caminhos relativos do cofre aparecem como texto.
+A prova nativa executou o replay, abriu a nota referenciada e conferiu
+seu conteúdo no editor. A prova nativa de retomada de leitura também
+passou, junto com as sondas de acessibilidade, síntese SAPI e OCR.
+
+A repetição com Haiku 4.5 manteve a matriz congelada de 48 tentativas.
+O braço com fontes obteve 11/12 no DATA e 12/12 no CODE. O braço sem
+fontes obteve 0/24. Foram 45 artefatos renderizados e US$ 0,112538
+de custo. Essa repetição mede estabilidade do resultado na mesma
+amostra de avaliação.
+
+Na Onda 2, continuam pendentes a migração dos adaptadores legados com
+efeitos externos e uma amostra independente de tarefas longas para medir
+a meta de retomada. Na Onda 3, o ganho medido cobre as famílias avaliadas,
+com a validação de skills e memória ainda concentrada nas rotas que a
+matriz exercita. A autonomia em navegação pública e voz humana entra
+na Onda 4. A integração real com serviços e agentes externos entra
+na Onda 6.
+
+## Ondas 2 e 3 — registro dos efeitos e ciclo da memória
+
+O comando de desfazer alteração restaura o projeto da conversa pelo
+mesmo grafo dos outros pedidos. O host registra o início da ação, confere
+os hashes da versão anterior e verifica a ausência dos arquivos que
+a edição havia criado. Se a restauração for interrompida, a pessoa
+confere o projeto antes de pedir outra. Uma repetição poderia desfazer
+uma edição diferente. Ações com efeito de WEB, DESKTOP e EXTCODE só
+começam depois que o início foi persistido no ledger.
+
+A matriz de inventário aplicou pausa e retomada em tarefas de 23 ações
+via aplicativo e headless. Duas das seis combinações do aplicativo
+entraram pelo canal de voz do controlador. A confirmação reabriu o
+XLSX e comparou células, arquivos e sequência de despachos. Um teste
+de passagem do chat confirmou o mesmo grafo e o recibo da leitura.
+A prova em processo CLI criou 24 pastas e reabriu a planilha para
+conferir as 24 linhas. Uma tarefa descartável do Agendador do Windows
+executou a mesma entrada headless com sucesso e foi removida após a
+conferência. A matriz de interrupção permanece de autoria da
+implementação e não estima a meta em uma amostra independente.
+
+O avaliador de ciclo de memória exercitou WEB, FILE e DESKTOP com
+gravação, atualização, contradição, escopo do dono, isolamento de
+outra conversa e exclusão. Reabriu o cofre em cada etapa, usou a
+consulta comum dos agentes e avaliou separadamente a fonte, o
+isolamento e a resposta. Na primeira calibração, a escrita do cenário
+foi feita em uma pasta sem aprovação automática e falhou nas
+transições de recuperação. A rodada seguinte usou o caminho de edição
+aprovado e a identidade de sessão do host.
+
+| Modelo | Fonte correta | Isolamento | Respostas corretas | Custo |
+| --- | ---: | ---: | ---: | ---: |
+| Haiku 4.5 | 18/18 | 18/18 | 16/18 | US$ 0,006323 |
+| Sonnet 5 | 18/18 | 18/18 | 17/18 | US$ 0,017670 |
+
+Casos sintéticos. A medida cobre a consulta factual pelo contexto
+do agente. A execução de efeitos reais continua fora deste teste.
+
+A avaliação de skills do CODE completou 12 planejamentos com Haiku 4.5,
+dois pedidos, três tentativas por braço em ordem alternada. O avaliador
+registrou cada tentativa e manteve o orçamento compartilhado. Resultado
+de 37/42 critérios com skills e 34/42 sem skills, diferença de 7,1 pontos
+percentuais na rubrica, a US$ 0,484766. A calibração determinística
+separou o caso correto (7/7) do incorreto (0/7). Esta amostra mede o
+conjunto de skills aplicado aos dois pedidos de site.
+
+Gate do código com 1.701 testes Python aprovados e um pulado por
+privilégio de link simbólico. TypeScript, 130 testes da interface,
+carimbo do build, smoke e contrato passaram.
+
+## Ondas 4, 5 e 6 — primeiras fatias integradas na desenvolvimento-chat
 
 Feito sobre a união de desenvolvimento (50521a2) com a branch do chat. Sem chamada paga: saldo V2 de US$ 10,00.
 Nenhuma frente desta seção está **provado**: as metas de promoção exigem tarefas inéditas, braços pareados e

@@ -122,3 +122,28 @@ class DocumentWorkbookTests(unittest.TestCase):
         with patch("scripts.document_workbook.get_ledger", return_value=self.ledger):
             self.assertEqual(main([str(self.doc)]), 0)
         self.assertEqual(len(list(self.root.rglob("*.xlsx"))), 1)
+
+    def test_headless_resumes_desktop_checkpoint_without_republishing(self):
+        from core.headless import compile_goal, execute as headless_execute
+        token = self.interrupt()
+        request = compile_goal(f'Crie uma planilha de contagens do arquivo "{self.doc}" com retomada',
+                               "teste", budget=None)
+        with patch("core.automation_files.FileActions._read_file", side_effect=AssertionError):
+            result = headless_execute(request, self.ledger, token, resume=True)
+        self.assertEqual(result["task_id"], token)
+        self.assertTrue(result["goal_verified"])
+        self.assertEqual(result["paid_calls"], 0)
+        restored = headless_execute(request, self.ledger, token, resume=True)
+        self.assertEqual(restored["artifacts"], result["artifacts"])
+        self.assertEqual(len(list(self.root.rglob("*.xlsx"))), 1)
+        foreign = {**request, "session": "outra"}
+        with self.assertRaises(LedgerUnavailable):
+            headless_execute(foreign, self.ledger, token, resume=True)
+
+    def test_headless_rejects_modified_document_contract(self):
+        from core.headless import compile_goal, execute as headless_execute
+        request = compile_goal(f'/planilha-documento "{self.doc}"', "teste", budget=None)
+        request["plan"]["subtasks"][1]["depends_on"] = None
+        with self.assertRaisesRegex(ValueError, "diverge"):
+            headless_execute(request, self.ledger, "fake")
+        self.assertFalse(list(self.root.rglob("*.xlsx")))

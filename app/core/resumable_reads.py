@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from core.action_policy import authorize
 from core.automation_files import FileActions
-from core.composed_runtime import PendingOrder, Stage, execute_graph, open_graph
+from core.composed_runtime import Observation, PendingOrder, Stage, execute_graph, open_graph
 from core.paths import is_network_path
 from core.task_ledger import LedgerUnavailable
 from core.verification import bounded_content, file_identity
@@ -70,7 +70,8 @@ def _plain_source(path):
     return True
 
 
-def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=None):
+def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=None,
+            initial_checkpoint=None, structured=False, result_alias=None):
     original, sources, resume = request
     if not session or parse(run.contract.original) != request:
         raise LedgerUnavailable("Pedido ou sessão incompatível com o checkpoint.")
@@ -102,8 +103,34 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
                 raise LedgerUnavailable("A origem mudou durante a conferência.")
             return [list(identity), digest]
 
+        prefetched = None
+
+        def accept(value):
+            nonlocal prefetched
+            prefetched = value
+
+        def collect():
+            # Host admission already checked the explicit path. Recheck the file
+            # identity around the bounded read without touching the run or ledger.
+            try:
+                if not _plain_source(Path(source)):
+                    return None
+                identity = file_identity(source)
+                if identity is None or not stat.S_ISREG(identity[3]) or identity[4] > 20000:
+                    return None
+                digest = bounded_content(source)
+                if not digest or not _plain_source(Path(source)) or file_identity(source) != identity:
+                    return None
+                return [list(identity), digest]
+            except OSError:
+                return None
+
         def read(_inputs):
-            before = stamp()
+            before = prefetched
+            if before is None:
+                before = stamp()
+            elif not _plain_source(Path(source)) or file_identity(source) != tuple(before[0]):
+                raise LedgerUnavailable("A origem mudou depois da leitura em paralelo.")
             row = graph.execute_step("FILE", "read_file", params, FileActions()._read_file,
                                    adaptive=False, authorize_patch=lambda _: False, allow_directory=lambda _: False)
             if (row.get("verified") is not True or row.get("complete") is not True or stamp() != before
@@ -120,9 +147,11 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
                 return None
             return value, receipt
 
-        return Stage((read,), True, lambda result: result[1], reconcile)
+        return Stage((read,), True, lambda result: result[1], reconcile, observation=Observation(collect, accept))
 
-    token = resume or "read-" + uuid4().hex
+    if initial_checkpoint is not None and not re.fullmatch(_TOKEN, initial_checkpoint):
+        raise ValueError("Identificador de leitura inicial inválido.")
+    token = resume or initial_checkpoint or "read-" + uuid4().hex
     stages = tuple(make_stage(path) for path in sources)
     subtasks = plan(sources)["subtasks"]
     budget_journal = run.budget.journal if run.budget else None
@@ -141,9 +170,18 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
                     raise PermissionError("Leitura fora do escopo aprovado.")
                 identity = file_identity(source)
                 sizes.append((identity[4] if identity else 20001, node_id))
-            order = PendingOrder(completed + tuple(node_id for _, node_id in sorted(sizes)))
-            outputs = execute_graph(graph, subtasks, stages, checkpoint=checkpoint, pending_order=order)
+            pending = tuple(node_id for _, node_id in sorted(sizes))
+            consumed = graph.journal.usage()[0]
+            remaining = min(graph.journal.root.actions - consumed,
+                            graph.journal.child.actions - graph.journal.usage("FILE")[0])
+            order = PendingOrder(completed + pending)
+            outputs = execute_graph(graph, subtasks, stages, checkpoint=checkpoint, pending_order=order,
+                                    observation_limit=max(0, remaining))
             run.verified_read_batch = True
+            if structured:
+                from core.cli_context import record_read_completion
+                record_read_completion(checkpoint, sources, outputs, session, result_alias)
+                return token, [outputs[idx][0] for idx in sorted(outputs)], graph.runtime.actions
             return "\n\n".join(f"Arquivo {idx}\n{outputs[idx][0]}" for idx in sorted(outputs))
     finally:
         if run.budget:

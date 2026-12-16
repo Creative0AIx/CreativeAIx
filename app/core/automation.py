@@ -1182,12 +1182,11 @@ class AutomationEngine(FileActions, WebActions):
             return {"success": False, "status": "failed", "effect_started": False,
                     "failure_reason": "web_marker_missing", "observed_url": r["url"],
                     "observed_window": r.get("window"), "result": "Trecho pedido ausente na leitura observada."}
-        links = "\n".join(f"- {l['name']}: {l['url']}" for l in r["links"][:10])
-        text = f"🌐 {r['title']}\n{r['url']}\n{r['text']}" + (f"\nLinks:\n{links}" if links else "")
+        text = browser_uia.format_read_result(r)
         if not expected_url:
             return text
         return {"success": True, "verified": True, "result": text,
-                "evidence": {"verifier": "browser_uia_url_and_text", "url": r["url"]}}
+                "evidence": {"verifier": "browser_uia_url_and_text", "url": r["url"], "window": r.get("window")}}
 
     def _open_path(self, p):
         """Abre pasta/arquivo direto (sem digitar no menu Iniciar). Nunca executa programas."""

@@ -122,3 +122,21 @@ class ResumableReadsTests(unittest.TestCase):
             final = {**row, "success": True}
             history_store.append(final)
             self.assertEqual(history_store.list_all(), [final])
+
+    def test_independent_file_proofs_are_read_concurrently(self):
+        from threading import Barrier, current_thread
+        from core.verification import bounded_content
+        ready = Barrier(2, timeout=3)
+        seen = []
+
+        def digest(path):
+            if current_thread().name.startswith("file-read"):
+                seen.append(Path(path).name)
+                ready.wait()
+            return bounded_content(path)
+
+        with patch("core.resumable_reads.bounded_content", side_effect=digest):
+            result = execute(RunContext(self.original, lambda: False), self.ledger,
+                             parse(self.original), session="sessao")
+        self.assertEqual(set(seen), {"a.txt", "b.txt"})
+        self.assertLess(result.index("Primeiro, maior"), result.index("Arquivo 2"))

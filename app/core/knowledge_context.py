@@ -22,6 +22,12 @@ def _terms(text):
                             'gostaria'}
 
 
+def _quoted_topics(query):
+    """Only short explicit topics. Paths, commands and arbitrary quoted blocks are excluded."""
+    return tuple(part for part in re.findall(r'"([^"\r\n]{3,96})"', query)
+                 if re.fullmatch(r"[\w -]+", part) and 2 <= len(_terms(part)) <= 6)
+
+
 def _metadata(text):
     from core.brain import _frontmatter
     return _frontmatter(text)
@@ -33,8 +39,11 @@ def _metadata(text):
 _TEST_MATERIAL = {'avaliacao', 'benchmark', 'roteiro-de-testes', 'template', 'historico'}
 
 
-def _accepted(rel, text, agent):
+def _accepted(rel, text, agent, want):
     info = _metadata(text)
+    triggers = _terms(info.get("consulta_termos", ""))
+    if triggers and not triggers.intersection(want):
+        return False
     if info.get('estado') in ('retirado', 'planejado', 'experimental'):
         return False
     if info.get('tipo', '').strip().casefold() in _TEST_MATERIAL:
@@ -145,11 +154,13 @@ def _retrieve_knowledge(store, query, *, agent, limit=4):
     byte_cap = options.get('max_bytes', 3000)
     byte_cap = min(3000, byte_cap) if type(byte_cap) is int and byte_cap >= 512 else 3000
     excerpt_cap = min(450 if strategy == 'compact' else 900, byte_cap)
-    accept = lambda rel, text: _accepted(rel, text, agent)
+    accept = lambda rel, text: _accepted(rel, text, agent, want)
     # Ranquear e descartar não é enviar: candidatos são lidos sem entrar no inventário de consentimento; só as
     # notas pessoais que ficam no pacote são registradas no fim (antes, toda nota pessoal candidata, até as
     # descartadas por relevância, pedia autorização de envio: chat real de 15/12/2026, C8)
     matches = store.search_memory(query, limit=MAX_CANDIDATES, accept=accept, ranking_only=True)
+    from core.brain import _strip_accents
+    topics = tuple(_strip_accents(topic).casefold() for topic in _quoted_topics(query))
     candidates, facts = [], {}
     for position, match in enumerate(matches, 1):
         text = store.read_memory(match['rel'], track=False)
@@ -160,7 +171,11 @@ def _retrieve_knowledge(store, query, *, agent, limit=4):
         overlap = len(want & _terms(match['title'] + ' ' + body))
         coverage = overlap / len(want)
         if coverage < MIN_QUERY_COVERAGE:
-            continue
+            # An explicitly named topic can ground a long request when the exact phrase
+            # appears in the source title. Keep the normal threshold for other candidates.
+            title = _strip_accents(match["title"]).casefold()
+            if not any(re.search(r"(?<!\w)" + re.escape(topic) + r"(?!\w)", title) for topic in topics):
+                continue
         info = _metadata(text)
         if info.get('fact_key') and info.get('fact_value'):
             facts.setdefault(info['fact_key'], set()).add(info['fact_value'])

@@ -147,28 +147,6 @@ class ReplyMixin:
         except Exception as error:          # o complemento nunca derruba a resposta já entregue
             print(f"  [Historico] complemento da resposta falhou: {type(error).__name__}")
 
-    def _run_undo(self, dry_run: bool, turn: dict) -> bool:
-        """"desfaz": volta a versao anterior do projeto de codigo da conversa."""
-        code = self.session.code or {}
-        folder = code.get("folder", "")
-        turn["agents"].append("CODE")
-        self._emit("plan_ready", {"plan": {
-            "task_summary": "desfazer a ultima alteracao",
-            "steps": [{"step": 1, "description": "[CODE] Voltar a versao anterior do projeto",
-                       "action": "CODE"}],
-            "skills": []}})
-        self._emit("step_start", {"step": 1, "total": 1, "action": "revert_project",
-                                  "desc": "[CODE] Voltar a versao anterior", "progress": 0})
-        open_t = "index.html" if os.path.exists(os.path.join(folder, "index.html")) else ""
-        self.engine.current_agent, self.engine.authorized_task = 'CODE', 'desfazer ultima edicao'
-        r = self.engine.execute("revert_project", {"folder": folder, "open": open_t}, dry_run=dry_run)
-        self._emit("step_done", {"step": 1, "total": 1, "ok": r.get("success", False),
-                                 "result": r.get("result", ""), "action": "revert_project",
-                                 "desc": "[CODE] Voltar a versao anterior", "progress": 100})
-        turn["summary"] = str(r.get("result", ""))[:300]
-        self._emit("task_done", {"msg": "Concluido.", "steps": 1, "dry_run": dry_run})
-        return bool(r.get("success"))
-
     def _chat_enabled(self, dry_run: bool, from_voice: bool = False) -> bool:
         """Conversa para pedidos de verdade, digitados ou falados (a fala recebe resposta curta, para ser lida
         em voz alta). Simular nao le nada: nenhum handler roda em simulacao. chat.voice: false devolve a voz ao
@@ -306,11 +284,6 @@ class ReplyMixin:
             entry["error"] = "clarification_required"
             turn["recorded"] = True     # a resposta continua o pedido (pending)
             return True
-        if kind == "undo":
-            ok = self._run_undo(dry_run, turn)
-            entry["success"] = ok
-            return True
-
         # "Como esta o site?" / "verificar o estado e informar o status": responde com o
         # registro de tarefas e nao executa nada (antes criava um projeto novo)
         from core.task_status import describe, is_status_question

@@ -48,7 +48,7 @@ const INTRO: Record<Area, string> = {
 
 type Move = { area?: Area; agent?: string; tab?: Tab; note?: string };
 
-export function LabView() {
+export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void }) {
   const [area, setArea] = useState<Area>("hub");
   const [agent, setAgent] = useState<string>("MAESTRO");
   const [tab, setTab] = useState<Tab>("visao");
@@ -126,7 +126,7 @@ export function LabView() {
           {area === "memory" && (
             <div className="lab-memory">
               {knowledgeError ? <MemoryUnavailable error={knowledgeError} /> : (
-                <HarnessPanorama knowledge={knowledge} selected={agent} note={note}
+                <HarnessPanorama knowledge={knowledge} selected={agent} note={note} onOpenSource={onOpenSource}
                   onSelect={(id) => id !== agent && go({ agent: id })}
                   onNote={(id, rel) => go({ agent: id, note: rel })} />
               )}

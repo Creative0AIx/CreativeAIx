@@ -284,6 +284,30 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
             ok = inside and matches == expected[:FileActions.FIND_LIMIT]
             return {**record(path, "matches_rechecked", ok, "busca conferida" if ok else "busca divergente"),
                     "complete": ok, "truncated": len(expected) > FileActions.FIND_LIMIT}
+        if action == "browser_read" and p.get("_source_request") and p.get("_expected_url"):
+            from core.browser_uia import format_read_result, read
+            from core.goal import Goal
+            goal = Goal.parse(p["_source_request"])
+            evidence = result.get("evidence") or {}
+            if evidence.get("verifier") != "browser_uia_url_and_text":
+                return None
+            expected, window = p["_expected_url"], evidence.get("window")
+            resource = hashlib.sha256(expected.encode("utf8")).hexdigest()
+            method = "browser_bound_url_and_excerpt"
+            if (goal.intent != "read_web" or goal.resource != expected or evidence.get("url") != expected
+                    or type(window) is not int or window <= 0):
+                return record(resource, method, False, "URL ou janela do pedido não comprovada.")
+            size = max(1, min(12000, int(p.get("max_chars", 1500))))
+            observed = read(max_chars=size, expected_url=expected, expected_window=window,
+                            view=p.get("_read_view", "document"))
+            ok = (observed.get("ok") is True and not observed.get("blocked")
+                  and observed.get("url") == expected and observed.get("window") == window
+                  and bool(observed.get("text", "").strip())
+                  and format_read_result(observed) == result.get("result"))
+            proof = record(resource, method, ok, "Trecho conferido na janela e URL pedidas." if ok
+                           else "A janela, a URL ou o trecho mudou durante a conferência.")
+            return {**proof, "complete": bool(ok),
+                    "excerpt_sha256": hashlib.sha256(result["result"].encode("utf8")).hexdigest() if ok else None}
         if action == "read_file":
             path = expand(p.get("path", ""))
             before = file_identity(path)

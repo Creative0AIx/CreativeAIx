@@ -420,7 +420,8 @@ class Brain:
             return KnowledgePacket((), ())
         return retrieve_knowledge(self.store, task, agent=agent)
 
-    def context_packet(self, agent: str, task: str, compact: bool = False, *, preserve_rules=False):
+    def context_packet(self, agent: str, task: str, compact: bool = False, *,
+                       preserve_rules=False, include_knowledge=True):
         """O que o Obsidian sabe sobre ESTE pedido, para o prompt do agente:
         regras/falhas do agente, skills do catalogo que se aplicam (core/skills.py), playbooks e
         execucoes parecidas, licoes aprendidas e termos do dicionario (atalhos, paginas das
@@ -488,7 +489,8 @@ class Brain:
                 f"- {l['title']}: {l['rule']}" for l in lessons), sorted({l["note"] for l in lessons})))
         # Conhecimento recuperado por último: é o bloco maior e é dado, não regra. Material curado (regras do agente,
         # camada do usuário, skills, playbooks, lições) não pode ser deslocado do teto por ele.
-        knowledge = self.knowledge_packet(agent, task)
+        from core.knowledge_context import KnowledgePacket
+        knowledge = self.knowledge_packet(agent, task) if include_knowledge else KnowledgePacket((), ())
         # Nota que outro bloco já trouxe (regras do agente, playbook, lições) não volta como "conhecimento citado":
         # com as notas de agente mais ricas, o File recebia as próprias regras duas vezes.
         folder, name = AGENT_FOLDERS.get(agent, (None, None))

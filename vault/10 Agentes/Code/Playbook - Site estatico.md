@@ -3,7 +3,7 @@ tipo: playbook
 agente: CODE
 estado: curado
 verificado: nao
-keywords: site html css javascript landing componente
+keywords: site estatico portfolio paginas html css javascript landing componente
 revisado_em: 2026-10-31
 tags: [playbook, code]
 ---

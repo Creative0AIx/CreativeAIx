@@ -12,7 +12,7 @@ APP = Path(__file__).resolve().parents[1]
 UNVERIFIED = {
     # interface e navegador: só observação visual/UIA, exige ambiente real para prova independente
     'app_search', 'app_task', 'app_type', 'browser_click', 'browser_task', 'click', 'close_app', 'hotkey',
-    'type_text', 'uia_click', 'uia_type', 'vision_click', 'vision_type', 'web_click', 'web_goto', 'web_key',
+    'focus_window', 'type_text', 'uia_click', 'uia_type', 'vision_click', 'vision_type', 'web_click', 'web_goto', 'web_key',
     'web_new_tab', 'web_screenshot', 'web_type', 'excel_write', 'blank_document',
     # abertura/navegação: efeito operacional sem estado durável a conferir
     'open_app', 'open_in_editor', 'open_path', 'open_url',

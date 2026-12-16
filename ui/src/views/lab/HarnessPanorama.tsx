@@ -1,3 +1,4 @@
+import { isVaultNoteRef } from "../../lib/panorama";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, Segmented, Skeleton } from "../../components/ui";
 import { cn } from "../../lib/cn";
@@ -109,9 +110,10 @@ export interface PanoramaProps {
   note?: string;
   onSelect?: (agent: string) => void;
   onNote?: (agent: string, rel: string) => void;
+  onOpenSource?: (rel: string) => void;
 }
 
-export function HarnessPanorama({ knowledge, compact = false, selected = "", note = "", onSelect, onNote }: PanoramaProps) {
+export function HarnessPanorama({ knowledge, compact = false, selected = "", note = "", onSelect, onNote, onOpenSource }: PanoramaProps) {
   const task = useTask();
   const { data: harness, error: harnessError } = useHarness(task.busy);
   const [runKey, setRunKey] = useState("live");
@@ -603,7 +605,14 @@ export function HarnessPanorama({ knowledge, compact = false, selected = "", not
         <div>
           <strong>{current ? COGNITIVE_STAGES[current.stage].label : "Proveniência"}</strong>
           <p>{current ? `${eventSource(current)} · ${current.agent || "runtime"} · ${current.action || STATUS_LABEL[current.status]}` : "Sinais aparecem apenas quando há um evento registrado."}</p>
-          {!!current?.refs.length && <ul>{current.refs.map((ref, i) => <li key={`${ref}:${i}`}>{ref}</li>)}</ul>}
+          {!!current?.refs.length && <ul>{current.refs.map((ref, i) => (
+            <li key={ref + ":" + i}>
+              {onOpenSource && current.stage === "memory" && isVaultNoteRef(ref) ? (
+                <button type="button" className="text-left underline underline-offset-2"
+                  onClick={() => onOpenSource(ref)}>{ref}</button>
+              ) : ref}
+            </li>
+          ))}</ul>}
         </div>
       </div>}
       <div className="hp-legend">
