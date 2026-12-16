@@ -399,3 +399,27 @@ class FileAgent(BaseAgent):
         if getattr(self, "_last_audit", None):
             traces.append(self._last_audit)
         return {"steps": steps, "agent": "FILE", "subagents": traces}
+
+def verify_inventory_files(spec):
+    """Observe only local names requested by the user, never enumerate the directory."""
+    from pathlib import Path
+    from core.resumable_reads import _plain_source
+    from core.verification import file_identity, bounded_content
+
+    for name in spec.names:
+        source = spec.root / name
+        if not _plain_source(source):
+            return False
+        if not spec.target:
+            if not source.is_dir():
+                return False
+            continue
+        target = spec.root / spec.target / name
+        if not _plain_source(target):
+            return False
+        before = file_identity(str(source))
+        digest = bounded_content(str(source))
+        if (not digest or digest != bounded_content(str(target))
+                or before != file_identity(str(source))):
+            return False
+    return True

@@ -142,11 +142,23 @@ def deliver(run, artifacts: dict, *, ledger, task_id: str, should_stop=lambda: F
     folder = run.contract.destination
     expected = tuple("." + fmt for fmt in formats_of(run.contract.expected))
     check_destination(folder)                           # recusa antes de qualquer intenção gravada
+    from core.inventory_plan import parse as inventory_request, review
+    inventory = inventory_request(getattr(run.contract, "original", ""))
+    documents = (artifacts or {}).get("documents") or []
+    if inventory and (len(documents) != 1 or Path(folder) != inventory.root):
+        raise ExportRefused("Destino ou quantidade de planilhas divergente.")
     proofs = []
-    for record in (artifacts or {}).get("documents") or []:
+    for record in documents:
         if not isinstance(record, dict) or not str(record.get("name", "")).lower().endswith(expected):
             continue
         source = resolve_artifact(str(record.get("artifact_id", "")), str(record.get("session", "")), root=root)
+        if inventory:
+            if _digest(Path(source)) != (record.get("size"), record.get("sha256")):
+                raise ExportRefused("Planilha alterada antes da conferência.")
+            file_ok, data_ok = review(inventory, source, should_stop)
+            ledger.note(task_id, "inventory_review", files=file_ok, workbook=data_ok, count=len(inventory.names))
+            if not file_ok or not data_ok or should_stop():
+                raise ExportRefused("Itens ou conteúdo do inventário não comprovados.")
         previous = [event for event in ledger.events(task_id) if event.get('type') == 'note'
                     and event.get('kind') == 'artifact_exported' and event.get('artifact_id') == record.get('artifact_id')]
         if previous:
@@ -159,7 +171,7 @@ def deliver(run, artifacts: dict, *, ledger, task_id: str, should_stop=lambda: F
             continue
         prior = reconcile(ledger, task_id, folder, record)
         if prior is not None:                           # entrega anterior interrompida já está no destino
-            ledger.note(task_id, "artifact_exported", **prior)
+            ledger.note(task_id, "artifact_exported", required=bool(inventory), **prior)
             proofs.append(prior)
             continue
         ledger.effect(task_id, "export-" + record["artifact_id"], "intent", agent="CODE", action="export_artifact",
@@ -167,8 +179,10 @@ def deliver(run, artifacts: dict, *, ledger, task_id: str, should_stop=lambda: F
         def allocated(proof):
             ledger._write(task_id, {'type': 'note', 'kind': 'artifact_export_allocated', **proof}, required=True)
         proof = export(str(source), folder, record, should_stop=should_stop, on_allocate=allocated)
-        ledger.note(task_id, "artifact_exported", **proof)
+        ledger.note(task_id, "artifact_exported", required=bool(inventory), **proof)
         proofs.append(proof)
+    if inventory and len(proofs) == 1:
+        run.inventory_receipt = (run.task_id, proofs[0]["sha256"])
     return proofs
 
 

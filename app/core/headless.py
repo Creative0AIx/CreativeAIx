@@ -134,6 +134,10 @@ def prepare(request):
     if not validation.approved:
         raise ValueError(validation.feedback())
     nodes = deepcopy(plan['subtasks'])
+    from core.inventory_plan import parse as inventory_request
+    inventory = inventory_request(goal)
+    if inventory:
+        inventory.check_plan(nodes)
     misuse = _text_reference_error(nodes)
     if misuse:
         raise ValueError(misuse)
@@ -175,6 +179,11 @@ def prepare(request):
 def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelled=lambda: False,
             deadline=None, executor=None, budget=None, patcher=None):
     goal, session, nodes = prepare(request)
+    from core.inventory_plan import parse as inventory_request
+    inventory = inventory_request(goal)
+    if inventory:
+        inventory.check_destination()
+        patcher = None
     if type(max_actions) is not int or not 1 <= max_actions <= 1000:
         raise ValueError('Limite de ações inválido.')
     run = RunContext(goal, cancelled, deadline, budget=budget, max_actions=max_actions)
@@ -290,14 +299,20 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
 
         return Stage((attempt,), read_only=action == 'read_file', receipt=receipt, reconcile=reconcile)
     stages = [stage_for(i) for i in range(len(nodes))]
+    scope = ["headless-inventory-v1" if inventory else "headless-v1", session]
     with open_graph(run, ledger, task_id, nodes, stages,
-                    scope=['headless-v1', session], resume=resume, persist_deadline=True,
+                    scope=scope, resume=resume, persist_deadline=True,
                     stage_for=stage_for if patcher else None) as checkpoint:
         values = execute_graph(run, nodes, stages, checkpoint=checkpoint,
                                patcher=patcher, stage_for=stage_for if patcher else None)
+        if inventory:
+            exported = _deliver_requested(run, values, ledger, task_id, run.interrupted)
+            if not exported:
+                raise LedgerUnavailable("Entrega do inventário não comprovada.")
         from core.cli_context import record_completion
         record_completion(checkpoint, values, session)
-    exported = _deliver_requested(run, values, ledger, task_id, cancelled)
+    if not inventory:
+        exported = _deliver_requested(run, values, ledger, task_id, cancelled)
     from core.memory_retrieval import prompt_text
     outputs = [{'node': node, 'text': prompt_text(value['result']), 'trust': 'data', 'session': session}
                for node, value in sorted(values.items()) if isinstance(value.get('result'), str)
@@ -315,7 +330,8 @@ def execute(request, ledger, task_id, *, resume=False, max_actions=100, cancelle
                             'scope': 'current_process; persistent admission remains task-wide',
                             'tokens': budget.tokens if budget else 0,
                             'cost_usd': None if budget and budget._pending else budget.spent if budget else 0.0},
-            'verification_scope': 'pós-condições dos passos declarados', 'goal_verified': False}
+            'verification_scope': 'inventário e destino' if inventory else 'pós-condições dos passos declarados',
+            'goal_verified': bool(inventory and exported)}
 
 
 def _deliver_requested(run, values, ledger, task_id, cancelled):
@@ -424,6 +440,12 @@ def compile_goal(goal, session, *, budget, allow_models=False, conversation='', 
     from core.lab_budget import RequestLimit, budget_scope
     from core.memory_types import access_scope
     contract = Goal.parse(goal)
+    from core.inventory_plan import parse as inventory_request
+    inventory = inventory_request(goal)
+    if inventory:
+        result = {"goal": goal, "session": session, "plan": inventory.plan(goal, include_steps=True)}
+        prepare(result)
+        return result
     from core.resumable_reads import parse as parse_reads
     batch = parse_reads(goal)
     if batch and batch[2] is None:

@@ -884,6 +884,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             from core.learned_plans import get_learned
             learnable = kind == "new" and res.get("via") != "pending" and not dry_run and resume is None
             from core.source_report import request as source_request
+            from core.inventory_plan import parse as inventory_request
+            inventory = inventory_request(said) if external_plan is None and not from_voice else None
             source_report_request = artifact_format in ("pdf", "docx") and source_request(said) is not None
             artifact_plan = ({"analysis": "Produzir o artefato solicitado no formato " + artifact_format.upper(),
                               "subtasks": [{"agent": "DATA" if artifact_format == "xlsx" else "CODE",
@@ -900,7 +902,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 entry['rsi_workflow'] = selected_workflow['workflow_id']
                 preferred_workflow_plan = learned_workflow['plan']
             rsi_route = route_plan(route_task) if kind == 'new' and not target else None
-            plan = external_plan or resume_plan or (resumable_reads.plan(read_request[1]) if read_request else None) \
+            plan = external_plan or resume_plan or (inventory.plan(said) if inventory else None) or (resumable_reads.plan(read_request[1]) if read_request else None) \
                 or (document_workbook.plan() if document_request else None) or ext_plan or artifact_plan \
                 or preferred_workflow_plan or vault_plan(route_task) or rsi_route or existing_plan(route_task, self.session) \
                 or continue_plan(route_task, kind, target, self.session) \
@@ -1044,6 +1046,10 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             brain_plan = None if dry_run else self._brain.write_plan(task, plan)
 
             subtasks = plan.get("subtasks", [])
+            if inventory:
+                if subtasks != inventory.plan(said)["subtasks"]:
+                    raise ValueError("Plano do inventário divergente do pedido original.")
+                inventory.check_destination()
             skipped = set(skipped_steps)
             turn["content"] = turn_content(subtasks, task)
             entry["subtasks"] = [
@@ -1188,9 +1194,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 workflow_args = {'workflow': learned_workflow} if learned_workflow is not None else {}
                 if plan.get("external"):
                     workflow_args = {'external_steps': subtask.get("steps") or []}
-                agent_plan = self._agent_plan(agent, agent_name, agent_task, original_task, subtask_params, legacy_ctx,
-                                              **workflow_args)
-                if objective_replan:
+                if inventory:
+                    agent_plan = {"agent": agent_name, "steps": inventory.steps(agent_name)}
+                else:
+                    agent_plan = self._agent_plan(agent, agent_name, agent_task, original_task, subtask_params,
+                                                  legacy_ctx, **workflow_args)
+                if objective_replan and not inventory:
                     agent_plan = self._recover_plan(run, node, agent, agent_name, agent_plan, agent_task,
                                                     original_task, subtask_params, legacy_ctx, ledger, task_id)
                 self._emit_usage()
@@ -1438,7 +1447,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                                     and (event.get('payload') or {}).get('node') in resume.done):
                                 ctx_mgr.restore_output(event, session=self.session.id, rehydrate=True)
                     execute_graph(run, subtasks, stages, skipped=skipped, on_state=on_node_state,
-                                  allow_incomplete=True, patcher=patcher if not skipped else None,
+                                  allow_incomplete=True, patcher=patcher if not skipped and not inventory else None,
                                   stage_for=stage_for, on_patch=on_patch)
             except GraphStopped as error:
                 if error.reason == "paused":

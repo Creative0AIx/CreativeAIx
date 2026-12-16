@@ -308,6 +308,7 @@ def open_graph(run, ledger, task_id, subtasks, stages, *, scope, resume=False, p
             or any(not stage.attempts or not stage.receipt or not stage.reconcile for stage in stages)):
         raise LedgerUnavailable("Grafo sem registro ou contrato verificável.")
     schedule = TaskSchedule(subtasks, set())
+    inventory_delivery = isinstance(scope, list) and scope[:1] == ['headless-inventory-v1']
     contract = [run.contract.original, run.contract.roots, scope, subtasks, planner_version(),
                 [[len(stage.attempts), stage.read_only, stage.strategies] for stage in stages]]
     if any(stage.recover is not None for stage in stages):
@@ -333,6 +334,13 @@ def open_graph(run, ledger, task_id, subtasks, stages, *, scope, resume=False, p
                         raise LedgerUnavailable('Conclusão registrada antes do fim do grafo.')
                     completed = True
                     continue
+                if (inventory_delivery and pending is None and not completed
+                        and set(checkpoint.saved) == set(default_order)
+                        and (event.get('type') == 'note' and event.get('kind') in {
+                            'inventory_review', 'artifact_export_allocated', 'artifact_exported'}
+                             or event.get('type') == 'effect' and event.get('action') == 'export_artifact'
+                             and event.get('phase') == 'intent')):
+                    continue  # Validated and reconciled by artifact_export under this lease.
                 if event['type'] == 'graph_patch':
                     from core.graph_patch import MAX_PATCHES, GraphPatch, graph_digest
                     if (stage_for is None or pending is not None or failed_before_effect != event.get('node')
@@ -384,6 +392,8 @@ def open_graph(run, ledger, task_id, subtasks, stages, *, scope, resume=False, p
                     pending = None
                 else:
                     raise LedgerUnavailable("Histórico composto inválido.")
+            if completed and inventory_delivery:
+                raise LedgerUnavailable("Tarefa já concluída; nada foi repetido.")
             run.runtime.replans = replans
             ledger._seq[task_id] = max(event["seq"] for event in events)
         elif ledger._path(task_id).exists():

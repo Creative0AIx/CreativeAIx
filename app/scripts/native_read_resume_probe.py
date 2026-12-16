@@ -5,7 +5,7 @@ from time import monotonic
 from unittest.mock import patch
 
 
-def start(view, root, report, finish, *, workbook=False, file_pause=False):
+def start(view, root, report, finish, *, workbook=False, file_pause=False, inventory=False):
     from PySide6.QtCore import QTimer
     from desktop import history_store
     from core.task_ledger import get_ledger
@@ -31,9 +31,13 @@ def start(view, root, report, finish, *, workbook=False, file_pause=False):
         folder.mkdir()
         names = [f"fase{i:02}" for i in range(1, 23)]
         task = f'Na pasta "{folder}", crie as pastas ' + ", ".join(names)
+        if inventory:
+            task += " e salve uma planilha Excel com a lista das pastas"
         original = AutomationEngine.execute
 
         def observe(engine, action, params, dry_run=False):
+            if action == "create_workbook" and not dry_run:
+                report["workbook_dispatches"] = report.get("workbook_dispatches", 0) + 1
             if action == "create_folder" and not dry_run:
                 publications.append(Path(params["path"]).name)
                 if len(publications) == 12:
@@ -170,6 +174,17 @@ def start(view, root, report, finish, *, workbook=False, file_pause=False):
         if file_pause:
             report["file_dispatches"] = len(publications)
             ok = publications == names and all((folder / name).is_dir() for name in names)
+            if inventory:
+                from openpyxl import load_workbook
+                paths = list(folder.glob("*.xlsx"))
+                ok = ok and len(paths) == 1 and report.get("workbook_dispatches") == 1
+                if ok:
+                    book = load_workbook(paths[0], read_only=True)
+                    try:
+                        ok = list(book.active.values) == [("Pasta",)] + [(name,) for name in names]
+                    finally:
+                        book.close()
+                report["inventory_verified"] = ok
             report[key] = "completed" if ok else "dispatch_mismatch"
             return done()
         events = get_ledger().events(token, strict=True)

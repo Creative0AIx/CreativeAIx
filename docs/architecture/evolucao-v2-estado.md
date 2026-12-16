@@ -1,7 +1,7 @@
 # Evolução V2 — estado e plano de decisão
 
 Base de 15/12/2026 em desenvolvimento, 094fde8364d3c5a65a3cbbd5de55d2f5a65c0394.
-Onda 0 **implementado** para diagnóstico offline. Onda 1 **integrado no app**. Onda 2 em andamento com FILE integrado. Ondas 3 a 6 em **não iniciado**
+Onda 0 **implementado** para diagnóstico offline. Onda 1 **integrado no app**. Onda 2 **integrado no app** para os fluxos FILE e DATA validados. Ondas 3 a 6 em **não iniciado**
 quanto às metas V2. Só marcar **integrado no app** após exercitar a interface e
 **provado** após comparação independente. A aprovação solicitada cobre a sequência
 técnica. Gastos, instalação de dependências, download de modelos, contas externas,
@@ -343,3 +343,55 @@ reconciliação. Não reexecutar um efeito incerto automaticamente.
 Gate final com código estável. 1.675 testes Python passaram e um exigia
 privilégio de link simbólico. Quatro entradas temporárias antes da limpeza.
 CODE_READY e MAIN_READY verdadeiros. PRODUCTION_READY falso.
+
+### Encerramento da implementação da Onda 2
+
+A entrega integrada cobre dois fluxos longos no Windows. O primeiro cria
+pastas e entrega um inventário Excel. O segundo copia arquivos TXT
+enumerados para uma subpasta existente e entrega um inventário Excel.
+Desktop e headless compilam os mesmos requisitos em um nó FILE e um nó
+DATA dependente. Ambos executam as operações via RunContext e execute_graph
+e usam a mesma publicação verificada. O escopo e as permissões continuam
+validados pelo host. A lista explícita aceita 2 a 40 itens.
+
+FILE confere diretórios ou hashes das cópias enquanto DATA reabre a
+planilha e compara cabeçalho, nomes e ordem com o pedido. As duas
+observações podem rodar em paralelo. Os efeitos continuam sequenciais.
+A publicação só ocorre depois das duas conferências. No headless, ela
+ocorre sob o mesmo bloqueio do grafo. Uma interrupção depois da criação
+exclusiva do XLSX pode ser reconciliada pelo recibo de alocação. Quando
+a evidência diverge, a tarefa exige revisão antes de publicar.
+
+Exemplos de pedidos. Use uma pasta temporária existente. Para o segundo
+pedido, crie a subpasta lote e os arquivos de origem antes de executar.
+
+```text
+Na pasta "C:\Teste", crie as pastas fase01 e fase02 e salve uma planilha Excel com a lista das pastas
+Na pasta "C:\Teste", copie os arquivos parte01.txt e parte02.txt para a subpasta lote e salve uma planilha Excel com a lista dos arquivos copiados
+```
+
+12 de 12 retomadas na matriz automatizada. Duas famílias, dois adaptadores
+e três pontos de interrupção por combinação. Cada tarefa executou 22
+operações de arquivo e uma geração de XLSX, sem duplicar efeitos. O teste
+também recuperou um arquivo já publicado quando a confirmação final foi
+interrompida. Omissão de itens, mudança de conteúdo, remoção da dependência
+e destino ausente bloquearam as execuções correspondentes. Uma barreira
+de threads confirmou a sobreposição das duas verificações.
+
+O ensaio nativo --inventory-pause enviou o pedido, clicou em Pausar
+durante o 12º passo, retomou pelo Histórico e reabriu o XLSX com 22 linhas
+de dados. A amostra é local, sintética e de autoria da implementação.
+A meta de 90% para a população de tarefas longas continua sem estimativa
+independente. A execução genérica de agentes em paralelo, a migração das
+rotas legadas e a recuperação pós-publicação no desktop excedem esta fatia.
+Onda 2 fica integrada nos fluxos descritos. A condição de promoção exige
+provas independentes com tarefas inéditas. Custo de avaliações nesta
+rodada US$ 0,00. Saldo da campanha US$ 10,00.
+
+O gate final aprovou 1.682 testes Python e pulou um caso que requer
+privilégio de link simbólico. CODE_READY e MAIN_READY verdadeiros.
+PRODUCTION_READY falso. Quatro entradas temporárias antes da limpeza.
+TypeScript, 129 testes da interface, verificação do build e Regression
+Shield passaram. O comparador reteve 12/12 sucessos determinísticos.
+Três rodadas nativas e uma confirmação após o ajuste de compatibilidade
+entregaram um único XLSX com os 22 itens esperados em cada rodada.
