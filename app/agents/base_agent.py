@@ -11,14 +11,18 @@ from core.config import get_config
 from core.json_validator import safe_parse
 
 
-def brain_guide(agent: str, task: str = "") -> str:
+def brain_guide(agent: str, task: str = "", *, focused=False) -> str:
     """O que o segundo cerebro (Obsidian) sabe para ESTE pedido, para o prompt do agente:
     regras e falhas conhecidas do agente, playbooks/execucoes parecidas, licoes aprendidas
     e termos do dicionario. Sem `task`, so as regras do agente."""
     try:
         from core.brain import get_brain
         brain = get_brain()
-        rules = brain.context_for(agent, task) if task else brain.agent_guide(agent)
+        if focused and task:
+            rules = brain.context_packet(agent, task, compact=True, preserve_rules=True,
+                                         include_knowledge=False).render()
+        else:
+            rules = brain.context_for(agent, task) if task else brain.agent_guide(agent)
     except Exception:
         return ""
     if not rules:

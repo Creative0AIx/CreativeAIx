@@ -33,8 +33,11 @@ def _metadata(text):
 _TEST_MATERIAL = {'avaliacao', 'benchmark', 'roteiro-de-testes', 'template', 'historico'}
 
 
-def _accepted(rel, text, agent):
+def _accepted(rel, text, agent, want):
     info = _metadata(text)
+    triggers = _terms(info.get("consulta_termos", ""))
+    if triggers and not triggers.intersection(want):
+        return False
     if info.get('estado') in ('retirado', 'planejado', 'experimental'):
         return False
     if info.get('tipo', '').strip().casefold() in _TEST_MATERIAL:
@@ -140,7 +143,7 @@ def _retrieve_knowledge(store, query, *, agent, limit=4):
     byte_cap = options.get('max_bytes', 3000)
     byte_cap = min(3000, byte_cap) if type(byte_cap) is int and byte_cap >= 512 else 3000
     excerpt_cap = min(450 if strategy == 'compact' else 900, byte_cap)
-    accept = lambda rel, text: _accepted(rel, text, agent)
+    accept = lambda rel, text: _accepted(rel, text, agent, want)
     matches = store.search_memory(query, limit=MAX_CANDIDATES, accept=accept)
     candidates, facts = [], {}
     for position, match in enumerate(matches, 1):

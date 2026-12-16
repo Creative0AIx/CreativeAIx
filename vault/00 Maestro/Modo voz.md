@@ -1,5 +1,6 @@
 ---
 tipo: conceito
+consulta_termos: voz microfone transcrição áudio vocal
 tags: [maestro, voz, conversa]
 cssclasses: [agent-maestro]
 ---

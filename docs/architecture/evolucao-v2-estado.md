@@ -1,7 +1,7 @@
 # Evolução V2 — estado e plano de decisão
 
 Base de 15/12/2026 em desenvolvimento, 094fde8364d3c5a65a3cbbd5de55d2f5a65c0394.
-Onda 0 **implementado** para diagnóstico offline. Onda 1 **integrado no app**. Onda 2 **integrado no app** para os fluxos FILE e DATA validados. Ondas 3 a 6 em **não iniciado**
+Onda 0 **implementado** para diagnóstico offline. Onda 1 **integrado no app**. Onda 2 **integrado no app** para os fluxos FILE e DATA validados. Onda 3 **implementado** para a consulta DATA e as verificações locais. Ondas 4 a 6 em **não iniciado**
 quanto às metas V2. Só marcar **integrado no app** após exercitar a interface e
 **provado** após comparação independente. A aprovação solicitada cobre a sequência
 técnica. Gastos, instalação de dependências, download de modelos, contas externas,
@@ -395,3 +395,41 @@ TypeScript, 129 testes da interface, verificação do build e Regression
 Shield passaram. O comparador reteve 12/12 sucessos determinísticos.
 Três rodadas nativas e uma confirmação após o ajuste de compatibilidade
 entregaram um único XLSX com os 22 itens esperados em cada rodada.
+
+## Onda 3 — consulta por etapa para planilhas
+
+DATA aceita no pedido a frase `Consulte o Cérebro sobre "indicador Nexo"`.
+A consulta usa até 1.800 bytes de fontes selecionadas pelo BrainStore.
+O prompt combina as regras compactas do agente e a consulta específica
+com proveniência. Ambiguidade, conflito e ausência de fontes elegíveis
+interrompem o planejamento antes de chamar o modelo. A edição continua
+no Cérebro. O Panorama registra as fontes enviadas para essa etapa.
+A consulta preserva as regras de acesso e de saída de dados do aplicativo.
+
+O playbook de auditoria de indicadores ficou disponível para o DATA nos
+modos completo e compacto. O catálogo recupera o playbook de site para
+o pedido de portfólio. A nota de voz só participa da busca semântica
+quando o pedido contém termos do assunto.
+
+### Evidências e critérios pendentes
+
+- Reabertura do BrainStore recuperou as 20 correções sintéticas e omitiu
+  os valores anteriores. Conflito e nota de outra conversa impediram a
+  chamada ao planejador. O teste de integração inspecionou a mensagem
+  enviada a um cliente simulado.
+- A linha de base de recuperação manteve 17/20 casos idênticos. Os três
+  registros alterados correspondem a portfólio completo e compacto e a
+  previsão do tempo completa. O benchmark de recuperação manteve no
+  método atual Recall@1 de 0,778 e Recall@3 de 0,833, zero resultados
+  nas três consultas sem resposta.
+- Factory, compacto e desligado obtiveram 12/12 tentativas determinísticas
+  em cada braço, zero falsos sucessos. O desenho dessas tarefas dispensa
+  conhecimento e serve como verificação de paridade.
+- O avaliador de skills usa por padrão calibração local, com 7/7 critérios
+  na fixture correta e 0/7 na incorreta. Avaliação com modelo exige modo
+  pago explícito, limite por execução e reserva na campanha V2. Nenhum
+  crédito utilizado. Teto acumulado US$ 10,00.
+- Seguem abertos os critérios de promoção sobre tarefas inéditas que
+  dependem de conhecimento, a meta de ganho de 10 pontos percentuais e
+  a cobertura de outros agentes. A matriz de autonomia e a migração
+  genérica da Onda 2 também exigem trabalho adicional.

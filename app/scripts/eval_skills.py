@@ -1,30 +1,18 @@
-"""
-A/B das skills do catalogo: o MESMO pedido ao Code Agent com e sem as skills no prompt.
+"""Compare Code Agent outputs with and without catalog skills.
 
-Nada e executado: so o plano (codigo gerado) e avaliado por regras em codigo, ligadas ao
-que as skills pedem (frontend-experience-engineer, premium-ui-designer, design-system-architect,
-senior-software-engineer). Usa o modelo de verdade (alguns centavos por pedido).
-    python scripts/eval_skills.py            # 1 rodada
-    python scripts/eval_skills.py --trials 2
+Default mode checks the rubric with local fixtures. Paid evaluation requires
+an explicit allowance and reserves against the shared V2 campaign ceiling.
 """
 
 from __future__ import annotations
 
-import os
+import argparse
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-os.chdir(ROOT)
-try:
-    from dotenv import load_dotenv
-    load_dotenv(ROOT.parent / ".env")
-    load_dotenv(ROOT / ".env")
-except ImportError:
-    pass
-
 TASKS = [
     "faz um site de cafeteria com html css e js",
     "cria uma landing page para um estúdio de pilates com formulário de contato",
@@ -50,29 +38,60 @@ def plan_code(agent, task: str) -> str:
 
 
 def main(argv):
-    import core.skills as skills_mod
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--allow-paid", action="store_true")
+    parser.add_argument("--budget-usd", type=float, default=0)
+    args = parser.parse_args(argv)
+    if not args.allow_paid:
+        good = ("<header><nav><main><footer><label><form><img>"
+                ":root{--x:red} @media(max-width:40rem){img{max-width:100%}} button:focus{}")
+        bad = "<form><img>lorem ipsum"
+        positive = sum(bool(test(good)) for _, test in CHECKS.values())
+        negative = sum(bool(test(bad)) for _, test in CHECKS.values())
+        print(f"Calibração local: {positive}/{len(CHECKS)} no caso correto e {negative} no incorreto.")
+        return int(positive != len(CHECKS) or negative != 0)
+    if not (0 < args.budget_usd <= 1.5):
+        parser.error("Informe um orçamento positivo de até US$ 1,50 para esta execução.")
+    from dotenv import load_dotenv
+    load_dotenv(ROOT.parent / ".env")
+    load_dotenv(ROOT / ".env")
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+    from core.budget_journal import Quota
+    from core.evaluation_budget import EvaluationBudget
+    from core.lab_budget import Budget, budget_scope
+    from core.brain import Brain
     from agents.code_agent import CodeAgent
-    from core.ai_client import get_client
-    trials = int(argv[argv.index("--trials") + 1]) if "--trials" in argv else 1
-    real = skills_mod.skills_for
-    c0 = get_client().metrics["total_cost_usd"]
-    rows = []
-    for task in TASKS:
-        for variant in ("sem skills", "com skills"):
-            skills_mod.skills_for = real if variant == "com skills" else (lambda *a, **k: ("", []))
-            for t in range(trials):
-                code = plan_code(CodeAgent(), task)
-                res = {k: bool(fn(code)) for k, (_, fn) in CHECKS.items()} if code else {k: False for k in CHECKS}
-                rows.append((task, variant, t, res, len(code)))
-                print(f"{variant:10} | {task[:48]:48} | {sum(res.values())}/{len(res)} | "
-                      + " ".join(k for k, v in res.items() if not v))
-    skills_mod.skills_for = real
-    print()
-    for variant in ("sem skills", "com skills"):
-        got = [r for r in rows if r[1] == variant]
-        score = sum(sum(r[3].values()) for r in got)
-        print(f"{variant}: {score}/{len(got) * len(CHECKS)} critérios")
-    print(f"Custo: US$ {get_client().metrics['total_cost_usd'] - c0:.3f}")
+    import core.skills as skills_mod
+
+    selected = skills_mod.skills_for
+    cap = Quota(0, 24, 500_000, int(args.budget_usd * 1_000_000))
+    with TemporaryDirectory(prefix="caix-skills-") as tmp:
+        root = Path(tmp)
+        journal = EvaluationBudget(root / "run.sqlite3", "skills", cap, cap)
+        budget = Budget(args.budget_usd, 600, cap.calls, cap.tokens, lambda: False, parent_journal=journal)
+        brain = Brain(str(ROOT.parent / "vault"), str(root / "personal"))
+        rows = {"sem skills": [], "com skills": []}
+        try:
+            with patch("core.brain.get_brain", return_value=brain), budget_scope(budget):
+                for task in TASKS:
+                    for trial in range(3):
+                        order = list(rows)
+                        if trial % 2:
+                            order.reverse()
+                        for variant in order:
+                            with patch.object(skills_mod, "skills_for",
+                                              selected if variant == "com skills" else lambda *a, **k: ("", [])):
+                                code = plan_code(CodeAgent(), task)
+                            if not code or budget.stop or budget._pending:
+                                print("Comparação incompleta: sem plano válido ou orçamento disponível.")
+                                return 1
+                            rows[variant].append(sum(bool(test(code)) for _, test in CHECKS.values()))
+        finally:
+            brain.store.close()
+        for variant, scores in rows.items():
+            print(f"{variant}: {sum(scores)}/{len(scores) * len(CHECKS)} critérios")
+        print(f"US$ {journal.usage()[3] / 1_000_000:.6f} no journal da execução")
     return 0
 
 
