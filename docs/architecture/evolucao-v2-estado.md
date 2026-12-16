@@ -493,3 +493,63 @@ continua concentrada em arquivos locais. A meta geral de 90% em tarefas
 longas variadas exige nova amostra, incluindo outros canais. A execução
 paralela genericamente aplicável a agentes e a migração de todas as rotas
 legadas ainda requerem trabalho.
+
+## Continuidade das ondas 2 e 3 — leituras, inventários e qualidade dos artefatos
+
+A CLI e o aplicativo agora compartilham o protocolo de leitura retomável
+para pedidos de TXT compatíveis. A CLI pode retomar pelo mesmo identificador
+de admissão. Depois da confirmação, as referências anteriores continuam
+disponíveis para a mesma sessão e são conferidas por identidade e hash.
+Planos de leitura antigos com passos declarados mantêm sua rota de retomada.
+Planilhas de contagens novas também passam a usar um identificador de
+checkpoint estável derivado do identificador da CLI.
+
+O grafo oferece um único mecanismo para agrupar observações independentes
+definidas pelo host, com até quatro workers. Os lotes de leitura e a revisão
+de inventários reutilizam esse mecanismo. Os efeitos, a admissão e os
+recibos continuam sob controle da thread do grafo. FILE confere as origens
+e o agente que entrega o artefato confere o conteúdo em paralelo. No caso
+Markdown o revisor é CODE e no caso Excel é DATA.
+
+A matriz local de autonomia reuniu 32 retomadas de criação de pastas ou
+cópia de TXT com inventário. Foram 12 casos com XLSX e 20 com Markdown,
+com pontos de interrupção nos dois adaptadores e entre 20 e 39 operações
+FILE nos casos novos. A validação verificou o conteúdo e o destino do
+inventário e contou cada despacho com efeito. As 32 retomadas passaram sem
+efeitos duplicados. O resultado atende ao limiar de 90% nesta matriz, cuja
+cobertura se concentra em automação local de arquivos e documentos.
+
+A primeira comparação de planejamento com o Haiku 4.5 teve 0/24
+acertos em cada braço. Pedidos longos diluíram a busca pelo tópico.
+A consulta passou a aceitar uma correspondência exata de assunto curto
+entre aspas no título de uma fonte elegível. A restrição de acesso
+continua aplicável antes da comparação. A regra foi avaliada em oito
+remessas inéditas, com três tentativas por braço, ordem alternada e
+oráculo que reabriu o artefato. SHA-256
+3295c9dca3c88408c7209b6deeed12734014ea7e28028381a2f9c21668f71658.
+
+| Braço | DATA | CODE | Pass@1 | Pass^3 | Mediana |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cérebro | 11/12 | 12/12 | 8/8 | 7/8 | 2,758 s |
+| Sem Cérebro | 0/12 | 0/12 | 0/8 | 0/8 | 3,164 s |
+
+Ganho de 95,8 pontos percentuais nesta amostra de tarefas dependentes
+de conhecimento. O oráculo é independente do planejador. Os casos são
+sintéticos de autoria da avaliação. Uma tentativa DATA com contexto
+não chegou a renderizar. A comparação controla o modelo e a tarefa e
+não mede generalização para todos os agentes nem tarefas abertas.
+
+As duas comparações custaram US$ 0,123782 e US$ 0,111614. O diário da
+campanha totalizou US$ 0,405028 e saldo de US$ 9,594972, com 366 reservas
+liquidadas, zero pendentes e zero custos desconhecidos.
+
+A migração do conjunto de rotas exercitado está validada. Os adaptadores
+legados de efeitos externos continuam separados e o agendamento paralelo
+se limita a estágios de observação independentes. Ficam fora da evidência
+desta matriz a autonomia longa em navegadores, voz e serviços externos.
+
+Gate final com 1.693 testes Python aprovados, um pulado por privilégio
+de link simbólico, 129 testes de interface, TypeScript e carimbo do build.
+Os ensaios nativos de retomada de leitura, recuperação de planilha e pausa
+de inventário passaram. Quatro entradas temporárias antes da limpeza.
+CODE_READY e MAIN_READY verdadeiros. PRODUCTION_READY falso.

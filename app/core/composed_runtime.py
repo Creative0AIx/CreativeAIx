@@ -236,6 +236,18 @@ def _apply_graph_patch(run, subtasks, stages, schedule, failed, patcher, stage_f
     return schedule, replaced, list(range(before + 1, len(new) + 1))
 
 
+def observe_independently(calls, *, stopped, workers=4, name="graph-observation"):
+    """Run host-supplied, independent observations. Main thread owns admission and receipts."""
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = tuple(calls)
+    if not jobs or stopped():
+        return ()
+    with ThreadPoolExecutor(max_workers=min(len(jobs), workers, 4), thread_name_prefix=name) as pool:
+        futures = [pool.submit(observe) for observe in jobs]
+        values = tuple(future.result() for future in futures)
+    return () if stopped() else values
+
+
 def _checked_order(schedule, order):
     ids = tuple(order)
     if (len(ids) != len(schedule.nodes) or any(type(node) is not int for node in ids)

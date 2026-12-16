@@ -25,6 +25,20 @@ def record_completion(checkpoint, values, session):
     checkpoint.record('headless_completed', session=session, completed_ns=time_ns(), references=references)
 
 
+def record_read_completion(checkpoint, sources, outputs, session, result_alias):
+    """Persist a CLI reference under the same lease as the shared read result."""
+    events = checkpoint.ledger.events(checkpoint.task_id, strict=True)
+    if any(row["type"] == "headless_completed" for row in events):
+        return
+    references = [{"node": node, "path": Path(sources[node - 1]).as_posix(),
+                   "identity": receipt[0], "content": receipt[1]}
+                  for node, (_, receipt) in sorted(outputs.items())]
+    if not _valid_task_id(result_alias):
+        result_alias = checkpoint.task_id
+    checkpoint.record("headless_completed", session=session, completed_ns=time_ns(),
+                      references=references, result_alias=result_alias)
+
+
 def recent_results(ledger, session):
     if not isinstance(session, str) or not 1 <= len(session) <= 160:
         raise ValueError('Sessão explícita obrigatória.')
@@ -36,7 +50,7 @@ def recent_results(ledger, session):
         completed = [row for row in events if row['type'] == 'headless_completed']
         if completed and completed[-1].get('session') == session:
             row = completed[-1]
-            results.append({'task_id': token, **row})
+            results.append({'task_id': row.get('result_alias') or token, **row})
     return sorted(results, key=lambda row: (row['completed_ns'], row['task_id']))[-6:]
 
 

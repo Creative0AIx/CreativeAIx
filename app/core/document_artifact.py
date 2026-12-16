@@ -15,8 +15,9 @@ _qt_app = None
 
 def requested_format(task):
     from core.inventory_plan import parse as inventory_request
-    if inventory_request(task):
-        return "xlsx"
+    inventory = inventory_request(task)
+    if inventory:
+        return inventory.format
     if re.match(r"\s*(?:como\b|(?:me )?explique\b|o que\b)", task, re.I):
         return ""
     if re.search(r"\b(?:crie|desenvolva|escreva|gere)\s+(?:(?:um|uma)\s+)?(?:código|codigo|programa|script|aplicativo)\b", task, re.I):

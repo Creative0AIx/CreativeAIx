@@ -63,6 +63,29 @@ class CliContextTests(unittest.TestCase):
         self.assertEqual(resolve_goal('Leia o arquivo do resultado first:2', self.ledger, 'A'),
                          f'Leia o arquivo "{other.as_posix()}"')
 
+    def test_shared_read_checkpoint_resumes_by_cli_id(self):
+        other = self.root / "segundo.txt"
+        other.write_text("segunda fixture", encoding="utf-8")
+        from core.automation_files import FileActions
+        from unittest.mock import patch
+        original = FileActions._read_file
+        calls = []
+        def read(engine, params):
+            result = original(engine, params)
+            calls.append(params["path"])
+            return result
+
+        goal = f'Leia integralmente "{self.path}" e "{other}" com retomada'
+        request = compile_goal(goal, "A", budget=None)
+        with patch.object(FileActions, "_read_file", read):
+            with self.assertRaises(LedgerUnavailable):
+                execute(request, self.ledger, "cli-batch", cancelled=lambda: bool(calls))
+            resumed = execute(request, self.ledger, "cli-batch", resume=True)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(resumed["goal_verified"])
+        self.assertEqual([row["text"] for row in resumed["outputs"]], ["conteúdo da fixture", "segunda fixture"])
+        self.assertIn("segundo.txt", resolve_goal("Leia o arquivo do resultado cli-batch:2", self.ledger, "A"))
+
     def test_failed_graph_does_not_publish_partial_context(self):
         missing = self.root / 'ausente.txt'
         with self.assertRaises(RuntimeError):

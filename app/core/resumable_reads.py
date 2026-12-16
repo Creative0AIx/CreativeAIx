@@ -70,7 +70,8 @@ def _plain_source(path):
     return True
 
 
-def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=None):
+def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=None,
+            initial_checkpoint=None, structured=False, result_alias=None):
     original, sources, resume = request
     if not session or parse(run.contract.original) != request:
         raise LedgerUnavailable("Pedido ou sessão incompatível com o checkpoint.")
@@ -128,7 +129,9 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
 
         return Stage((read,), True, lambda result: result[1], reconcile)
 
-    token = resume or "read-" + uuid4().hex
+    if initial_checkpoint is not None and not re.fullmatch(_TOKEN, initial_checkpoint):
+        raise ValueError("Identificador de leitura inicial inválido.")
+    token = resume or initial_checkpoint or "read-" + uuid4().hex
     stages = tuple(make_stage(path) for path in sources)
     subtasks = plan(sources)["subtasks"]
     budget_journal = run.budget.journal if run.budget else None
@@ -152,7 +155,7 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
             remaining = min(graph.journal.root.actions - consumed,
                             graph.journal.child.actions - graph.journal.usage("FILE")[0])
             if len(pending) >= 2 and remaining >= 2 and not graph.interrupted():
-                from concurrent.futures import ThreadPoolExecutor
+                from core.composed_runtime import observe_independently
 
                 def read_digest(index):
                     source = sources[index - 1]
@@ -168,14 +171,19 @@ def execute(run, ledger, request, *, session, notify=lambda _: None, per_agent=N
 
                 # Observe only the next small window of host-authorized paths. The ordered
                 # graph still performs admission, full verification and ledger writes.
-                with ThreadPoolExecutor(max_workers=4, thread_name_prefix="file-read") as pool:
-                    batch = pending[:min(4, remaining)]
-                    for index, observed in zip(batch, pool.map(read_digest, batch)):
-                        if observed is not None:
-                            prefetched[sources[index - 1]] = observed
+                batch = pending[:min(4, remaining)]
+                values = observe_independently((lambda index=index: read_digest(index) for index in batch),
+                                               stopped=graph.interrupted, name="file-read")
+                for index, observed in zip(batch, values):
+                    if observed is not None:
+                        prefetched[sources[index - 1]] = observed
             order = PendingOrder(completed + pending)
             outputs = execute_graph(graph, subtasks, stages, checkpoint=checkpoint, pending_order=order)
             run.verified_read_batch = True
+            if structured:
+                from core.cli_context import record_read_completion
+                record_read_completion(checkpoint, sources, outputs, session, result_alias)
+                return token, [outputs[idx][0] for idx in sorted(outputs)], graph.runtime.actions
             return "\n\n".join(f"Arquivo {idx}\n{outputs[idx][0]}" for idx in sorted(outputs))
     finally:
         if run.budget:

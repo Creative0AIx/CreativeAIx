@@ -13,7 +13,7 @@ from core.task_ledger import LedgerUnavailable, TaskLedger
 
 
 class InventoryTests(TestCase):
-    def fixture(self, copy=False):
+    def fixture(self, copy=False, count=22):
         base = Path(__file__).resolve().parents[1] / "memory" / "test_tmp"
         base.mkdir(parents=True, exist_ok=True)
         root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=base)))
@@ -21,7 +21,7 @@ class InventoryTests(TestCase):
                                      CREATIVE_AIX_ACTION_LOG=str(root / "log.jsonl")))
         ledger = TaskLedger(root / "ledger")
         self.enterContext(patch("core.task_ledger.get_ledger", return_value=ledger))
-        names = [f"item{i:02}" for i in range(22)]
+        names = [f"item{i:02}" for i in range(count)]
         if copy:
             names = [name + ".txt" for name in names]
             (root / "lote").mkdir()
@@ -183,3 +183,61 @@ class InventoryTests(TestCase):
         with self.assertRaises(ExportRefused):
             execute(request, ledger, "sequence")
         self.assertFalse((root / "lote").exists())
+
+    def test_long_markdown_inventory_resumes_with_exactly_once_file_effects(self):
+        from desktop.controller import Controller
+        from unittest.mock import Mock
+        from core.conventional_resume import command
+        from tests.test_task_ledger import ControllerIntegration
+        harness = ControllerIntegration("test_conventional_requests_run_three_graphs_through_shared_coordinator")
+        for copy in (False, True):
+            effect = "copy_file" if copy else "create_folder"
+            for count, split in ((20, 1), (22, 12), (27, 21), (32, 31), (39, 37)):
+                for desktop in (False, True):
+                    with self.subTest(copy=copy, desktop=desktop, count=count, split=split):
+                        root, ledger, names, original = self.fixture(copy, count)
+                        goal = original.replace("uma planilha Excel", "um documento Markdown")
+                        req = compile_goal(goal, "A", budget=None)
+                        engine = AutomationEngine(headless=True)
+                        engine.should_stop = lambda: False
+                        engine.authorized_task = goal
+                        engine.effect_session = "A"
+                        engine.effect_scope = "inventory-md"
+                        calls = []
+                        original_dispatch = engine.execute
+
+                        def dispatch(action, params):
+                            engine.current_agent = "CODE" if action == "create_document" else "FILE"
+                            result = original_dispatch(action, params)
+                            calls.append(action)
+                            return result
+
+                        if desktop:
+                            def emit(controller, event, payload=None):
+                                if event == "step_start" and payload["step"] == split:
+                                    self.assertTrue(controller.request_file_pause())
+                            agents = {name: Mock(spec=["plan"]) for name in ("FILE", "CODE")}
+                            with patch.object(Controller, "_emit", emit):
+                                harness.run_task([], ledger, goal=goal, agents=agents,
+                                                 execute_step=dispatch, session_id="A")
+                            paused, = ledger.task_ids()
+                            self.assertEqual(ledger.load(paused)["state"], "interrupted")
+                            self.assertEqual(len(calls), split)
+                            self.assertFalse(list(root.glob("*.md")))
+                            harness.run_task([], ledger, goal=command(paused), agents=agents,
+                                             execute_step=dispatch, session_id="A")
+                            resumed, = [key for key in ledger.task_ids() if key != paused]
+                            self.assertTrue(ledger.load(resumed)["goal_verified"])
+                        else:
+                            engine.execute = dispatch
+                            with self.assertRaises(LedgerUnavailable):
+                                execute(req, ledger, "inventory-md", executor=engine,
+                                        cancelled=lambda: len(calls) >= split)
+                            self.assertEqual(len(calls), split)
+                            self.assertFalse(list(root.glob("*.md")))
+                            result = execute(req, ledger, "inventory-md", executor=engine, resume=True)
+                            self.assertTrue(result["goal_verified"])
+                        self.assertEqual(calls, [effect] * count + ["create_document"])
+                        target, = root.glob("*.md")
+                        self.assertEqual(target.read_text(encoding="utf8").splitlines(),
+                                         ["# Inventário", "", *("- " + name for name in names)])

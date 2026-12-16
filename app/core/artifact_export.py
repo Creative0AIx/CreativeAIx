@@ -146,7 +146,7 @@ def deliver(run, artifacts: dict, *, ledger, task_id: str, should_stop=lambda: F
     inventory = inventory_request(getattr(run.contract, "original", ""))
     documents = (artifacts or {}).get("documents") or []
     if inventory and (len(documents) != 1 or Path(folder) != inventory.root):
-        raise ExportRefused("Destino ou quantidade de planilhas divergente.")
+        raise ExportRefused("Destino ou quantidade de artefatos divergente.")
     proofs = []
     for record in documents:
         if not isinstance(record, dict) or not str(record.get("name", "")).lower().endswith(expected):
@@ -154,7 +154,7 @@ def deliver(run, artifacts: dict, *, ledger, task_id: str, should_stop=lambda: F
         source = resolve_artifact(str(record.get("artifact_id", "")), str(record.get("session", "")), root=root)
         if inventory:
             if _digest(Path(source)) != (record.get("size"), record.get("sha256")):
-                raise ExportRefused("Planilha alterada antes da conferência.")
+                raise ExportRefused("Artefato alterado antes da conferência.")
             file_ok, data_ok = review(inventory, source, should_stop)
             ledger.note(task_id, "inventory_review", files=file_ok, workbook=data_ok, count=len(inventory.names))
             if not file_ok or not data_ok or should_stop():
