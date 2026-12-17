@@ -1,0 +1,55 @@
+name: Discord sync
+
+# O titulo da execucao diz o que ela publicou; o resumo de commits usa isso para saber de onde continuar.
+run-name: Discord sync · ${{ github.event_name == 'workflow_dispatch' && inputs.modo || github.event_name }}
+
+# Publica no Discord da comunidade o que mudou no repositório.
+# Segredo necessário: DISCORD_WEBHOOKS (JSON com um webhook por canal). Veja .github/scripts/discord_sync.py.
+
+on:
+  schedule:
+    - cron: "0 11 * * *" # todo dia às 08:00 em Brasília (11:00 UTC): resumo dos commits
+  push:
+    branches: [main]
+    paths:
+      - CHANGELOG.md
+      - docs/architecture/relatorio-executivo-*.md
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "O que publicar agora"
+        type: choice
+        options: [commits, status, changelog]
+        default: commits
+      hours:
+        description: "Para 'commits': janela em horas (vazio = desde a última execução agendada)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read # só para descobrir a última execução agendada bem-sucedida
+
+concurrency:
+  group: discord-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # nunca roda em forks (sem segredo) e nunca em pull requests
+    if: github.repository == 'Creative0AIx/CreativeAIx'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Publicar no Discord
+        env:
+          DISCORD_WEBHOOKS: ${{ secrets.DISCORD_WEBHOOKS }}
+          GITHUB_TOKEN: ${{ github.token }}
+          HOURS: ${{ inputs.hours }}
+        run: python3 .github/scripts/discord_sync.py
