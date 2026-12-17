@@ -1,5 +1,8 @@
 name: Discord sync
 
+# O titulo da execucao diz o que ela publicou; o resumo de commits usa isso para saber de onde continuar.
+run-name: Discord sync · ${{ github.event_name == 'workflow_dispatch' && inputs.modo || github.event_name }}
+
 # Publica no Discord da comunidade o que mudou no repositório.
 # Segredo necessário: DISCORD_WEBHOOKS (JSON com um webhook por canal). Veja .github/scripts/discord_sync.py.
 

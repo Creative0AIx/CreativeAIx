@@ -112,38 +112,67 @@ def post(url, embeds):
 
 
 # ----------------------------------------------------------------------------- commits
-def last_success_time():
+def last_digest_sha():
+    """SHA da main na ultima execucao bem-sucedida que publicou o resumo (agendada ou manual 'commits').
+    O titulo da execucao (run-name no workflow) diz o que ela publicou."""
+    if os.environ.get("BASE_SHA"):  # so para testes locais
+        return os.environ["BASE_SHA"]
     token, wf = os.environ.get("GITHUB_TOKEN"), os.environ.get("WORKFLOW_FILE", "discord-sync.yml")
     if not token or not REPO:
         return None
     try:
         req = urllib.request.Request(
-            f"https://api.github.com/repos/{REPO}/actions/workflows/{wf}/runs?event=schedule&status=success&per_page=1",
+            f"https://api.github.com/repos/{REPO}/actions/workflows/{wf}/runs?status=success&per_page=50",
             headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "creative-aix-github-sync"})
-        runs = json.load(urllib.request.urlopen(req, timeout=30)).get("workflow_runs", [])
-        return runs[0]["run_started_at"] if runs else None
+        for run in json.load(urllib.request.urlopen(req, timeout=30)).get("workflow_runs", []):
+            if (run.get("display_title") or "").endswith(("· schedule", "· commits")):
+                return run["head_sha"]
     except Exception:
-        return None
+        pass
+    return None
+
+
+def is_ancestor(sha):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], capture_output=True).returncode == 0
+
+
+MAX_COMMITS = 120
 
 
 def commits_digest(hooks):
+    fmt = "--pretty=format:%H%x1f%s%x1f%cI"
     hours = os.environ.get("HOURS", "").strip()
-    if hours.isdigit():
-        since = (datetime.now(timezone.utc) - timedelta(hours=int(hours))).strftime("%Y-%m-%dT%H:%M:%SZ")
+    base = None if hours.isdigit() else last_digest_sha()
+    if base and is_ancestor(base):
+        # tudo o que entrou na main desde o ultimo resumo, mesmo commits antigos trazidos por um merge
+        out, how = git("log", fmt, f"{base}..HEAD").strip(), f"desde {base[:7]}"
     else:
-        since = last_success_time() or (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    out = git("log", f"--since={since}", "--pretty=format:%H%x1f%s%x1f%cI", "HEAD").strip()
+        h = int(hours) if hours.isdigit() else 24
+        since = (datetime.now(timezone.utc) - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        out, how = git("log", f"--since={since}", fmt, "HEAD").strip(), f"nas últimas {h} h"
     rows = [l.split("\x1f") for l in out.splitlines() if l]
     if not rows:
-        print("sem commits novos desde", since); return
-    head = rows[0][0][:7]
+        print("sem commits novos", how); return
+    total, rows = len(rows), rows[:MAX_COMMITS]
+    head = git("rev-parse", "--short", "HEAD").strip()
     days = {}
     for sha, subj, when in rows:
         days.setdefault(when[:10], []).append(f"[`{sha[:7]}`]({SERVER}/{REPO}/commit/{sha}) {subj[:110]}")
-    embeds = [E(f"Atualizações de {d[8:]}/{d[5:7]}/{d[:4]}", "\n".join(l)[:4000], footer=f"main @ {head} · {len(rows)} commit(s)")
-              for d, l in sorted(days.items(), reverse=True)]
+    foot = f"main @ {head} · {total} commit(s)"
+    embeds = []
+    for d, lines in sorted(days.items(), reverse=True):
+        title, cur, n = f"Atualizações de {d[8:]}/{d[5:7]}/{d[:4]}", [], 0
+        for ln in lines:
+            if cur and n + len(ln) + 1 > 3800:
+                embeds.append(E(title + " (cont.)" if embeds and embeds[-1]["title"].startswith(title) else title, "\n".join(cur), footer=foot))
+                cur, n = [], 0
+            cur.append(ln); n += len(ln) + 1
+        if cur:
+            embeds.append(E(title + (" (cont.)" if embeds and embeds[-1]["title"].startswith(title) else ""), "\n".join(cur), footer=foot))
+    if total > MAX_COMMITS:
+        embeds.append(E(None, f"… e mais {total - MAX_COMMITS} commits mais antigos. [Ver todos]({SERVER}/{REPO}/commits/main)", footer=foot))
     post(hooks["commits"], embeds)
-    print(f"{len(rows)} commits publicados")
+    print(f"{len(rows)} de {total} commits publicados ({how})")
 
 
 # ----------------------------------------------------------------------------- changelog
