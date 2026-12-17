@@ -24,12 +24,32 @@ DRY = os.environ.get("DRY_RUN") == "1"
 ICON = {"VERIFIED": "✅", "INTEGRATED": "🟢", "PARTIAL": "🟡", "BLOCKED": "🔴"}
 
 
+KEYS = ("commits", "changelog", "status", "releases")
+
+
+def fail(msg):
+    print(f"::error::{msg}")
+    sys.exit(1)
+
+
 def load_hooks():
     raw = os.environ.get("DISCORD_WEBHOOKS", "").strip()
     if not raw:
         print("::notice::DISCORD_WEBHOOKS ausente; nada a publicar (normal em forks).")
         sys.exit(0)
-    hooks = json.loads(raw)
+    try:
+        hooks = json.loads(raw)
+    except ValueError as e:
+        fail(f"O segredo DISCORD_WEBHOOKS não é um JSON válido ({type(e).__name__}, posição {getattr(e, 'pos', '?')}). "
+             f"Esperado: um objeto com as chaves {', '.join(KEYS)}.")
+    if not isinstance(hooks, dict):
+        fail(f"O segredo DISCORD_WEBHOOKS deve ser um objeto JSON, mas é do tipo {type(hooks).__name__}.")
+    missing = [k for k in KEYS if k not in hooks]
+    if missing:
+        fail(f"Faltam chaves no segredo DISCORD_WEBHOOKS: {', '.join(missing)}. Chaves encontradas: {', '.join(map(str, hooks))}.")
+    bad = [k for k in KEYS if not str(hooks[k]).startswith("https://discord.com/api/webhooks/")]
+    if bad:
+        fail(f"Valor inválido (não é uma URL de webhook do Discord) nas chaves: {', '.join(bad)}.")
     for url in hooks.values():
         print(f"::add-mask::{url}")  # valores de um JSON nao sao mascarados automaticamente
     return hooks
@@ -86,7 +106,8 @@ def post(url, embeds):
                 if e.code == 429:
                     time.sleep(float(json.loads(e.read() or b"{}").get("retry_after", 2)) + 0.5)
                     continue
-                sys.exit(f"::error::Discord respondeu HTTP {e.code}")  # sem imprimir a URL
+                detail = e.read().decode("utf8", "replace")[:300]
+                fail(f"O Discord recusou a publicação (HTTP {e.code}): {detail}")  # a URL do webhook nunca e impressa
         time.sleep(0.7)
 
 
@@ -241,4 +262,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as exc:  # mensagem curta e sem dados sensiveis
+        fail(f"Falha inesperada: {type(exc).__name__}: {str(exc)[:200]}")
