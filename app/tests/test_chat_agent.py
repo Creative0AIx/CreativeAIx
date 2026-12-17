@@ -135,6 +135,25 @@ class ChatAgentTests(Workspace):
         self.assertIn("main.py", tool_results[0]["content"])
         self.assertFalse(tool_results[0]["is_error"])
 
+    def test_reads_the_folder_the_app_created_without_the_person_citing_it(self):
+        """Chat real (15/12/2026, C5): "não consigo abrir a pasta, acho que você não criou ela" -> listar o projeto
+        criado nesta conversa dava "fora das pastas liberadas (nenhuma)"."""
+        from core.session import Session
+        session = Session()
+        session.code = {"folder": str(self.root)}
+        # Pasta vazia: o teste mede só o escopo; nomes e conteúdo de arquivos ainda pedem o consentimento de envio
+        client = FakeClient(reply(tool("listar_pasta", {"caminho": str(self.root)})),
+                            reply(text("A pasta existe.")))
+        seen = []
+        # Sem o Cérebro real da máquina: uma nota pessoal recuperada pediria consentimento de envio (outra barreira)
+        agent = self.agent(client)
+        agent.vault_context = False
+        with patch("agents.chat_agent.app_context", return_value=""):
+            agent.respond("não consigo abrir a pasta, acho que você não criou ela", session,
+                          on_tool=lambda name, label, ok, out: seen.append((name, ok)))
+        self.assertEqual(seen[-1], ("listar_pasta", True))
+        self.assertFalse(client.calls[1]["messages"][-1]["content"][0]["is_error"])
+
     def test_tool_error_goes_back_to_the_model(self):
         client = FakeClient(reply(tool("ler_arquivo", {"caminho": str(self.root / ".env")})),
                             reply(text("Esse arquivo guarda segredos; não leio.")))

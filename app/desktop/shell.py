@@ -13,7 +13,7 @@ import time
 from PySide6.QtCore import QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QPainter, QPixmap
 
-APP_ID = "ognistie.AIFarmAgent"       # o atalho (scripts/install_shortcuts.py) usa a mesma identidade
+APP_ID = "ognistie.CreativeAIx"       # o atalho (scripts/install_shortcuts.py) usa a mesma identidade
 SHUTDOWN_LIMIT_S = 5.0                # limpeza que travar nao segura o agente vivo
 
 

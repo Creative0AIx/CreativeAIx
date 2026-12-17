@@ -22,7 +22,7 @@ CREATE_SUSPENDED = 0x00000004  # not exported by subprocess
 
 @contextmanager
 def _working_directory():
-    directory = tempfile.TemporaryDirectory(prefix='ai-farm-worker-')
+    directory = tempfile.TemporaryDirectory(prefix='creative-aix-worker-')
     try:
         yield directory.name
     finally:

@@ -273,7 +273,11 @@ def _signature(template_plan: dict) -> str:
 
 def _load(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        from core.memory_retrieval import read_memory_file
+        raw = read_memory_file(path, max_bytes=8 * 1024 * 1024)
+        if raw is None:
+            return {"entries": {}}
+        data = json.loads(raw.decode('utf-8'))
         return data if isinstance(data, dict) and isinstance(data.get("entries"), dict) else {"entries": {}}
     except (OSError, ValueError):
         return {"entries": {}}
@@ -318,6 +322,39 @@ class LearnedPlans:
     def __init__(self, path: Optional[Path] = None):
         self.path = Path(path or STORE)
 
+    def workflow_for(self, task: str) -> Optional[dict]:
+        """Contrato de passos qualificado pelo host, separado das rotas do Maestro."""
+        if not _enabled():
+            return None
+        from core.learned_workflows import select
+        with _lock:
+            return select(_load(self.path), task)
+
+    def observe_workflow(self, task, plan, run, steps, *, success, replayed=False):
+        if not _enabled():
+            return None
+        from core.learned_workflows import observe
+        with _lock:
+            data = _load(self.path)
+            state = observe(data, task, plan, run, steps, success=success, replayed=replayed)
+            if state is not None:
+                _save(self.path, data)
+            return state
+
+    def workflow_entries(self) -> list[dict]:
+        from core.learned_workflows import summaries
+        with _lock:
+            return summaries(_load(self.path))
+
+    def forget_workflow(self, workflow_id: str) -> bool:
+        with _lock:
+            data = _load(self.path)
+            entries = data.get('workflows')
+            if not isinstance(entries, dict) or entries.pop(workflow_id, None) is None:
+                return False
+            _save(self.path, data)
+            return True
+
     # Leitura: plano pronto para um pedido novo, se o molde já foi promovido
     def plan_for(self, task: str) -> Optional[dict]:
         if not _enabled() or depends_on_context(task):
@@ -325,18 +362,31 @@ class LearnedPlans:
         template, slots = extract(task)
         with _lock:
             entry = _load(self.path)["entries"].get(_key(template))
-        if not entry or entry.get("status") != "promoted" or entry.get("planner") != planner_version():
+        from core.memory_retrieval import record_eligible, prompt_value
+        if (not isinstance(entry, dict) or not record_eligible(entry, kind='procedural',
+                source=f'{self.path}#entries/{_key(template)}')
+                or entry.get("status") != "promoted" or entry.get("planner") != planner_version()):
+            return None
+        stored = entry.get('plan')
+        if (not isinstance(stored, dict) or not isinstance(stored.get('subtasks'), list)
+                or not stored['subtasks'] or any(not isinstance(sub, dict) for sub in stored['subtasks'])
+                or not entry.get('signature') or entry['signature'] != _signature(stored)
+                or prompt_value(stored) != stored):
             return None
         if set(re.findall(r"⟨(\w+)(?:\|url)?⟩", json.dumps(entry["plan"], ensure_ascii=False))) - set(slots):
             return None              # o molde pede um slot que este pedido não tem
         plan = _fill(copy.deepcopy(entry["plan"]), slots)
+        # Nunca modifica parâmetros executáveis para mascará-los: recusa a rota aprendida.
+        if prompt_value(plan) != plan:
+            return None
         for sub in plan["subtasks"]:
             sub["original_task"] = task
         from core.plan_validator import validate_plan
         check = validate_plan(task, plan)
         if not check.approved:
             return None
-        plan.update(analysis=f"Plano aprendido (sem IA): já deu certo {entry['successes']} vezes neste tipo de pedido",
+        plan.update(analysis=f"Plano aprendido (sem IA): {entry.get('successes', 0)} sucessos registrados; "
+                             "a execução atual ainda requer verificação",
                     fast_path="aprendido", learned_key=_key(template),
                     validation={"approved": True, "violations": []})
         return plan
@@ -424,9 +474,33 @@ class LearnedPlans:
         def agents(entry: dict) -> list:
             subs = ((entry.get("plan") or {}).get("subtasks") or []) if isinstance(entry.get("plan"), dict) else []
             return sorted({str(s.get("agent") or "").upper() for s in subs if isinstance(s, dict) and s.get("agent")})
-        return [{"key": k, **{f: v.get(f) for f in ("template", "status", "successes", "failures", "streak", "replays")},
-                 "agents": agents(v)}
-                for k, v in sorted(data.items(), key=lambda kv: -kv[1].get("last", 0))]
+        from core.memory_retrieval import record_eligible, prompt_value
+        data = {k: v for k, v in data.items() if isinstance(v, dict) and record_eligible(
+            v, kind='procedural', source=f'{self.path}#entries/{k}')}
+        return prompt_value([{"key": k, **{f: v.get(f) for f in ("template", "status", "successes", "failures", "streak", "replays")},
+                 "agents": agents(v), "description": describe(v), "approved_by": v.get("approved_by", ""),
+                 "can_approve": v.get("status") == "candidate" and v.get("successes", 0) >= 1
+                 and v.get("planner") == planner_version()}
+                for k, v in sorted(data.items(), key=lambda kv: -kv[1].get("last", 0))])
+
+    def approve(self, key: str) -> str:
+        """Promoção humana (descoberta de workflows, Onda 5): a pessoa aprova um molde candidato que já deu certo
+        pelo menos uma vez, sem esperar a sequência automática. Molde bloqueado, sem sucesso verificado ou de uma
+        versão antiga do planejador não é promovido. Cada uso continua validado e verificado."""
+        with _lock:
+            data = _load(self.path)
+            entry = data["entries"].get(key)
+            if not isinstance(entry, dict):
+                raise KeyError("rotina não encontrada")
+            if entry.get("status") == "blocked":
+                raise ValueError("rotina bloqueada por falhas; esqueça e deixe o app aprender de novo")
+            if entry.get("planner") != planner_version() or not isinstance(entry.get("plan"), dict):
+                raise ValueError("rotina de uma versão antiga do planejador; ela será reaprendida")
+            if entry.get("successes", 0) < 1:
+                raise ValueError("a rotina ainda não deu certo nenhuma vez")
+            entry.update(status="promoted", approved_by="person", approved_at=time.time())
+            _save(self.path, data)
+            return "promoted"
 
     def forget(self, key: str) -> bool:
         with _lock:
@@ -435,6 +509,24 @@ class LearnedPlans:
                 return False
             _save(self.path, data)
             return True
+
+
+_AGENT_WORDS = {"WEB": "abre o navegador", "FILE": "mexe nos arquivos", "DATA": "monta a planilha",
+                "CODE": "escreve o código", "DESKTOP": "usa o app do computador", "EXTCODE": "chama o agente de código",
+                "MEMORY": "consulta a memória", "VISION": "olha a tela"}
+
+
+def describe(entry: dict) -> str:
+    """Rotina em linguagem simples, para a pessoa decidir: o pedido, o que o app faz e o que ainda vale."""
+    subs = ((entry.get("plan") or {}).get("subtasks") or []) if isinstance(entry.get("plan"), dict) else []
+    actions = [_AGENT_WORDS.get(str(s.get("agent", "")).upper(), str(s.get("agent", "")).lower())
+               for s in subs if isinstance(s, dict)]
+    template = re.sub(r"⟨([^\W\d_]+)\d*⟩", r"⟨\1⟩", str(entry.get("template") or ""))   # "consulta1" -> "consulta"
+    slots = sorted(set(re.findall(r"⟨(\w+)⟩", template)))
+    told = " e ".join(dict.fromkeys(actions)) or "executa o plano guardado"
+    change = f" Muda a cada pedido: {', '.join(slots)}." if slots else ""
+    return (f"Quando você pedir \"{template}\", o app {told} sem chamar o modelo do Maestro."
+            f"{change} Confirmações e verificação continuam valendo.")
 
 
 _shared: Optional[LearnedPlans] = None

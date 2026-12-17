@@ -73,6 +73,13 @@ class ReplyMixin:
                             if self.session.id == reply_session_id else ""
                 elif err.startswith("limitation"):
                     reply = err.split(":", 1)[-1].strip()
+                elif turn.get("external") and kind != "cancel":
+                    # Plano do Claude pelo MCP: resposta determinística, sem outra chamada a modelo
+                    brain = turn.get("brain_reply") if entry.get("success") else ""    # /claude: a frase do Claude
+                    reply = noted(str(turn.get("say") or brain or turn.get("summary") or err or "Execução concluída."))
+                    bus.emit("assistant_message", {"said": said, "text": reply, "speak": False,
+                             "success": bool(entry.get("success")), "verified": bool(entry.get("verified")),
+                             "run_id": reply_run_id, "session_id": reply_session_id, "source": "external_plan"})
                 elif turn.get("voice") and kind != "cancel":
                     # O GPT-Live já conversa e formula a fala: recebe o resultado diretamente,
                     # sem outra chamada ao modelo apenas para reescrever a mesma informação.
@@ -93,8 +100,11 @@ class ReplyMixin:
                     from core.reply import compose
                     with self._session_lock:
                         recent = [t.reply for t in self.session.turns[-4:] if t.reply]
-                    r = compose(said, task, turn.get("summary", ""), bool(entry.get("success")), err, recent)
+                    from core.usage_meter import metering
+                    with metering() as usage:           # mede só as chamadas desta resposta
+                        r = compose(said, task, turn.get("summary", ""), bool(entry.get("success")), err, recent)
                     reply, speak = noted(r["text"]), r["speak"] or bool(note)
+                    self._record_reply_usage(entry, usage)
                     bus.emit("assistant_message", {"said": said, "text": reply, "speak": speak,
                                                    "success": bool(entry.get("success")),
                                                    "run_id": reply_run_id, "session_id": reply_session_id})
@@ -104,29 +114,38 @@ class ReplyMixin:
                 print(f"  [Resposta] falhou: {type(e).__name__}: {e}")
             finally:
                 bus.emit("conversations_changed", {"id": reply_session_id})
-        threading.Thread(target=work, daemon=True, name="assistant-reply").start()
+        from contextvars import copy_context
+        reply_context = copy_context()
+        threading.Thread(target=lambda: reply_context.run(work), daemon=True, name="assistant-reply").start()
 
-    def _run_undo(self, dry_run: bool, turn: dict) -> bool:
-        """"desfaz": volta a versao anterior do projeto de codigo da conversa."""
-        code = self.session.code or {}
-        folder = code.get("folder", "")
-        turn["agents"].append("CODE")
-        self._emit("plan_ready", {"plan": {
-            "task_summary": "desfazer a ultima alteracao",
-            "steps": [{"step": 1, "description": "[CODE] Voltar a versao anterior do projeto",
-                       "action": "CODE"}],
-            "skills": []}})
-        self._emit("step_start", {"step": 1, "total": 1, "action": "revert_project",
-                                  "desc": "[CODE] Voltar a versao anterior", "progress": 0})
-        open_t = "index.html" if os.path.exists(os.path.join(folder, "index.html")) else ""
-        self.engine.current_agent, self.engine.authorized_task = 'CODE', 'desfazer ultima edicao'
-        r = self.engine.execute("revert_project", {"folder": folder, "open": open_t}, dry_run=dry_run)
-        self._emit("step_done", {"step": 1, "total": 1, "ok": r.get("success", False),
-                                 "result": r.get("result", ""), "action": "revert_project",
-                                 "desc": "[CODE] Voltar a versao anterior", "progress": 100})
-        turn["summary"] = str(r.get("result", ""))[:300]
-        self._emit("task_done", {"msg": "Concluido.", "steps": 1, "dry_run": dry_run})
-        return bool(r.get("success"))
+    @staticmethod
+    def _record_reply_usage(entry: dict, usage) -> None:
+        """A resposta sai depois do registro da execução. Se ela chamou o modelo, regrava a mesma entrada (mesmo id:
+        a leitura do histórico fica com a última) com custo e tokens medidos só no escopo da resposta e com o
+        trace completo, para o Histórico e o Panorama não omitirem essa chamada."""
+        if usage is None or usage.calls <= 0 or not entry.get("id"):
+            return
+        try:
+            from core.panorama import _trace
+            from desktop import history_store
+            metrics = dict(entry.get("metrics") or {})
+            reply = {"calls": usage.calls, "tokens": usage.input_tokens + usage.output_tokens,
+                     "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
+                     "cost_usd": round(usage.cost_usd, 6)}
+            if type(metrics.get("cost_usd")) in (int, float):
+                metrics["cost_usd"] = round(metrics["cost_usd"] + reply["cost_usd"], 6)
+            if not usage.cost_known:
+                metrics["cost_known"] = False
+            metrics["reply"] = reply
+            updated = {**entry, "metrics": metrics}
+            trace = _trace.get()
+            if trace is not None:
+                updated["cognitive"] = list(trace.events)
+                updated["cognitive_dropped"] = trace.dropped
+            history_store.append(updated)
+            bus.emit("history_changed", {"entry": updated})
+        except Exception as error:          # o complemento nunca derruba a resposta já entregue
+            print(f"  [Historico] complemento da resposta falhou: {type(error).__name__}")
 
     def _chat_enabled(self, dry_run: bool, from_voice: bool = False) -> bool:
         """Conversa para pedidos de verdade, digitados ou falados (a fala recebe resposta curta, para ser lida
@@ -190,6 +209,7 @@ class ReplyMixin:
 
         from agents.chat_agent import ChatResult
         from core.ai_client import LLMCancelled
+        from core.egress import EgressDenied
         agent = getattr(self, "chat", None)
         try:
             if agent is None:
@@ -197,6 +217,10 @@ class ReplyMixin:
             result = agent.respond(said, self.session, task=task, on_text=on_text, on_tool=on_tool,
                                    should_stop=lambda: not self._alive(), spoken=spoken,
                                    allow_actions=allow_actions, on_reset=on_reset)
+        except EgressDenied as error:
+            if seq:
+                on_reset('')
+            return ChatResult('answer', str(error), stop_reason='file_egress_denied')
         except LLMCancelled as error:
             if seq:
                 on_reset("")
@@ -260,11 +284,6 @@ class ReplyMixin:
             entry["error"] = "clarification_required"
             turn["recorded"] = True     # a resposta continua o pedido (pending)
             return True
-        if kind == "undo":
-            ok = self._run_undo(dry_run, turn)
-            entry["success"] = ok
-            return True
-
         # "Como esta o site?" / "verificar o estado e informar o status": responde com o
         # registro de tarefas e nao executa nada (antes criava um projeto novo)
         from core.task_status import describe, is_status_question

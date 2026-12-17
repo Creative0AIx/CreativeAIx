@@ -139,13 +139,18 @@ class IndependentVerification(unittest.TestCase):
                                     authorize_patch=lambda _: False, allow_directory=lambda _: False,
                                     review=review)
 
-        self.assertEqual(dispatch("list_files", {}, {"success": True})["evidence_level"], 1)
-        observed = dispatch("list_files", {}, self.ok(evidence_level=4, independent_check={"ok": True}))
+        # open_path não tem verificador independente: a alegação do executor fica no nível observado.
+        self.assertEqual(dispatch("open_path", {}, {"success": True})["evidence_level"], 1)
+        observed = dispatch("open_path", {}, self.ok(evidence_level=4, independent_check={"ok": True}))
         self.assertEqual(observed["evidence_level"], 2)
         self.assertFalse(verified_success([observed], minimum=EvidenceLevel.INDEPENDENT))
         # Uma confirmação alegada pelo executor não é prova independente.
         self.assertFalse(verified_success([observed], minimum=EvidenceLevel.OBJECTIVE))
-        self.assertEqual(dispatch("list_files", {}, {"success": False, "status": "partial"})["evidence_level"], 0)
+        self.assertEqual(dispatch("open_path", {}, {"success": False, "status": "partial"})["evidence_level"], 0)
+        # list_files tem verificador (relistagem): uma listagem alegada sem nomes conferíveis é falso sucesso.
+        forged = dispatch("list_files", {"path": str(folder)}, self.ok(evidence_level=4, independent_check={"ok": True}))
+        self.assertEqual(forged["evidence_level"], 0)
+        self.assertFalse(forged["verified"])
         result = dispatch("create_folder", {"path": str(folder)}, self.ok())
         self.assertEqual(result["evidence_level"], 3)
         bad = dispatch("create_folder", {"path": str(folder / "ausente")}, self.ok(),

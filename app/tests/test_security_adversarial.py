@@ -132,7 +132,7 @@ class InlineConfirmationScope(unittest.TestCase):
 
     def test_send_confirmation_does_not_authorize_payment(self):
         import tempfile
-        log = Path(tempfile.mkdtemp()) / "authz.jsonl"
+        log = Path(self.enterContext(tempfile.TemporaryDirectory())) / "authz.jsonl"
         ask = R.authorize("pagar", task="pode enviar o relatorio", agent="WEB", action="click",
                           label="Pagar", current="enforce", log_path=log)
         self.assertTrue(ask)
@@ -200,7 +200,7 @@ class OpenPathExecutableExtensions(unittest.TestCase):
     def test_open_path_refuses_python_script(self):
         import os, tempfile
         from core import automation
-        folder = tempfile.mkdtemp()
+        folder = self.enterContext(tempfile.TemporaryDirectory())
         script = os.path.join(folder, "x.py")
         open(script, "w").close()
         engine = automation.AutomationEngine.__new__(automation.AutomationEngine)
@@ -219,7 +219,7 @@ class PositiveControls(unittest.TestCase):
 
     def test_repeat_effect_needs_new_approval(self):
         import tempfile
-        log = Path(tempfile.mkdtemp()) / "authz.jsonl"
+        log = Path(self.enterContext(tempfile.TemporaryDirectory())) / "authz.jsonl"
         done = ["enviar"]
         self.assertTrue(R.authorize_once("enviar", done, task="confirmo", agent="WEB", action="click",
                                          label="Enviar", current="enforce", log_path=log))

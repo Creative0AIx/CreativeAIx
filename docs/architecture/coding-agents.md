@@ -44,7 +44,7 @@ alterados e removidos. Sem pasta no pedido nem na conversa, a resposta é uma pe
 - O app nunca pede, lê, grava ou repassa chave ou token. O processo filho recebe só as variáveis de sistema
   (`USERPROFILE`, `APPDATA`, `PATH`...) e nenhuma com `KEY`, `TOKEN`, `SECRET`, `PASSWORD` ou `CREDENTIAL` no nome.
 - Caminho fora da pasta nos eventos da CLI (Write/Edit do Claude, `file_change` do Codex) = falha, não sucesso.
-- Pasta do próprio AI Farm Agent é recusada em três lugares (atalho, validador POL-010, motor). O modo Desenvolvedor (E3)
+- Pasta do próprio Creative AIx é recusada em três lugares (atalho, validador POL-010, motor). O modo Desenvolvedor (E3)
   entra por outra porta, com worktree e lista de pastas permitidas.
 - O botão Parar e o atalho de parar cancelam pelo `should_stop` do motor; o Job Object derruba a árvore inteira.
 
@@ -55,18 +55,63 @@ alterados e removidos. Sem pasta no pedido nem na conversa, a resposta é uma pe
   nenhum segredo chega ao filho, políticas (outros agentes não chamam `ext_code_task`; EXTCODE não roda outra coisa).
 - Validação real (2026-11-10, autorizada): Codex criou `OLA.md` numa pasta descartável em 25 s, resultado verificado.
   O Claude Code embutido no app Claude respondeu `loggedIn: false` fora do app; é preciso entrar uma vez na CLI
-  (`claude` → `/login`) para o AI Farm Agent usar a sessão.
+  (`claude` → `/login`) para o Creative AIx usar a sessão.
 
 ## Servidor MCP de leitura (E1.5)
 
-`app/mcp_server.py` (stdio, JSON-RPC, sem dependências) expõe ao Claude Code e ao Codex cinco
-ferramentas **só de leitura**: `brain_search`, `brain_read` (apenas `.md` do Cérebro, sem `..`), `task_status`,
-`recent_tasks` e `list_projects`. Trechos com cara de chave são mascarados. Ligado por padrão
+`app/mcp_server.py` (stdio, JSON-RPC, sem dependências) expõe ao Claude Code e ao Codex oito
+ferramentas **só de leitura**: `approved_workflows`, `platform_capabilities`, `brain_context`, `brain_search`, `brain_read`
+(apenas `.md` elegíveis do Cérebro, sem `..`), `task_status`, `recent_tasks` e `list_projects`.
+O catálogo usa o modelo configurado pelo host e distingue disponibilidade, configuração, autorização e
+implementação; o cliente não escolhe o modelo nem ganha permissão por consultar o catálogo.
+Trechos com cara de chave são mascarados. Ligado por padrão
 (`coding_agents.mcp` no config, e o interruptor em Configurações > Agentes de código, que vence o config):
 
-- Claude: `--mcp-config {"mcpServers":{"aifarm":…}} --allowedTools mcp__aifarm` (só as ferramentas deste servidor
+- Claude: `--mcp-config {"mcpServers":{"creative_aix":…}} --allowedTools mcp__creative_aix` (só as ferramentas deste servidor
   dispensam pergunta).
-- Codex: `-c mcp_servers.aifarm.command=… -c mcp_servers.aifarm.args=[…]`.
+- Codex: `-c mcp_servers.creative_aix.command=… -c mcp_servers.creative_aix.args=[…]`.
+
+### Contrato e diagnóstico local
+
+O servidor anuncia a identidade `Creative AIx`, valida envelopes JSON-RPC e argumentos antes de consultar dados,
+recusa mensagens maiores que 64 KiB e conserva o processo após uma mensagem inválida. Campos adicionais não
+declarados nas ferramentas são recusados. Erros de execução não devolvem caminhos, dados ou exceções internas.
+Esses controles não substituem permissões de recurso nem a autorização da pessoa para conectar um cliente.
+
+`core.coding_agents.mcp_selftest()` realiza `initialize`, `tools/list` e uma chamada real de
+`platform_capabilities`, usando perfil descartável e o modelo efetivo do host. Não lê o histórico, não consulta
+o Cérebro, não chama modelo e não modifica configurações dos clientes. O resultado inclui `capabilities_ok`;
+listar ferramentas sem executar a consulta não é considerado diagnóstico aprovado.
+
+O protocolo stdio exige uma mensagem UTF-8 por linha e reserva stdout exclusivamente para JSON-RPC;
+logs ficam em stderr. O cliente inicia o servidor como subprocesso. Fonte:
+[MCP — transportes](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports).
+
+### Clientes e limites de interoperabilidade
+
+Claude Desktop usa o bundle/configuração gerados por `app/scripts/claude_desktop_connector.py`; Claude Code e
+Codex usam as opções stdio acima. Gerar uma configuração não instala o conector nem comprova login ou uso real
+nesses clientes. A pessoa autoriza e instala cada integração. Desde 2026-12-14 as flags das CLIs usam o identificador
+`creative_aix` (antes `aifarm`); ele é montado a cada chamada, sem cadastro persistente para migrar.
+
+O ChatGPT permite conectar um endpoint MCP HTTPS público ou um Secure MCP Tunnel, conforme o plano e as
+permissões da conta/workspace. O fluxo oficial pede configurar autenticação e revisar ferramentas e riscos.
+O servidor deste repositório oferece **somente stdio**: não existe endpoint remoto nem túnel implementado aqui.
+Não publique a porta do app nem encaminhe o servidor local diretamente à internet. Uma futura conexão exige
+transporte compatível, autenticação, escopo de recursos vinculado pelo host, revogação e avaliação de segurança.
+Fonte: [OpenAI — conectar servidores MCP no ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+(consultada em 10/12/2026).
+
+Os leitores de memória aplicam elegibilidade no BrainStore. Chamadas MCP externas usam somente a camada de
+fábrica; aprovação de memória pessoal dentro do app não concede exportação. Métodos legados de histórico
+e projetos continuam internos ao Chat, mas são recusados no protocolo externo. As novas consultas
+`scoped_task_status`, `scoped_task_evidence` e `scoped_artifact_info` exigem concessão host com digest e prazo.
+`approved_workflows` entrega somente identificador, contrato, estado e contagens de evidências dos workflows
+promovidos e compatíveis com o ambiente atual; não entrega caminhos, parâmetros, conteúdo ou passos executáveis.
+Artefatos não são exportados por uma sessão indicada livremente pelo cliente: um identificador de sessão não
+autentica acesso. O cliente MCP stdio com origem aprovada, permissões e revogação, o transporte HTTP
+autenticado de loopback e os templates revisáveis são descritos em
+[MCP — fechamento local](mcp-completion-2026-12-11.md). Contas e túneis externos não foram configurados.
 
 ### Validação real (2026-11-10, autorizada)
 

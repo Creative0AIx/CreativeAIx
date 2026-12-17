@@ -24,6 +24,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Optional
 
+from core.phase_timing import timed
+
 from anthropic import Anthropic, APIError, Timeout
 from core.model_provider import OllamaProvider, OpenAICompatProvider, ProviderError
 
@@ -112,8 +114,96 @@ def thinking_off_for(agent: str) -> bool:
     return str(v).lower() in ("off", "false", "0", "no")
 
 
+# Limites da saída estruturada da Anthropic (output_config.format / strict). Conferidos aqui, sem custo: antes o
+# erro só aparecia como 400 depois da chamada (documento do agente CODE: "Schema is too complex").
+MAX_OPTIONAL_PARAMS, MAX_UNION_PARAMS = 24, 16
+_UNSUPPORTED_KEYWORDS = ("minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+                         "multipleOf", "maxItems", "oneOf", "not", "uniqueItems")
+
+
+class StructuredSchemaError(RuntimeError):
+    """Schema que a API recusaria: erro de programação, nunca reenviado ao modelo."""
+
+
+def api_error_reason(error: BaseException) -> str:
+    """Motivo curto de uma falha de chamada para mostrar à pessoa: tipo + mensagem técnica da API (ex.: 400
+    "Schema is too complex."), nunca o conteúdo do pedido."""
+    body = getattr(error, "body", None)
+    detail = body.get("error", {}).get("message", "") if isinstance(body, dict) and isinstance(
+        body.get("error"), dict) else ""
+    if not detail and isinstance(error, StructuredSchemaError):
+        detail = str(error)
+    reason = type(error).__name__ + (f" ({getattr(error, 'status_code', '')})" if getattr(error, "status_code", None)
+                                     else "")
+    return f"{reason}: {str(detail)[:200]}" if detail else reason
+
+
+def schema_problems(schema) -> list[str]:
+    """Motivos pelos quais a API recusaria o schema de saída estruturada (vazio = aceito pelos limites públicos).
+    A gramática ainda tem limites internos; opcionais dentro de arrays são o principal fator de tamanho."""
+    problems, counts = [], {"optional": 0, "union": 0}
+
+    def walk(node, where, repeated=False):
+        if isinstance(node, list):
+            for i, item in enumerate(node):
+                walk(item, f"{where}[{i}]", repeated)
+            return
+        if not isinstance(node, dict):
+            return
+        for key in _UNSUPPORTED_KEYWORDS:
+            if key in node:
+                problems.append(f"{where}: '{key}' não é aceito")
+        if node.get("minItems", 0) not in (0, 1):
+            problems.append(f"{where}: minItems só aceita 0 ou 1")
+        if "$ref" in node and not str(node["$ref"]).startswith("#"):
+            problems.append(f"{where}: $ref externo")
+        if "anyOf" in node or isinstance(node.get("type"), list):
+            counts["union"] += 1
+            if "anyOf" in node and ("type" in node or "properties" in node):
+                problems.append(f"{where}: anyOf junto de type/properties")
+        if node.get("type") == "object":
+            if node.get("additionalProperties") is not False:
+                problems.append(f"{where}: objeto sem additionalProperties false")
+            props = node.get("properties") or {}
+            optional = set(props) - set(node.get("required") or ())
+            counts["optional"] += len(optional)
+            if repeated and optional:
+                # Regra do projeto (incidente CODE): opcional em item de array multiplica a gramática e estourou o
+                # limite interno com 17 opcionais, abaixo do limite público de 24. Use variantes em anyOf.
+                problems.append(f"{where}: opcionais em item de array ({', '.join(sorted(optional))})")
+        for key, value in node.items():
+            if key in ("properties", "$defs", "definitions") and isinstance(value, dict):
+                for name, sub in value.items():
+                    walk(sub, f"{where}.{name}", repeated)
+            elif key in ("items", "anyOf", "allOf"):
+                walk(value, f"{where}.{key}", repeated or key == "items")
+
+    walk(schema, "$")
+    if counts["optional"] > MAX_OPTIONAL_PARAMS:
+        problems.append(f"{counts['optional']} parâmetros opcionais (limite {MAX_OPTIONAL_PARAMS})")
+    if counts["union"] > MAX_UNION_PARAMS:
+        problems.append(f"{counts['union']} parâmetros com união (limite {MAX_UNION_PARAMS})")
+    return problems
+
+
 def _supports_effort(model: str) -> bool:
     return (model or "").lower().startswith(_EFFORT_MODELS)
+
+
+_EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+
+
+def effort_for(model: str, effort: Optional[str]) -> Optional[str]:
+    """Nivel aceito pelo modelo (None = omitir): valor desconhecido nao vai a API (seria 400) e `xhigh`, que so
+    existe do Opus 4.7 em diante, vira `high` nos 4.6."""
+    level = str(effort or "").strip().lower()
+    if level not in _EFFORT_LEVELS or not _supports_effort(model):
+        if effort:
+            logger.warning(f"effort '{effort}' omitido para {model}")
+        return None
+    if level == "xhigh" and (model or "").lower().startswith(("claude-opus-4-6", "claude-sonnet-4-6")):
+        return "high"
+    return level
 
 
 def estimate_cost(model: str, input_tokens: int, output_tokens: int,
@@ -143,6 +233,15 @@ def get_client() -> "AIClient":
     return _instance
 
 
+def _observe_gateway(name, base_url, **result):
+    """Conformidade observada (C5): nunca derruba a chamada."""
+    try:
+        from core.gateway_conformance import observe
+        observe(name, base_url, **result)
+    except Exception:
+        logger.warning("Conformidade do gateway %s não registrada", name, exc_info=True)
+
+
 class LLMCancelled(RuntimeError):
     """A tarefa que pediu a chamada foi cancelada, ou a chamada passou do prazo total."""
 
@@ -156,6 +255,19 @@ def bind_cancel(should_stop) -> None:
     _scope.should_stop = should_stop
 
 
+class ModelCallBlocked(RuntimeError):
+    """Execução dirigida por um cérebro externo (Claude pelo MCP): o app não chama modelo nenhum."""
+
+
+def block_models(blocked: bool) -> None:
+    """A thread atual passa a recusar qualquer chamada a modelo (True) ou volta ao normal (False)."""
+    _scope.models_blocked = bool(blocked)
+
+
+def models_blocked() -> bool:
+    return bool(getattr(_scope, "models_blocked", False))
+
+
 def call_limit_s() -> float:
     try:
         from core.config import get_config
@@ -167,12 +279,16 @@ def call_limit_s() -> float:
 def _gate(model: str, service: str) -> str:
     """Provedor do modelo. O modo offline estrito bloqueia todos (loopback não prova que o servidor local não
     usa a rede); privacy.allow_local_models libera só os provedores locais, por escolha explícita."""
+    if models_blocked():
+        raise ModelCallBlocked("Execução dirigida pelo Claude: o app não chama modelo (" + service + ").")
     from core.config import get_config
     from core.egress import require_online
     from core.provider_registry import provider_of
     provider = provider_of(model)
     if not (provider.local and get_config().get("privacy.allow_local_models", False) is True):
         require_online(service)
+    from core.file_egress import require_permission
+    require_permission(model)
     return provider.kind
 
 
@@ -263,6 +379,7 @@ class AIClient:
             max_tokens=max_tokens, images=images, effort=effort, agent=agent, json_schema=json_schema,
         )["text"]
 
+    @timed("inference")
     def message_with_meta(self, model: str, system: str, user_content,
                           max_tokens: int = 8000, images=None,
                           effort: Optional[str] = None,
@@ -273,6 +390,9 @@ class AIClient:
         duration_ms, stop_reason}.
         """
         kind = _gate(model, "modelo remoto")
+        from core.context_budget import check_request
+        check_request(model, system=system, messages=[{'role': 'user', 'content': self._build_content(user_content, images)}],
+                      tools=None, max_tokens=max_tokens, schema=json_schema)
         stop = getattr(_scope, "should_stop", None)
         if callable(stop) and stop():
             raise LLMCancelled("Execução interrompida antes de chamar o modelo.")
@@ -293,9 +413,15 @@ class AIClient:
             # API simplesmente nao cacheia — sem custo extra.
             params["system"] = [{"type": "text", "text": system,
                                  "cache_control": {"type": "ephemeral"}}]
-        if effort and _supports_effort(model):
-            params["output_config"] = {"effort": effort}
+        from core.compute_policy import effective
+        level = effort_for(model, effective(effort))
+        if level:
+            params["output_config"] = {"effort": level}
         if json_schema is not None:
+            problems = schema_problems(json_schema)
+            if problems:
+                raise StructuredSchemaError(f"Schema de saída recusado antes da chamada ({agent or model}): "
+                                            + "; ".join(problems[:5]))
             params.setdefault('output_config', {})['format'] = {'type': 'json_schema', 'schema': json_schema}
         if thinking_off_for(agent) and can_disable_thinking(model) and not images:
             # Sem raciocinio: a resposta sai direto (rotas curtas). Com imagem fica o padrao.
@@ -351,6 +477,7 @@ class AIClient:
             })
         return meta
 
+    @timed("inference")
     def converse(self, model: str, system: str, messages: list, tools: Optional[list] = None,
                  max_tokens: int = 16000, effort: Optional[str] = None, agent: str = "",
                  on_text=None, should_stop=None):
@@ -362,6 +489,8 @@ class AIClient:
         resposta parcial ainda volta, com stop_reason "cancelled").
         Cache: system marcado e cache automatico no fim do historico (o prefixo cresce a cada volta)."""
         provider = _gate(model, "conversa e busca remotas")
+        from core.context_budget import check_request
+        check_request(model, system=system, messages=messages, tools=tools, max_tokens=max_tokens)
         from core.panorama import activity
         activity("model", agent=agent, status="started", action=model)
         if provider != "anthropic":
@@ -373,8 +502,10 @@ class AIClient:
             params["system"] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
         if tools:
             params["tools"] = tools
-        if effort and _supports_effort(model):
-            params["output_config"] = {"effort": effort}
+        from core.compute_policy import effective
+        level = effort_for(model, effective(effort))
+        if level:
+            params["output_config"] = {"effort": level}
         start = time.time()
         cancelled = False
         # Mesmo cancelamento da thread da tarefa (bind_cancel) e o mesmo prazo total das outras chamadas
@@ -389,6 +520,8 @@ class AIClient:
             client = client.with_options(max_retries=0)
             reserved = budget.start(client, params, agent)
             params["timeout"] = budget.time_left()
+        from core.phase_timing import first_text_marker
+        first_text = first_text_marker()
         try:
             with client.messages.stream(**params) as stream:
                 for event in stream:
@@ -399,6 +532,8 @@ class AIClient:
                         budget.time_left()
                     if time.time() - start > limit:
                         raise LLMCancelled(f"O modelo passou de {limit:.0f} s sem terminar; parei para não travar.")
+                    if getattr(event, "type", "") == "text":
+                        first_text()
                     if on_text is not None and getattr(event, "type", "") == "text":
                         try:
                             on_text(event.text)
@@ -473,14 +608,26 @@ class AIClient:
         if budget is not None:
             from core.config import get_config
             cap = get_config().get("execution.ollama_context_tokens", 0)
-            if target.kind != "ollama" or not target.local or type(cap) is not int or cap < 512:
+            input_bytes = len(json.dumps([system, messages, tools, schema], ensure_ascii=False).encode("utf-8"))
+            if target.kind != "ollama":
+                from core.gateway_conformance import GatewayRefused, reservation
+                if any(isinstance(message.get("content"), list) and any(
+                        isinstance(block, dict) and block.get("type") == "image" for block in message["content"])
+                       for message in messages):
+                    raise RequestLimit("Gateway sob orçamento ainda não conta entradas visuais.")
+                try:
+                    plan = reservation(model, max_tokens=max_tokens, input_bytes=input_bytes)
+                except GatewayRefused as error:
+                    raise RequestLimit(str(error)) from error
+                reserved = budget.start_gateway(agent, plan)
+            elif not target.local or type(cap) is not int or cap < 512:
                 raise RequestLimit(f"{target.label} não oferece contagem exata de tokens antes do despacho; "
                                    "configure um limite para Ollama local ou use a Anthropic.")
+        if budget is not None and target.kind == "ollama":
             if any(isinstance(message.get("content"), list) and any(
                     isinstance(block, dict) and block.get("type") == "image" for block in message["content"])
                    for message in messages):
                 raise RequestLimit("Ollama sob orçamento ainda não conta entradas visuais.")
-            input_bytes = len(json.dumps([system, messages, tools, schema], ensure_ascii=False).encode("utf-8"))
             if input_bytes + max_tokens + 256 > cap:
                 raise RequestLimit("Contexto local excede a janela configurada.")
             reserved = budget.start_local(agent, context_limit=cap, output_limit=max_tokens)
@@ -494,7 +641,11 @@ class AIClient:
             return time.monotonic() >= deadline or (callable(stop) and stop()) or (
                 callable(should_stop) and should_stop())
 
+        from core.phase_timing import first_text_marker
+        first_text = first_text_marker()
+
         def relay(piece):
+            first_text()
             if on_text is not None:
                 try:
                     on_text(piece)
@@ -511,9 +662,14 @@ class AIClient:
                                              capabilities=self.capabilities(model), max_tokens=max_tokens,
                                              tools=tools, schema=schema, timeout=min(120, call_limit_s()),
                                              on_text=relay, cancelled=cancelled)
-        except ProviderError:
+        except ProviderError as error:
             self._count("errors")
+            if target.kind != "ollama" and str(error).startswith("Fluxo"):
+                _observe_gateway(name, target.base_url, completed=False, usage_known=False)
             raise
+        if response is not None and target.kind != "ollama":
+            _observe_gateway(name, target.base_url, completed=True,
+                             usage_known=getattr(response.usage, "known", True) is True)
         if response is None:
             if conversation:
                 return None
@@ -610,6 +766,8 @@ class AIClient:
         if isinstance(searches, int) and searches > 0:
             cost += searches * WEB_SEARCH_USD
 
+        from core.usage_meter import record as meter_usage
+        meter_usage(input_tokens, output_tokens, cost, cost_known)     # só o escopo que mede (ex.: resposta final)
         short = self._short_name(model)
         with self._lock_for_metrics():
             m = self._metrics
@@ -624,9 +782,10 @@ class AIClient:
             m["total_llm_ms"] = m.get("total_llm_ms", 0) + duration_ms
 
             per = m["calls_by_model"].setdefault(
-                short, {"calls": 0, "in_tokens": 0, "out_tokens": 0, "cost_usd": 0.0}
+                short, {"calls": 0, "in_tokens": 0, "out_tokens": 0, "cost_usd": 0.0, "ms": 0}
             )
             per["calls"] += 1
+            per["ms"] = per.get("ms", 0) + duration_ms
             per["in_tokens"] += input_tokens
             per["out_tokens"] += output_tokens
             per["cost_usd"] = round(per["cost_usd"] + cost, 6)

@@ -30,9 +30,10 @@ SCHEMA_VERSION = 1
 MAX_PROPOSALS = 3
 LIMITATIONS = ("Casos reservados separados por pasta do Lab, não por identidade do sistema operacional.",
                "Rodadas simuladas nunca valem como evidência de promoção.")
-# Categorias com mecanismo de publicação implementado. As outras ficam declaradas e recusadas, sem simular.
+# A admissão de texto livre continua exclusiva de prompt. As outras categorias
+# entram por parse_mutation/run_typed_round e usam o mesmo versionamento/promoção.
 SUPPORTED = {"prompt"}
-Category = Literal["prompt", "skill", "context", "runtime_strategy"]
+Category = Literal["prompt", "skill", "procedure", "workflow", "context", "routing", "planning", "recovery", "runtime_strategy"]
 
 # O que uma proposta nunca pode conter: código, mexer em segurança, avaliação ou acesso.
 _FORBIDDEN = [
@@ -80,7 +81,7 @@ class ImprovementProposal(BaseModel):
 
 
 class InstructionMutation(BaseModel):
-    """Única operação que uma proposta admitida pode executar no Lab."""
+    """Operação de texto livre; componentes tipados também exigem registro próprio."""
     model_config = ConfigDict(extra="forbid", strict=True)
     operation: Literal["replace_instructions"] = "replace_instructions"
     agent: Literal["DATA", "WEB", "CODE", "DESKTOP", "FILE", "EXTCODE", "MAESTRO"]
@@ -149,24 +150,43 @@ class ScientificMemory:
     def path(self):
         return self._lab._need() / "science.jsonl"
 
-    def entries(self) -> list[dict]:
+    def entries(self, *, for_prompt: bool = False) -> list[dict]:
+        """Auditoria bruta por padrão; recuperação usa elegibilidade antes de consultar texto."""
+        from core.memory_retrieval import read_memory_file, record_eligible, prompt_value
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
-        except OSError:
+            raw = read_memory_file(self.path, max_bytes=16 * 1024 * 1024)
+            if raw is None:
+                return []
+            lines = raw.decode('utf-8').splitlines()
+        except (OSError, UnicodeDecodeError):
             return []
         out = []
-        for line in lines:
+        for index, line in enumerate(lines, 1):
             try:
                 row = json.loads(line)
             except ValueError:
                 continue
             if isinstance(row, dict):
+                if for_prompt:
+                    origin = row.get('_memory_session')
+                    # Vínculo de sessão só vale se foi capturado pelo escritor, não só declarado na linha.
+                    if 'session_id' in row and not origin:
+                        continue
+                    if not record_eligible(row, kind='cientifica', source=f'{self.path}#line:{index}',
+                                           origin_session=origin):
+                        continue
+                    row = prompt_value(row)
                 out.append(row)
         return out
 
     def add(self, row: dict) -> dict:
+        from core.memory_types import current_access
+        session, _ = current_access()
+        if 'session_id' in row and (not session or row['session_id'] != session):
+            raise ValueError('Memória científica vinculada a outra sessão ou sem sessão ativa.')
         row = {"id": uuid.uuid4().hex[:12], "schema_version": SCHEMA_VERSION,
-               "when": datetime.now().isoformat(timespec="seconds"), **row}
+               "when": datetime.now().isoformat(timespec="seconds"), **row,
+               '_memory_session': session if 'session_id' in row else None}
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as stream:
@@ -175,7 +195,7 @@ class ScientificMemory:
 
     def refuted(self, agent: str, dataset_hash: str, hypothesis_fp: str) -> Optional[dict]:
         """A mesma hipótese, no mesmo agente e conjunto, já perdeu ou foi rejeitada: não gastar de novo."""
-        for row in reversed(self.entries()):
+        for row in reversed(self.entries(for_prompt=True)):
             same = row.get("agent") == agent and row.get("hypothesis_fp") == hypothesis_fp
             if same and (row.get("result") == "rejeitada"            # o operador rejeitou: vale para qualquer conjunto
                          or row.get("result") == "refutada" and row.get("dataset_hash") == dataset_hash):
@@ -183,8 +203,10 @@ class ScientificMemory:
         return None
 
     def search(self, query: str = "", agent: str = "", limit: int = 50) -> list[dict]:
+        if limit <= 0:
+            return []
         words = [w for w in re.findall(r"\w{3,}", (query or "").casefold())]
-        rows = [r for r in self.entries() if not agent or r.get("agent") == agent]
+        rows = [r for r in self.entries(for_prompt=True) if not agent or r.get("agent") == agent]
         if words:
             rows = [r for r in rows if all(w in json.dumps(r, ensure_ascii=False).casefold() for w in words)]
         return rows[-limit:][::-1]
@@ -235,7 +257,22 @@ def _run_round(lab, spec, propose, planner, cancel, on_event, limits):
         from core.lab_budget import RequestLimit
         try:
             limits.time_left()
-            delta = str(propose(spec.objective, base.get("instructions", ""), failures) or "").strip()
+            raw_proposal = propose(spec.objective, base.get("instructions", ""), failures)
+            typed_mutation, typed_reasons = None, []
+            if spec.category == 'prompt':
+                delta = str(raw_proposal or '').strip()
+            else:
+                from core.rsi_components import parse_mutation, compile_instructions
+                try:
+                    typed_mutation = parse_mutation(raw_proposal)
+                    if typed_mutation.category != spec.category or typed_mutation.agent != spec.agent:
+                        raise ValueError('Categoria ou agente divergente da rodada aprovada.')
+                    delta = compile_instructions(typed_mutation, base)
+                    if not lab.development_results(dataset_hash, base['id']):
+                        raise ValueError('Faltam traces oficiais de desenvolvimento para fundamentar a proposta.')
+                except (ValueError, TypeError) as error:
+                    typed_reasons = [str(error)[:400]]
+                    delta = ''
             limits.time_left()
         except RequestLimit as error:
             report["stopped"] = str(error)
@@ -243,10 +280,12 @@ def _run_round(lab, spec, propose, planner, cancel, on_event, limits):
         if spec.origin == "real" and limits.spent >= spec.budget_usd:
             report["stopped"] = "orçamento da rodada esgotado"
             break
-        proposal = ImprovementProposal(hypothesis=f"Instruções novas para {spec.agent} atingem: {spec.objective}",
-                                       component=f"{spec.agent}.instructions", delta=delta[:1500],
+        proposal = ImprovementProposal(hypothesis=(typed_mutation.hypothesis if typed_mutation else
+                                       f"Instruções novas para {spec.agent} atingem: {spec.objective}"),
+                                       component=f"{spec.agent}.{spec.category}", delta=delta[:1500],
                                        evidence=[{"case": f["case"], "status": f["status"]} for f in failures][:20])
-        reasons = admit(spec, delta, base.get("instructions", ""))
+        admission_spec = spec.model_copy(update={'category': 'prompt'}) if typed_mutation else spec
+        reasons = typed_reasons or admit(admission_spec, delta, base.get("instructions", ""))
         hyp = fingerprint(delta)
         seen = memory.refuted(spec.agent, dataset_hash, hyp) if not reasons else None
         if seen:
@@ -265,6 +304,19 @@ def _run_round(lab, spec, propose, planner, cancel, on_event, limits):
         except ValueError:                     # mesma hipótese já virou variante: reaproveita
             variant = next(v for v in lab.versions(spec.agent) if v["instructions"] == delta[:1500]
                            and v["params"] == base["params"])
+        if typed_mutation is not None:
+            from core.rsi_components import register
+            try:
+                register(lab, variant, base, typed_mutation, dataset,
+                         lab.development_results(dataset_hash, base['id']))
+            except (ValueError, OSError) as error:
+                entry['admitted'] = False
+                entry['reasons'] = [str(error)[:400]]
+                lab.archive(variant['id'], True, None)
+                memory.add({'agent': spec.agent, 'dataset_hash': dataset_hash, 'hypothesis_fp': hyp,
+                            'category': spec.category, 'candidate': variant['id'], 'result': 'recusada',
+                            'reasons': entry['reasons']})
+                continue
         remaining = None if spec.origin != "real" else max(0.0, spec.budget_usd - max(spent, limits.spent))
         if spec.origin == "real" and not remaining:
             report["stopped"] = "orçamento da rodada esgotado"
@@ -297,6 +349,15 @@ def _run_round(lab, spec, propose, planner, cancel, on_event, limits):
     return report
 
 
+def run_typed_round(lab, spec: ExperimentSpec, mutation, planner: Callable, **kwargs):
+    """API local: contrato tipado, mesma rodada, orçamento, avaliação e promoção do Lab."""
+    from core.rsi_components import parse_mutation
+    parsed = parse_mutation(mutation)
+    if parsed.category != spec.category or parsed.agent != spec.agent:
+        raise ValueError('Mutação diverge do escopo da rodada.')
+    return run_round(lab, spec, lambda *_: parsed.model_dump(), planner, **kwargs)
+
+
 def decide(lab, harness, candidate: str, decision: str, operator: str) -> dict:
     """Decisão humana explícita. Promover passa pelo promotion_check do Lab (sem atalho); rejeitar arquiva a variante.
     Ambas entram na memória científica."""
@@ -310,12 +371,17 @@ def decide(lab, harness, candidate: str, decision: str, operator: str) -> dict:
     memory = ScientificMemory(lab)
     if decision == "promover":
         check = lab.promotion_check(candidate, require_improvement=True)
-        lab.promote(candidate, harness, require_improvement=True)
+        lab.promote(candidate, harness, require_improvement=True, operator=operator)
         record = PromotionDecision(candidate=candidate, decision="promover", operator=operator,
                                    previous=(published or {}).get("id", ""), run=check.get("run", ""),
                                    when=datetime.now().isoformat(timespec="seconds"))
         result = "promovida"
     elif decision == "rejeitar":
+        from core.attestation import begin
+        if not published:
+            raise ValueError('Versão anterior indisponível para rejeição.')
+        begin(lab.folder / 'attestations.jsonl', 'rejeicao', candidate,
+              context=lab._decision_context(candidate, published['id'], harness))
         lab.archive(candidate, True, harness)
         record = PromotionDecision(candidate=candidate, decision="rejeitar", operator=operator,
                                    when=datetime.now().isoformat(timespec="seconds"))
@@ -324,4 +390,23 @@ def decide(lab, harness, candidate: str, decision: str, operator: str) -> dict:
         raise ValueError("decisão inválida")
     memory.add({"agent": version["agent"], "candidate": candidate, "hypothesis_fp": fingerprint(version["instructions"]),
                 "dataset_hash": "", "result": result, "decision": record.model_dump()})
+    if decision == 'rejeitar':
+        attest(lab, 'rejeicao', candidate, {'agente': version['agent'], 'hash_versao': version['hash'],
+               'operador': hashlib.sha256(operator.encode()).hexdigest()[:16]}, when=record.when)
     return record.model_dump()
+
+
+def reconcile(lab, harness, candidate: str, decision: str, operator: str) -> dict:
+    """Entrada supervisionada de recuperação das decisões interrompidas do Lab."""
+    return lab.reconcile(candidate, harness, decision, operator)
+
+
+def attest(lab, kind: str, subject: str, facts: dict, *, when: str = "") -> None:
+    """Registro durável. Falha é explícita e preserva a intenção para recuperação supervisionada."""
+    folder = getattr(lab, "folder", None)
+    if not folder:
+        raise ValueError('Auditoria sem armazenamento definido.')
+    from core.attestation import append, finish
+    path = folder / 'attestations.jsonl'
+    append(path, kind, subject, facts, when=when)
+    finish(path, kind, subject)

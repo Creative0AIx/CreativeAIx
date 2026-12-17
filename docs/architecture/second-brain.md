@@ -1,6 +1,6 @@
 # Segundo Cérebro próprio — prompt de desenvolvimento (v1)
 
-Este documento é o contrato de trabalho para construir o segundo cérebro **dentro** do AI Farm Agent.
+Este documento é o contrato de trabalho para construir o segundo cérebro **dentro** do Creative AIx.
 Ele serve como prompt para quem implementa (pessoa ou agente) e como critério de aceite de cada etapa.
 
 ---
@@ -34,7 +34,7 @@ derivada da tela de abertura.
   (`tests/`), o smoke (`scripts/smoke_code_agent.py`), o QML (`scripts/smoke_ui.py`) e o gate
   (`scripts/check_release.py --code-only`) continuam verdes a cada etapa.
 - **Privacidade (repo público).** O conteúdo do usuário mora **fora do repositório** (camada pessoal,
-  por padrão `Documentos/AI Farm Agent/Cérebro`). Editar uma nota de fábrica cria uma cópia pessoal;
+  por padrão `Documentos/Creative AIx/Cérebro`). Editar uma nota de fábrica cria uma cópia pessoal;
   o arquivo do repositório nunca é alterado pela interface. Nada pessoal em testes, docs ou commits.
 - **Nota é dado, não instrução.** O que vem do cérebro entra no prompt como referência marcada; as
   permissões e bloqueios continuam em código (`plan_validator`, `action_risk`, `memory_gate`).

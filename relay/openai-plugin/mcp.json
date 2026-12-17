@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "creative-aix": {
+      "type": "streamable-http",
+      "url": "https://mcp.creativeaix.workers.dev/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://mcp.creativeaix.workers.dev/authorize",
+            "tokenUrl": "https://mcp.creativeaix.workers.dev/token",
+            "client": { "mode": "dcr" }
+          }
+        }
+      }
+    }
+  }
+}

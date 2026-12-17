@@ -1,6 +1,7 @@
 """Classificação do resultado observado na fronteira de execução."""
 import hashlib
 import os
+import re
 import stat
 from enum import IntEnum
 
@@ -95,6 +96,32 @@ def classify(result: dict) -> str:
 VERIFIER_VERSION = "independent-v4"
 
 
+def revert_contract(folder):
+    """Captura externa ao handler da versão que poderá ser desfeita."""
+    import json
+    from pathlib import Path
+    from core.project_versions import VERSIONS_DIR, _versions, safe_rel
+    folder = os.path.realpath(folder)
+    versions = _versions(folder)
+    if not versions:
+        return None
+    path = Path(folder) / VERSIONS_DIR / versions[-1] / 'manifest.json'
+    if path.stat().st_size > 65536:
+        return None
+    before = file_identity(str(path))
+    manifest = json.loads(path.read_text(encoding='utf-8'))
+    changed, created = manifest.get('changed'), manifest.get('created')
+    hashes = manifest.get('before_hashes')
+    if (not isinstance(changed, list) or not isinstance(created, list) or not isinstance(hashes, dict)
+            or not changed + created or len(changed + created) > 100
+            or any(not isinstance(p, str) or not safe_rel(folder, p) for p in changed + created)
+            or any(not isinstance(hashes.get(p), str) or len(hashes[p]) != 64 for p in changed)
+            or file_identity(str(path)) != before):
+        return None
+    return {'manifest': str(path), 'changed': changed, 'created': created, 'hashes': hashes,
+            'folder_identity': file_identity(folder)[:4]}
+
+
 def normalize_manifest(manifest):
     from core.document_model import normalize
     return normalize(manifest)
@@ -113,16 +140,46 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
 
     p = params if isinstance(params, dict) else {}
     try:
+        if action == 'revert_project':
+            from core.project_versions import safe_rel
+            folder, contract = p.get('folder', ''), p.get('_revert_contract')
+            ok = isinstance(contract, dict) and tuple(contract.get('folder_identity') or ()) == (file_identity(folder) or ())[:4]
+            if ok:
+                import json
+                manifest = json.loads(Path(contract['manifest']).read_text(encoding='utf-8'))
+                ok = (manifest.get('status') == 'reverted' and manifest.get('changed') == contract['changed']
+                      and manifest.get('created') == contract['created']
+                      and manifest.get('before_hashes') == contract['hashes'])
+                for rel in contract['changed']:
+                    path = safe_rel(folder, rel)
+                    ok = ok and bool(path) and bounded_content(path) == contract['hashes'][rel]
+                for rel in contract['created']:
+                    ok = ok and not os.path.lexists(os.path.join(folder, rel))
+            return record(folder, 'versioned_restore_hashes_and_absences', ok,
+                          'Versão anterior conferida' if ok else 'Restauração não corresponde à versão anterior')
+        if action == 'delete_file':
+            path = expand(p.get('path', ''))
+            before = p.get('_pre_effect_identity')
+            ok = bool(before) and os.path.isabs(path) and not os.path.lexists(path)
+            return record(path, 'preexisting_resource_absent', ok,
+                          'Recurso anterior ausente. Restaurabilidade na lixeira não foi comprovada.' if ok
+                          else 'Ausência ou identidade anterior não comprovada.')
         if action == 'create_source_report':
             # Refaz a análise sobre o código atual: mesmos recibos e manifesto, achados ainda sustentados
             # (arquivo:linha) e todo texto do manifesto no documento. Cobertura e semântica ficam declaradas.
-            from core.source_analysis import analyze_source, grounding_errors, to_manifest
+            from core.source_analysis import analyze_source, focus_terms, grounding_errors, requirements_coverage, to_manifest
             from core.document_artifact import verify_pdf
             from core.document_model import cell_words, texts, verify_docx
             evidence = result.get('source_evidence') or {}
             limits = evidence.get('limits') or {}
+            focus = (focus_terms(p['_source_request']) if '_source_request' in p
+                     else tuple(evidence.get('focus') or ()))
+            if (len(focus) > 12 or any(not isinstance(term, str) or len(term) > 64 for term in focus)
+                    or tuple(evidence.get('focus') or ()) != tuple(focus)):
+                return record(p.get('source', ''), 'source_request_binding', False, 'Foco da análise divergiu do pedido.')
             report = analyze_source(p.get('source', ''), max_files=limits.get('max_files'),
-                                    max_total=limits.get('max_total'))
+                                    max_total=limits.get('max_total'), focus=focus)
+            report['requirements'] = requirements_coverage(report, p.get('source', ''), focus)
             manifest = to_manifest(report)
             files = (result.get('artifacts') or {}).get('files') or []
             canonical = normalize_manifest(manifest)
@@ -149,7 +206,18 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
             documents = (result.get('artifacts') or {}).get('documents') or []
             fmt = (p.get('format') or 'pdf')
             layers = {'format': False, 'integrity': False, 'fidelity': False, 'no_placeholders': False}
-            if len(files) == 1 and files[0].lower().endswith('.' + fmt):
+            if len(files) == 1 and files[0].lower().endswith('.' + fmt) and fmt not in ('pdf', 'docx'):
+                # PPTX, Markdown, CSV e JSON: leitor independente do renderizador (core/document_formats.py)
+                from core import document_formats
+                layers['format'] = document_formats.verify(files[0], fmt)
+                layers['fidelity'] = document_formats.verify(files[0], fmt, doc)
+                digest = hashlib.sha256(Path(files[0]).read_bytes()).hexdigest()
+                layers['integrity'] = len(documents) == 1 and documents[0].get('sha256') == digest
+                try:
+                    layers['no_placeholders'] = not PLACEHOLDER.search(document_formats.read_text(files[0], fmt))
+                except (OSError, ValueError):
+                    layers['no_placeholders'] = False
+            elif len(files) == 1 and files[0].lower().endswith('.' + fmt):
                 expected = texts(doc)
                 layers['format'] = verify_pdf(files[0]) if fmt == 'pdf' else verify_docx(files[0])
                 from core.document_model import cell_words
@@ -174,6 +242,12 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
             return record(path, "directory_exists", os.path.isdir(path), "pasta presente" if os.path.isdir(path) else "pasta ausente")
         if action == "move_file":
             src, dst = expand(p.get("source", "")), expand(p.get("destination", ""))
+            before = p.get("_pre_effect_sha256")
+            if isinstance(before, str) and before:
+                # Arquivo regular: o hash capturado pelo host antes do efeito precisa reaparecer no destino.
+                ok = not os.path.lexists(src) and bounded_content(dst) == before
+                return record(dst, "content_moved_sha256", ok,
+                              "movido com o mesmo conteúdo" if ok else "origem presente ou conteúdo divergente")
             ok = os.path.lexists(dst) and not os.path.lexists(src)
             return record(dst, "destination_present_source_absent", ok, "movido" if ok else "origem ou destino divergente")
         if action == "copy_file":
@@ -183,6 +257,57 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
                 ok = a is not None and a == b
                 return record(dst, "sha256_equal", ok, "conteúdo igual" if ok else "conteúdo diferente ou grande demais")
             return record(dst, "sha256_equal", False, "origem ou destino regular ausente")
+        if action == "list_files":
+            # Relista a pasta: os nomes devolvidos têm de ser exatamente os primeiros do disco, em ordem.
+            from core.automation_files import FileActions
+            path = expand(p.get("path", ""))
+            entries = (result or {}).get("entries")
+            if not os.path.isdir(path) or not isinstance(entries, list):
+                return record(path, "directory_relisted", False, "pasta ou listagem indisponível")
+            names = sorted(os.listdir(path))
+            ok = entries == names[:FileActions.LIST_LIMIT]
+            return {**record(path, "directory_relisted", ok, "listagem conferida" if ok else "listagem divergente"),
+                    "complete": ok, "truncated": len(names) > FileActions.LIST_LIMIT}
+        if action == "find_files":
+            import fnmatch
+            from core.automation_files import FileActions
+            path, pattern = expand(p.get("path", "")), p.get("pattern", "*")
+            matches = (result or {}).get("matches")
+            if not os.path.isdir(path) or not isinstance(matches, list) or not isinstance(pattern, str):
+                return record(path, "matches_rechecked", False, "pasta ou resultado indisponível")
+            root = os.path.normcase(os.path.realpath(path))
+            inside = all(isinstance(m, str) and os.path.lexists(m)
+                         and os.path.normcase(os.path.realpath(m)).startswith(root + os.sep)
+                         and fnmatch.fnmatch(os.path.basename(m).lower(), pattern.lower()) for m in matches)
+            import glob as _glob
+            expected = sorted(_glob.glob(os.path.join(path, "**", pattern), recursive=True))
+            ok = inside and matches == expected[:FileActions.FIND_LIMIT]
+            return {**record(path, "matches_rechecked", ok, "busca conferida" if ok else "busca divergente"),
+                    "complete": ok, "truncated": len(expected) > FileActions.FIND_LIMIT}
+        if action == "browser_read" and p.get("_source_request") and p.get("_expected_url"):
+            from core.browser_uia import format_read_result, read
+            from core.goal import Goal
+            goal = Goal.parse(p["_source_request"])
+            evidence = result.get("evidence") or {}
+            if evidence.get("verifier") != "browser_uia_url_and_text":
+                return None
+            expected, window = p["_expected_url"], evidence.get("window")
+            resource = hashlib.sha256(expected.encode("utf8")).hexdigest()
+            method = "browser_bound_url_and_excerpt"
+            if (goal.intent != "read_web" or goal.resource != expected or evidence.get("url") != expected
+                    or type(window) is not int or window <= 0):
+                return record(resource, method, False, "URL ou janela do pedido não comprovada.")
+            size = max(1, min(12000, int(p.get("max_chars", 1500))))
+            observed = read(max_chars=size, expected_url=expected, expected_window=window,
+                            view=p.get("_read_view", "document"))
+            ok = (observed.get("ok") is True and not observed.get("blocked")
+                  and observed.get("url") == expected and observed.get("window") == window
+                  and bool(observed.get("text", "").strip())
+                  and format_read_result(observed) == result.get("result"))
+            proof = record(resource, method, ok, "Trecho conferido na janela e URL pedidas." if ok
+                           else "A janela, a URL ou o trecho mudou durante a conferência.")
+            return {**proof, "complete": bool(ok),
+                    "excerpt_sha256": hashlib.sha256(result["result"].encode("utf8")).hexdigest() if ok else None}
         if action == "read_file":
             path = expand(p.get("path", ""))
             before = file_identity(path)
@@ -221,6 +346,15 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
                             observed = ws.cell(r, c).value
                             expected_value = None if value == "" else value
                             ok = ok and observed == expected_value and isinstance(observed, bool) == isinstance(value, bool)
+                from core.workbook_goal import compare, extract
+                grades = p.get("_requested_grades") or extract(p.get("_source_request"))
+                if ok and grades is not None:
+                    checks = compare(wb, grades)
+                    issue = next((item for item in checks if item["state"] == "refuted"), None)
+                    issue = issue or next((item for item in checks if item["state"] == "unknown"), None)
+                    detail = issue["detail"] if issue else "Notas solicitadas conferidas."
+                    return {**record(files[0], "workbook_requested_grades", not issue, detail),
+                            "requirements": checks}
             finally:
                 wb.close()
             return record(files[0], "workbook_reopen_requested_cells", ok, ", ".join(wb.sheetnames)[:200])
@@ -232,8 +366,16 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
             if action == "create_project":
                 manifest = validate_project(p.get("manifest"))
                 folder = Path(reported).resolve()
-                if (folder.parent != _default_root().resolve()
-                        or not folder.name.startswith(manifest["name"] + "-")):
+                decided = p.get("_project_folder")
+                if decided:
+                    # A pasta decidida pelo host antes do efeito é a única aceita
+                    allowed = folder == Path(decided).resolve()
+                else:
+                    name = folder.name
+                    allowed = folder.parent == _default_root().resolve() and (
+                        name == manifest["name"] or re.fullmatch(re.escape(manifest["name"]) + r" \(\d{1,2}\)", name)
+                        or name.startswith(manifest["name"] + "-"))      # projetos criados antes desta versão
+                if not allowed:
                     return record("", "project_manifest_sha256", False, "pasta fora do destino de criação")
                 files = manifest["files"]
             else:
@@ -272,4 +414,9 @@ def apply_independent_check(action: str, params: dict, result: dict) -> dict:
     if not check["ok"]:
         out.update(success=False, verified=False, false_success=True, status="false_success",
                    result="A conferência independente encontrou divergência no resultado.")
+    if check.get("method") == "workbook_requested_grades":
+        if not check["ok"] and all(c["state"] != "refuted" for c in check["requirements"]):
+            out.update(status="uncertain", false_success=False, effect_started=True,
+                       result="Não foi possível confirmar o pedido.")
+        out["result"] = str(out.get("result", "")) + " " + check["observed"]
     return out

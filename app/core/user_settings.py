@@ -20,12 +20,16 @@ import threading
 from pathlib import Path
 from typing import Any
 
-PATH = Path(__file__).resolve().parent.parent / "desktop" / "data" / "settings.json"
+from core.runtime_paths import state_path
+PATH = state_path("desktop/settings.json", Path(__file__).resolve().parent.parent / "desktop" / "data" / "settings.json")
 INSTRUCTIONS_MAX = 1500
 DEFAULTS: dict[str, Any] = {"instructions": "", "plan_review": False, "barge_in": True, "earcon": True,
                             "live_conversation": True, "splash": True, "mini_chat": True,
-                            "coding_mcp": True, "models": {}, "custom_providers": {}}
+                            "coding_mcp": True, "models": {}, "custom_providers": {}, "chat_brain": "app"}
 MODEL_TIERS = ("fast", "strong")
+# Quem pensa na conversa: "app" (modelos do app, pela API) ou a CLI com a sessão da própria pessoa
+# ("claude"/"codex", core/brain_planner.py): ela planeja e os agentes do app executam, sem API no app.
+CHAT_BRAINS = ("app", "claude", "codex")
 _lock = threading.Lock()
 
 
@@ -42,11 +46,19 @@ def load(path: Path | None = None) -> dict:
                     data[key] = _models(value, strict=False)
                 elif key == "custom_providers" and isinstance(value, dict):
                     data[key] = _custom_rows(value, strict=False)
+                elif key == "chat_brain" and value in CHAT_BRAINS:
+                    data[key] = value
                 elif key in DEFAULTS and isinstance(value, bool):
                     data[key] = value
     except (OSError, ValueError):
         pass
     return data
+
+
+def chat_tool(path: Path | None = None) -> str:
+    """CLI que pensa nos pedidos digitados ou vindos do MCP ("claude"/"codex"); "" = modelos do app (API)."""
+    brain = load(path).get("chat_brain", "app")
+    return brain if brain in ("claude", "codex") else ""
 
 
 def save(updates: dict, path: Path | None = None) -> dict:
@@ -68,6 +80,10 @@ def save(updates: dict, path: Path | None = None) -> dict:
                     raise ValueError("provedores inválidos")
                 merged = {**data.get("custom_providers", {}), **v}
                 data[k] = _custom_rows({n: r for n, r in merged.items() if r}, strict=True)
+            elif k == "chat_brain":
+                if v not in CHAT_BRAINS:
+                    raise ValueError("cérebro da conversa desconhecido")
+                data[k] = v
             elif k == "models":
                 if not isinstance(v, dict):
                     raise ValueError("modelos inválidos")
@@ -101,6 +117,16 @@ def _models(value: dict, strict: bool) -> dict:
             continue
         out[tier] = name
     return out
+
+
+def provider_rows(path: Path | None = None) -> dict:
+    """Lê só provedores: validá-los não pode reentrar na validação dos modelos do mesmo arquivo."""
+    try:
+        stored = json.loads((path or PATH).read_text(encoding="utf-8"))
+        rows = stored.get("custom_providers", {}) if isinstance(stored, dict) else {}
+        return _custom_rows(rows, strict=False) if isinstance(rows, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def _custom_rows(value: dict, strict: bool) -> dict:

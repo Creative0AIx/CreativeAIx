@@ -71,7 +71,6 @@ DEFAULTS = {
         "reports_dir": "reports",
         "logs_dir": "logs",
         "workflows_dir": "memory/workflows",
-        "state_maps_dir": "state_maps",
     },
 
     # Agentes → modelos
@@ -174,6 +173,10 @@ class Config:
             value = os.getenv(env_var, "").strip()
             if value:
                 self._data["models"][tier] = value
+        # Camada pessoal do Segundo Cérebro (o gate aponta para uma pasta vazia: nunca lê Documentos reais)
+        personal = os.getenv("CREATIVE_AIX_BRAIN_PERSONAL", "").strip()
+        if personal:
+            self._data.setdefault("brain", {})["personal_path"] = personal
 
     def _find_config_file(self):
         """Procura config.yaml no projeto."""

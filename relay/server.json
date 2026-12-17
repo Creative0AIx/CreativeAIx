@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ognistie/creative-aix",
+  "title": "Creative AIx",
+  "description": "Use os agentes do Creative AIx no seu Windows: arquivos, planilhas, documentos, apps e código.",
+  "repository": {
+    "url": "https://github.com/ognistie/CreativeAIx",
+    "source": "github"
+  },
+  "version": "1.2.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.creativeaix.workers.dev/mcp"
+    }
+  ]
+}

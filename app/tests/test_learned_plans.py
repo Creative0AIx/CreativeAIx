@@ -172,5 +172,34 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(self.teach(["a"]), ["candidate"])
 
 
+
+class PersonApprovalTests(Lifecycle):
+    """Descoberta de workflows (Onda 5): a rotina candidata aparece em linguagem simples e a pessoa promove."""
+
+    def test_candidate_described_and_approved_by_the_person(self):
+        self.teach(["receita de bolo"])
+        [entry] = self.store.entries()
+        self.assertEqual(entry["status"], "candidate")
+        self.assertTrue(entry["can_approve"])
+        self.assertIn("abre o navegador", entry["description"])
+        self.assertIn("consulta", entry["description"])
+        self.assertIsNone(self.store.plan_for("pesquisa preço do dólar no google"))
+        self.assertEqual(self.store.approve(entry["key"]), "promoted")
+        plan = self.store.plan_for("pesquisa preço do dólar no google")
+        self.assertEqual(plan["subtasks"][0]["params"]["query"], "preço do dólar")
+        self.assertEqual(self.store.entries()[0]["approved_by"], "person")
+
+    def test_cannot_approve_blocked_or_unknown(self):
+        plan = search_plan("cotação do euro")
+        for _ in range(4):
+            self.store._observe("pesquisa cotação do euro no google", plan, False)
+        [entry] = self.store.entries()
+        self.assertFalse(entry["can_approve"])
+        with self.assertRaises(ValueError):
+            self.store.approve(entry["key"])
+        with self.assertRaises(KeyError):
+            self.store.approve("nao-existe")
+
+
 if __name__ == "__main__":
     unittest.main()

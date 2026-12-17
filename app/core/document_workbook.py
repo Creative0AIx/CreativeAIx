@@ -30,13 +30,14 @@ def request(text):
 
 
 def plan():
-    return {"analysis": "Contar linhas e palavras do documento e criar uma planilha em Documentos/AI Farm Agent.",
+    return {"analysis": "Contar linhas e palavras do documento e criar uma planilha em Documentos/Creative AIx.",
             "fast_path": "document_workbook", "subtasks": [
                 {"agent": "FILE", "task": "Ler e conferir o documento indicado"},
                 {"agent": "DATA", "task": "Gerar e conferir a planilha de contagens", "depends_on": 1}]}
 
 
-def execute(run, ledger, source, *, session, resume=None, notify=lambda _: None):
+def execute(run, ledger, source, *, session, resume=None, notify=lambda _: None,
+            initial_checkpoint=None):
     """O lease cobre leitura, checkpoint e publicação. Uma intenção pendente só é aceita com prova do artefato publicado."""
     if run.contract.intent == "document_workbook" and request(run.contract.original) != (source, resume):
         raise PermissionError("Origem ou retomada diferente do pedido.")
@@ -45,7 +46,7 @@ def execute(run, ledger, source, *, session, resume=None, notify=lambda _: None)
             or path.suffix.lower() != ".txt" or ".." in path.parts or not _plain_source(path)
             or Path(expand(source)) != path or ":" in str(path)[len(path.drive):]):
         raise ValueError("Use um documento .txt local com caminho absoluto e registro habilitado.")
-    token = resume or "doc-" + uuid.uuid4().hex
+    token = resume or initial_checkpoint or "doc-" + uuid.uuid4().hex
     if not re.fullmatch(r"doc-[a-f0-9]{32}", token):
         raise ValueError("Identificador de retomada inválido.")
     binding = hashlib.sha256(json.dumps([str(path), session, "document-workbook-v1"]).encode()).hexdigest()

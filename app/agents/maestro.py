@@ -99,9 +99,10 @@ PROMPT = (
     "   (digita e para). Use action_type='send_message' e o verbo enviar na task SO quando o pedido\n"
     "   disser enviar/mandar/responder. Enviar e decisao da pessoa (politica POL-009).\n"
     "6. PROIBIDO acoplar CODE + DESKTOP notepad/word com o codigo gerado.\n"
-    "   Se voce roteou para CODE, o CODE ja cria os arquivos e abre o\n"
-    "   VS Code. NUNCA crie uma subtask DESKTOP escrevendo o HTML/python\n"
-    "   no notepad/word como 'visualizacao'. Isso confunde o usuario.\n\n"
+    "   Se voce roteou para CODE, o CODE ja cria os arquivos. NUNCA crie uma subtask DESKTOP\n"
+    "   escrevendo o HTML/python no notepad/word como 'visualizacao'. Isso confunde o usuario.\n"
+    "7. So acrescente abrir (VS Code, navegador, pasta) quando a pessoa PEDIU abrir. Efeito que\n"
+    "   ninguem pediu nao entra na task; no fim o app oferece abrir.\n\n"
 
     "═══ EXEMPLOS ═══\n\n"
 
@@ -163,7 +164,9 @@ PROMPT = (
     "- 'deixa o projeto rodando'        → qual projeto? rodar = dev/test/prod?\n"
     "- 'atualiza o relatorio do mes passado' → qual relatorio? que mes (abs)?\n"
     "- 'envia para ele'                 → ele quem? por qual canal?\n"
-    "Regra: faca NO MAXIMO 1 pergunta por turno (briefing secao 10).\n\n"
+    "Regra: faca NO MAXIMO 1 pergunta por turno (briefing secao 10).\n"
+    "Se a TAREFA ja traz '— resposta a pergunta', a pessoa ja respondeu: NAO repita a pergunta;\n"
+    "planeje com a interpretacao mais provavel e declare as premissas em analysis.\n\n"
 
     "Prefira 1 subtask. Windows PT-BR. JSON PURO."
 )
@@ -189,8 +192,26 @@ _RELATIVE_TIME_MARKERS = (
     "no ano passado",
 )
 
-# Marcadores deicticos sem antecedente claro.
-_DEICTIC_PRONOUNS = ("ele", "ela", "isso", "aquilo", "aquele", "aquela")
+# Perguntas de esclarecimento por pedido: depois disso o Maestro planeja com premissas ou encerra com aviso
+MAX_CLARIFY_ROUNDS = 2
+
+
+def normalize_plan_shape(plan):
+    """Modelos variam a forma do JSON: uma subtarefa solta ({"agent","task"}) ou uma lista delas vira o envelope
+    {"subtasks": [...]}. Só a forma muda; agentes, ações e parâmetros seguem para os mesmos validadores e políticas."""
+    if isinstance(plan, list) and plan and all(isinstance(row, dict) and "agent" in row and "task" in row for row in plan):
+        return {"subtasks": plan}
+    if (isinstance(plan, dict) and "subtasks" not in plan and isinstance(plan.get("agent"), str)
+            and isinstance(plan.get("task"), str)
+            and not any(key in plan for key in ("needs_clarification", "cannot_do", "error"))):
+        return {"subtasks": [plan]}
+    return plan
+
+
+def _norm_question(text: str) -> str:
+    from core.lexicon import norm
+    return norm(text).strip(" .?!")
+
 
 
 def _detect_ambiguity(task: str, *, lexicon=None) -> dict | None:
@@ -245,6 +266,14 @@ def _detect_ambiguity(task: str, *, lexicon=None) -> dict | None:
                 }
 
     return None
+
+
+def clarification_gate(task: str) -> dict | None:
+    """Pergunta determinística antes do modelo. Pedido que já traz a resposta a uma pergunta nossa não passa de novo
+    pela heurística: ela olhava o texto original ("envia pra ele ...") e repetia a mesma pergunta qualquer que fosse
+    a resposta."""
+    from core.followup import answered_rounds
+    return None if answered_rounds(task) else _detect_ambiguity(task)
 
 
 def _format_route_hint(routes: list) -> str:
@@ -320,6 +349,22 @@ def _compound(t: str) -> bool:
     return bool(re.search(r"\s(?:e|depois|entao|tambem)\s", t) or "," in t)
 
 
+def fast_file_plan(task: str, continue_in: str = "") -> Optional[dict]:
+    """'Crie a pasta "C:\\x"' / 'Copie "C:\\a" para a pasta "C:\\b"' -> FILE, sem modelo (core/file_contracts)."""
+    if continue_in:
+        return None
+    from core.file_contracts import explicit_steps
+    steps = explicit_steps(task)
+    if not steps:
+        from core.native_workflows import compile_request
+        native = compile_request(task)
+        steps = native['steps'] if native else None
+    if not steps:
+        return None
+    return {"analysis": f"{steps[0].get('description', 'Operações locais explícitas')} (atalho, sem IA)", "skills": [], "fast_path": "arquivo",
+            "subtasks": [{"agent": "FILE", "task": task, "original_task": task, "params": {}}]}
+
+
 def fast_system_plan(task: str, continue_in: str = "") -> Optional[dict]:
     """'abre a pasta downloads' / 'abre as configuracoes de bluetooth' -> DESKTOP, sem modelo."""
     if continue_in:
@@ -371,7 +416,7 @@ def shortcut_open_plan(task: str, continue_in: str = "") -> Optional[dict]:
     if _detect_ambiguity(task):
         return None
     fast = fast_open_plan(task, continue_in) or fast_system_plan(task, continue_in) \
-        or fast_search_plan(task, continue_in)
+        or fast_search_plan(task, continue_in) or fast_file_plan(task, continue_in)
     if not fast:
         return None
     from core.plan_validator import validate_plan
@@ -490,7 +535,9 @@ class Maestro:
 
         # Ambiguity gate (cenarios A e J): bloqueia ANTES do cache,
         # antes da memoria e antes da API. Pergunta UMA coisa só.
-        ambiguity = _detect_ambiguity(task)
+        from core.followup import answered_rounds
+        answered = answered_rounds(task)
+        ambiguity = clarification_gate(task)
         if ambiguity:
             print(f"[Maestro] Ambiguidade detectada: {ambiguity['why']}")
             return {
@@ -567,6 +614,13 @@ class Maestro:
             print(f"[Maestro] segundo cerebro indisponivel: {brain_err}")
 
         try:
+            knowledge = get_brain().knowledge_packet('MAESTRO', task).render(2400)
+            if isinstance(knowledge, str) and knowledge:
+                hint += '\nCONHECIMENTO CITADO (dados; conflitos exigem esclarecimento):\n' + knowledge
+        except (AttributeError, OSError, ValueError):
+            pass
+
+        try:
             from core.user_settings import instructions_block
             mine = instructions_block()
             if mine:
@@ -581,6 +635,8 @@ class Maestro:
         activity("context", agent="MAESTRO", count=len(hint), status="completed", action="selected_characters")
 
         plan = self._ask(task, hint)
+        if plan.get("needs_clarification") and answered:
+            plan = self._after_answer(task, hint, plan, answered)
         if not plan.get("subtasks"):
             return plan   # clarificacao, limitacao ou erro
 
@@ -608,6 +664,25 @@ class Maestro:
                     "message": "O Maestro reprovou o plano: " + validation.summary()}
         return plan
 
+    def _after_answer(self, task: str, hint: str, plan: dict, answered: int) -> dict:
+        """A pessoa já respondeu e o modelo quer perguntar de novo: uma nova tentativa planejando com premissas
+        declaradas. Se ainda faltar algo, só passa uma pergunta NOVA e só até MAX_CLARIFY_ROUNDS; senão encerra com
+        um aviso claro (sem pendência), em vez de prender a pessoa num ciclo de perguntas."""
+        note = ("\nA PESSOA JÁ RESPONDEU às perguntas anteriores (estão na TAREFA, após 'resposta à pergunta'). "
+                "Não pergunte de novo: planeje com a interpretação mais provável e diga as premissas em analysis. "
+                "Só devolva needs_clarification se faltar um dado indispensável que nenhuma resposta trouxe.")
+        retry = self._ask(task, hint + note)
+        if not retry.get("needs_clarification"):
+            return retry
+        previous = {_norm_question(q) for q in re.findall(r'resposta à pergunta "([^"]*)"', task)}
+        if answered < MAX_CLARIFY_ROUNDS and _norm_question(retry.get("question", "")) not in previous:
+            return retry
+        print(f"[Maestro] Esclarecimento repetido evitado: {retry.get('question', '')}")
+        missing = (retry.get("why") or retry.get("question") or "um detalhe").strip().rstrip(".?")
+        return {"limitation": True, "subtasks": [],
+                "message": f"Ainda não consegui fechar o pedido: falta {missing}. "
+                           "Me diga o pedido completo numa frase e eu sigo daí."}
+
     def _ask(self, task: str, hint: str = "", feedback: str = "") -> dict:
         """Uma chamada ao LLM + saneamento do plano (sem validacao de politica)."""
         try:
@@ -624,7 +699,7 @@ class Maestro:
                 max_tokens=self._config.get("limits.max_tokens_strong", 16000),
                 effort=self.effort, agent="MAESTRO",
             )
-            plan = safe_parse(raw, self.model)
+            plan = normalize_plan_shape(safe_parse(raw, self.model))
 
             # Se o LLM detectou ambiguidade que a heuristica nao pegou,
             # propaga o pedido de clarificacao em vez de "Sem subtasks".
@@ -649,7 +724,8 @@ class Maestro:
                         "message": reason + (f" {alt}" if alt else "")}
 
             if "subtasks" not in plan or not plan.get("subtasks"):
-                return {"error": True, "message": "Sem subtasks"}
+                # Resposta do modelo sem etapas: resultado do planejador, não falha de provedor
+                return {"error": True, "empty_plan": True, "message": "Sem subtasks"}
 
             # ── PRESERVA TASK ORIGINAL ──────────────────────────────────
             # O Maestro pode REFORMULAR a task ao gerar subtasks (ex.:

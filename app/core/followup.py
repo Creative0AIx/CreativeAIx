@@ -18,6 +18,7 @@ tipo desconhecido vira "new", tarefa vazia mantem a frase original.
 from __future__ import annotations
 
 import json
+import os
 import time
 import re
 import unicodedata
@@ -51,7 +52,8 @@ _PRAISE = (r"legal|bacana|maravilha|maravilhoso|sensacional|incrivel|adorei|amei
            r"que (?:legal|lindo|linda|bom|otimo|massa|show|bacana|maravilha)")
 _CHAT = re.compile(r"^(?:valeu|vlw|obrigad[oa]|brigad[oa]|tmj|tamo junto|oi|ola|e ai|eai|opa|salve|bom dia|"
                    r"boa tarde|boa noite|era isso|so isso|e isso|beleza|show|top|perfeito|massa|otimo|" + _PRAISE + r")\b"
-                   r"(?:[\s,!.]*(?:mano|cara|era isso|so isso|valeu|obrigad[oa]|por enquanto|ai|ta|demais|mesmo|"
+                   r"(?:[\s,!.]*(?:mano|cara|era isso|so isso|valeu|obrigad[oa]|por enquanto|ai|ta|demais|mesmo|bom dia|boa tarde|"
+                   r"boa noite|"
                    + _PRAISE + r"))*[\s!.]*$")
 _QUESTION = re.compile(r"\?|^(?:qual|quais|quanto|quantos|quantas|o que|oque|que|como|quando|onde|"
                        r"por que|porque|pq|quem|cade|voce sabe|sabe|deu certo|funcionou)\b")
@@ -62,6 +64,46 @@ _SELF_CONTAINED = re.compile(r"^(?:pesquis[ae]|procur[ae]|busc[ae]|abr[ae]|entr[
                              r"mand[ae]|envi[ae]|apag[ae])\b(?:\s+\S+){2,}")
 
 PENDING_TTL_S = 180
+# A resposta a uma pergunta de esclarecimento é anexada ao pedido; cada marca é uma rodada já respondida
+ANSWER_MARK = " — resposta à pergunta "
+
+
+_MISSING_FOLDER = re.compile(r"Não encontrei a pasta (?P<path>[A-Za-z]:[\\/].*?)\. Confere")
+
+
+def with_answer(task: str, question: str, answer: str) -> str:
+    """Pedido original + resposta. Se a pergunta era por uma pasta que não existe e a resposta traz uma pasta que
+    existe, o caminho do pedido é trocado: antes a resposta era só anexada e o caminho antigo, primeiro no texto,
+    vencia ("C:\\...\\Creative AIx crie nessa pasta" voltava a "Não encontrei a pasta ...\\Desktop\\site-x")."""
+    missing = _MISSING_FOLDER.search(question or "")
+    folder = _answered_folder(answer) if missing else None
+    if folder and missing["path"] in task:
+        task = task.replace(missing["path"], folder)
+    return f"{task}{ANSWER_MARK}\"{question}\": {answer}"
+
+
+def _answered_folder(answer: str) -> Optional[str]:
+    """A pasta que existe no começo da resposta ("C:\\x\\Projetos quero que crie aqui" -> "C:\\x\\Projetos")."""
+    from core.paths import extract_path, resolve_path
+    raw = extract_path(answer or "")
+    if not raw or not re.match(r"^[A-Za-z]:[\\/]", raw):
+        return None
+    words = raw.split(" ")
+    for size in range(len(words), 0, -1):
+        candidate = resolve_path(" ".join(words[:size]).rstrip(" ,.;:"))
+        if candidate and os.path.isdir(candidate):
+            return candidate
+    return None
+
+
+def answered_rounds(task: str) -> int:
+    """Quantas perguntas de esclarecimento a pessoa já respondeu neste pedido."""
+    return (task or "").count(ANSWER_MARK)
+
+
+def original_request(task: str) -> str:
+    """O pedido como a pessoa fez, sem as respostas anexadas."""
+    return (task or "").split(ANSWER_MARK, 1)[0]
 # Ir a algum lugar ou mexer em janela: nunca e o detalhe que faltava para o pedido anterior
 _NAVIGATE = re.compile(r"^(?:abr[ae]|abrir|abre|traz(?:er)?|traga|entr[ae]|entrar|v[aá] (?:para|pra|no|na)|"
                        r"ir (?:para|pra)|acess[ae]|acessar|fech[ae]|fechar|minimiz\w+|maximiz\w+|volt[ae] (?:para|pra))\b")
@@ -100,6 +142,9 @@ Regras:
 - Texto a escrever sem tema ("escreva um texto") → task pede um texto curto coerente com a conversa; se não
   houver tema nenhum, um texto curto e neutro. Não pergunte.
 - Nunca invente itens, URLs ou nomes que não estejam no contexto.
+- task completa REFERÊNCIAS ("isso", "o mesmo", "outro"), não o pedido: não acrescente pasta, caminho,
+  tecnologia, biblioteca, formato, quantidade ou estilo que a pessoa não disse. O executor escolhe o que
+  faltar; detalhe inventado aqui vira exigência lá.
 - O executor NÃO vê a conversa: quando a fala aponta para um conteúdo anterior ("a mesma mensagem",
   "esse texto", "o que eu disse", "aquela busca"), COPIE o conteúdo literal do CONTEXTO (linha
   "conteudo:") para o pedido, já com as mudanças pedidas (ex.: "coloca bom dia no começo" → a mensagem
@@ -227,6 +272,19 @@ def from_hint(said: str, session: Session, hint: Optional[dict]) -> Optional[dic
     return {"kind": kind, "task": said, "target": target, "answer": "", "question": "", "via": "voz"}
 
 
+_PLACE = re.compile(r"[A-Za-z]:[\\/][^\s\"'<>|,;]*|https?://[^\s\"'<>]+|www\.[^\s\"'<>]+")
+
+
+def _invented_places(task: str, said: str, context: str) -> bool:
+    """O pedido reescrito cita pasta, arquivo ou endereço que ninguém disse nem aparece no contexto?"""
+    known = _norm(said + "\n" + context).replace("/", "\\")
+    for place in _PLACE.findall(task or ""):
+        place = _norm(place.rstrip(".:)")).replace("/", "\\")
+        if place and place not in known:
+            return True
+    return False
+
+
 def resolve(said: str, session: Session,
             llm: Optional[Callable[[str, str], str]] = None) -> dict:
     """-> {"kind", "task", "target", "answer", "question", "via"}"""
@@ -241,6 +299,11 @@ def resolve(said: str, session: Session,
     if _CANCEL.match(n):
         session.clear_pending()
         return {**base, "kind": "cancel"}
+
+    from core.file_contracts import folder_sequence
+    if folder_sequence(said):
+        session.clear_pending()
+        return base
 
     # Pergunta sobre a tela ("voce esta vendo o YouTube?"): o Vision olha e responde; nada e executado
     from core.screen_question import is_screen_question
@@ -306,8 +369,7 @@ def resolve(said: str, session: Session,
         p = session.pending
         target = p.get("target") if session.target(p.get("target")) else None
         return {**base, "kind": "continue" if target else "new", "target": target,
-                "task": f"{p['task']} — resposta à pergunta \"{p['question']}\": {said}",
-                "via": "pending"}
+                "task": with_answer(p['task'], p['question'], said), "via": "pending"}
 
     if session.empty and _orphan_reference(said, n):
         # "faz aquilo de novo" sem nada antes nesta conversa: pergunta em vez de o Maestro adivinhar
@@ -351,6 +413,10 @@ def resolve(said: str, session: Session,
     if target and session.target(target) is None:
         target = None                      # alvo inventado: nao continua em nada
     task = str(d.get("task") or "").strip() or said
+    if _invented_places(task, said, user):
+        # Caminho ou endereço que não está na fala nem no contexto vira restrição real no executor ("criar em
+        # C:\\Projetos\\site" sem a pessoa dizer). O pedido segue com a fala dela (chat real de 15/12/2026, C9).
+        task = said
     out = {**base, "kind": kind, "task": task, "target": target, "via": "llm",
            "answer": str(d.get("answer") or "").strip(),
            "question": str(d.get("question") or "").strip()}
@@ -370,6 +436,14 @@ def resolve(said: str, session: Session,
     if kind == "question" and (not out["answer"] or not _QUESTION.search(n)):
         # comando ("abrir o Excel") nunca vira resposta falada ("ja esta aberto"): age
         out["kind"] = "continue" if target else "new"
+    if kind == "clarify" and session.pending:
+        # Já havia uma pergunta esperando: a fala é a resposta (talvez fora do formato esperado). Perguntar outra
+        # vez prendia a pessoa num ciclo de esclarecimentos; o pedido segue com a resposta anexada.
+        p = session.pending
+        session.clear_pending()
+        target = p.get("target") if session.target(p.get("target")) else None
+        return {**base, "kind": "continue" if target else "new", "target": target,
+                "task": with_answer(p["task"], p["question"], said), "via": "pending"}
     if kind == "clarify" and not out["question"]:
         out["kind"] = "new"
     if kind == "clarify" and not target and session.focus and session.target(session.focus):

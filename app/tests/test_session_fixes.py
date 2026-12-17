@@ -24,7 +24,7 @@ class Tree(unittest.TestCase):
         self.trabalhos = self.desktop / "trabalhos"
         for name in ("docs", "fotos", "site"):
             (self.trabalhos / name).mkdir(parents=True)
-        self.project = root / "Documents" / "AI Farm Agent" / "site_exemplo"
+        self.project = root / "Documents" / "Creative AIx" / "site_exemplo"
         self.project.mkdir(parents=True)
         (self.project / "index.html").write_text("<html></html>")
         folders = {"Desktop": str(self.desktop), "Documents": str(root / "Documents")}

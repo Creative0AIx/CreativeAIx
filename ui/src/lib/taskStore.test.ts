@@ -5,6 +5,60 @@ const ev = (name: string, payload: unknown, now = 1000): TaskAction => ({ type: 
 const run = (actions: TaskAction[], from: TaskState = initialTaskState) => actions.reduce(taskReducer, from);
 
 describe("taskReducer", () => {
+  it("recusa eventos operacionais de outra execução antes e depois da primeira fase", () => {
+    const awaiting = run([
+      { type: "start", text: "pedido anterior", dryRun: false, now: 1 },
+      ev("phaseChanged", { run_id: 7 }),
+      ev("historyChanged", { entry: { run_id: 7, success: true } }),
+      ev("executionFinished", { run_id: 7 }),
+      { type: "start", text: "novo pedido", dryRun: false, now: 2 },
+    ]);
+    const foreign = [
+      ev("phaseChanged", { run_id: 7, msg: "fase antiga" }),
+      ev("planReady", { run_id: 7, plan: { steps: [{ description: "[FILE] passo antigo" }] } }),
+      ev("stepStart", { run_id: 7, step: 1, desc: "passo antigo" }),
+      ev("stepDone", { run_id: 7, step: 1, ok: true }),
+      ev("contextExtracted", { run_id: 7, files: ["outro.txt"] }),
+      ev("planReview", { run_id: 7, token: "aprovação antiga" }),
+      ev("errorRaised", { run_id: 7, msg: "erro antigo" }),
+      ev("cancelled", { run_id: 7 }),
+      ev("taskDone", { run_id: 7 }),
+      ev("executionFinished", { run_id: 7 }),
+    ];
+    for (const event of foreign) expect(taskReducer(awaiting, event)).toBe(awaiting);
+    const active = run([ev("phaseChanged", { run_id: 8, msg: "fase nova" })], awaiting);
+    expect(active.runId).toBe(8);
+    for (const event of foreign) expect(taskReducer(active, event)).toBe(active);
+    expect(run([ev("stepStart", { run_id: 8, step: 1, desc: "passo novo" })], active).steps[0]?.desc).toBe("passo novo");
+    expect(run([ev("executionFinished", { run_id: 8 })], active).busy).toBe(false);
+  });
+
+  it("não reabre tarefa encerrada nem perde o id aposentado ao trocar de conversa", () => {
+    const done = run([
+      { type: "start", text: "pedido", dryRun: false, now: 1 },
+      ev("phaseChanged", { run_id: 4 }),
+      ev("historyChanged", { entry: { run_id: 4, success: true } }),
+      ev("executionFinished", { run_id: 4 }),
+    ]);
+    expect(run([ev("phaseChanged", { run_id: 4 })], done)).toBe(done);
+    const fresh = run([{ type: "newConversation" }, { type: "start", text: "novo", dryRun: false, now: 2 }], done);
+    expect(fresh.lastRunId).toBe(4);
+    expect(run([ev("phaseChanged", { run_id: 4 })], fresh)).toBe(fresh);
+    expect(run([ev("phaseChanged", { run_id: 5 })], fresh).runId).toBe(5);
+  });
+
+  it("preserva eventos sem id do núcleo legado e eventos globais", () => {
+    const active = run([
+      { type: "start", text: "pedido", dryRun: false, now: 1 },
+      ev("phaseChanged", { run_id: 8 }),
+      ev("apiUsage", { run_id: 7, calls: 3 }),
+      ev("stepStart", { step: 1, desc: "legado" }),
+    ]);
+    expect(active.usageNow.calls).toBe(3);
+    expect(active.steps[0]?.desc).toBe("legado");
+    expect(run([ev("executionFinished", {})], active).busy).toBe(false);
+  });
+
   it("restores artifact references with the saved conversation", () => {
     const document = { artifact_id: "a".repeat(32), name: "relatorio.pdf", mime: "application/pdf", size: 2048 };
     const restored = run([{ type: "showConversation", turns: [{
@@ -36,6 +90,16 @@ describe("taskReducer", () => {
     expect(run([ev("answerSnapshot", {
       ok: true, run_id: 7, finished: { run_id: 7, success: false, status: "cancelled" },
     })], active)).toMatchObject({ busy: false, status: "cancelled" });
+  });
+
+  it("shows the reason of a plan patch only for the active run", () => {
+    const active = run([
+      { type: "start", text: "relatório", dryRun: false, now: 0 },
+      ev("phaseChanged", { run_id: 3 }),
+    ]);
+    expect(run([ev("planPatched", { run_id: 3, reason: "a fonte pedida não existe" })], active).phaseMsg)
+      .toBe("Plano ajustado: a fonte pedida não existe");
+    expect(run([ev("planPatched", { run_id: 4, reason: "outra" })], active)).toBe(active);
   });
 
   it("follows a successful task from request to history entry", () => {
@@ -81,7 +145,7 @@ describe("taskReducer", () => {
   it("plan review waits for approval and clears when decided", () => {
     let s = run([
       { type: "start", text: "apaga a pasta", dryRun: false, now: 0 },
-      ev("planReview", { token: "t1", effect: true, spoken_code: "42", plan: { summary: "Apagar", steps: ["Mover para a lixeira"] } }),
+      ev("planReview", { token: "t1", effect: true, voice: true, spoken_code: "42", plan: { summary: "Apagar", steps: ["Mover para a lixeira"] } }),
     ]);
     expect(s.review).toEqual({ token: "t1", effect: true, summary: "Apagar", steps: ["Mover para a lixeira", "Por voz, diga: confirmo 42"] });
     expect(s.phaseMsg).toBe("Aguardando sua aprovação");
@@ -98,6 +162,26 @@ describe("taskReducer", () => {
       ev("logEntry", { level: "ERROR", msg: "Step falhou: duplicado" }),
     ]);
     expect(s.steps).toEqual([{ kind: "note", n: -1, agent: "WEB", desc: "cuidado", state: "warn", result: "" }]);
+  });
+
+  it("a typed request shows the buttons without the spoken code", () => {
+    const s = run([
+      { type: "start", text: "x", dryRun: false, now: 0 },
+      ev("planReview", { token: "t2", effect: true, voice: false, spoken_code: "1001", plan: { steps: ["Permitir enviar?"] } }),
+    ]);
+    expect(s.review?.steps).toEqual(["Permitir enviar?"]);
+  });
+
+  it("a failed step is not repeated as a warning note", () => {
+    // Chat real (15/12/2026): "Procurando *charlotte* em Desktop" aparecia com X e de novo como aviso
+    const s = run([
+      { type: "start", text: "x", dryRun: false, now: 0 },
+      ev("stepStart", { step: 1, total: 1, desc: "[CHAT] Procurando *charlotte* em Desktop" }),
+      ev("stepDone", { step: 1, total: 1, ok: false, result: "Erro: fora das pastas liberadas (nenhuma).", desc: "[CHAT] Procurando *charlotte* em Desktop" }),
+      ev("logEntry", { level: "WARN", agent: "CHAT", msg: "Procurando *charlotte* em Desktop: Erro: fora das pastas liberadas (nenhuma)." }),
+      ev("logEntry", { level: "WARN", agent: "CHAT", msg: "outro aviso" }),
+    ]);
+    expect(s.steps.map((x) => [x.kind, x.state])).toEqual([["step", "fail"], ["note", "warn"]]);
   });
 
   it("does not reset the conversation while running", () => {

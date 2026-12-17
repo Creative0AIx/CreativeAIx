@@ -20,7 +20,6 @@ Boas praticas (NOVO):
 - Detecta path sensivel ANTES de enviar pro LLM (defesa em profundidade)
 """
 
-import ast
 import json
 import os
 import re
@@ -159,6 +158,8 @@ def _observe(steps: list) -> str:
             continue
         try:
             text = fn(st.get("params") or {})
+            if isinstance(text, dict):              # leitura estruturada: o modelo vê só o texto
+                text = text.get("result", "")
         except Exception as e:
             text = f"falhou: {type(e).__name__}"
         out.append(f"{st.get('action')} {json.dumps(st.get('params') or {}, ensure_ascii=False)}:\n{str(text)[:1500]}")
@@ -202,40 +203,6 @@ Nao sobrescreva destinos. Maximo 40 operacoes. Exclusao somente com confirmacao 
 Se a ferramenta necessaria nao existe, devolva steps vazio e error com a limitacao.
 JSON: {"steps":[{"action":"list_files","params":{"path":"caminho absoluto"},"description":"..."}]}
 """
-
-
-def _safety_hint(op: Optional[str], destructive: bool,
-                 has_confirm: bool, sensitive_path: Optional[str]) -> str:
-    """Bloco extra com hints de seguranca para o LLM."""
-    if not (op or destructive or sensitive_path):
-        return ""
-
-    parts = ["\n=== SKILLS E GATES PARA ESTA TAREFA ==="]
-    if op:
-        parts.append(f"Operacao: {op.upper()}")
-    if destructive and not has_confirm:
-        parts.append("⚠️ OPERACAO DESTRUTIVA SEM CONFIRMACAO EXPLICITA.")
-        parts.append("Gere codigo que apenas LISTA o que seria deletado (DRY-RUN).")
-        parts.append("print() a lista e print('Para confirmar, repita a tarefa com')")
-        parts.append("print('a palavra `confirma` ou `tenho certeza`.')")
-        parts.append("NAO chame os.remove/os.unlink/shutil.rmtree.")
-    elif destructive and has_confirm:
-        parts.append("✓ Confirmacao explicita detectada — operacao destrutiva liberada.")
-        parts.append("Ainda assim, print() cada arquivo antes de deletar.")
-    if sensitive_path:
-        parts.append(f"⚠️ Path SENSIVEL mencionado ({sensitive_path}).")
-        parts.append("BLOQUEAR: gere codigo que printe um erro e nao execute nada.")
-    parts.append("=" * 45)
-    return "\n".join(parts)
-
-
-def _category_hint(task: str) -> str:
-    """Se for organize, injeta o mapa de categorias."""
-    t = task.lower()
-    if "organiz" not in t and "arrum" not in t and "separa" not in t:
-        return ""
-    cat = json.dumps(EXTENSION_CATEGORIES, ensure_ascii=False)
-    return f"\nCATEGORIAS PARA ORGANIZAR: {cat}\n"
 
 
 # ───────────────────────────────────────────────────────────────────
@@ -295,6 +262,19 @@ class FileAgent(BaseAgent):
             return {"steps": [{"step": 1, "action": "open_path", "params": {"path": path},
                                "description": f"Abrir {path}"}],
                     "agent": "FILE", "subagents": self._traces}
+
+        # Uma operação com caminhos absolutos citados (criar pasta, copiar, mover): passos fixos, sem modelo
+        from core.file_contracts import explicit_steps
+        direct = explicit_steps(task_text)
+        if not direct:
+            from core.native_workflows import compile_request
+            native = compile_request(task_text)
+            direct = native['steps'] if native else None
+        if direct:
+            self.logger.info(f"Operação direta sem modelo: {direct[0]['action']}")
+            self._metrics["total_plans"] += 1
+            self._metrics["successful_plans"] += 1
+            return {"steps": direct, "agent": "FILE", "subagents": self._traces}
 
         ctx = ""
         if context:
@@ -419,3 +399,27 @@ class FileAgent(BaseAgent):
         if getattr(self, "_last_audit", None):
             traces.append(self._last_audit)
         return {"steps": steps, "agent": "FILE", "subagents": traces}
+
+def verify_inventory_files(spec):
+    """Observe only local names requested by the user, never enumerate the directory."""
+    from pathlib import Path
+    from core.resumable_reads import _plain_source
+    from core.verification import file_identity, bounded_content
+
+    for name in spec.names:
+        source = spec.root / name
+        if not _plain_source(source):
+            return False
+        if not spec.target:
+            if not source.is_dir():
+                return False
+            continue
+        target = spec.root / spec.target / name
+        if not _plain_source(target):
+            return False
+        before = file_identity(str(source))
+        digest = bounded_content(str(source))
+        if (not digest or digest != bounded_content(str(target))
+                or before != file_identity(str(source))):
+            return False
+    return True

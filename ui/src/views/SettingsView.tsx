@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Spinner, StatusDot } from "../components/ui";
+import { Button, Segmented, Spinner, StatusDot } from "../components/ui";
 import { core } from "../lib/host";
 import { useCoreEvent, useCoreStatus } from "../lib/useCore";
 import { ModelProviders } from "./ModelProviders";
+import { ConnectedMcpServers } from "./ConnectedMcpServers";
+import { LearnedRoutines } from "./LearnedRoutines";
 import { Row, Section, Switch } from "./Page";
 
-// SettingsView: execucao, voz, interface, instrucoes e atalhos (desktop/data/settings.json via saveSettings).
-// Mais o estado do nucleo e dos provedores (antes na tela de diagnostico da Fase 2).
+// SettingsView: as secoes de Configuracoes que gravam em desktop/data/settings.json (saveSettings), separadas por
+// aba como nos apps de desktop (Geral, Conversa, Modelos e chaves, Conexoes, Voz). HarnessView monta o menu.
 
 interface Settings {
   instructions: string;
@@ -17,6 +19,7 @@ interface Settings {
   splash: boolean;
   mini_chat: boolean;
   coding_mcp: boolean;
+  chat_brain?: Brain;
   hotkeys?: { voice?: string; stop?: string; quick?: string };
 }
 
@@ -28,6 +31,35 @@ interface Provider {
 }
 
 const MAX_INSTRUCTIONS = 1500;
+
+export type SettingsPart = "geral" | "conversa" | "modelos" | "conexoes" | "rotinas" | "voz";
+type Brain = "app" | "claude" | "codex";
+
+const BRAINS: ReadonlyArray<{ value: Brain; label: string }> = [
+  { value: "app", label: "Modelos do app" },
+  { value: "claude", label: "Claude" },
+  { value: "codex", label: "Codex" },
+];
+const BRAIN_HINT: Record<Brain, string> = {
+  app: "A conversa usa os modelos configurados em Modelos e chaves (cobrança pela API).",
+  claude: "Cada pedido vai ao Claude da sua assinatura (pela sessão do Claude Code, sem ferramentas): ele responde ou monta o plano, e os agentes do app executam. Sem custo de API no app.",
+  codex: "Cada pedido vai ao Codex com a sua sessão do ChatGPT: ele responde ou monta o plano, e os agentes do app executam. Sem custo de API no app.",
+};
+
+interface LocalClient {
+  client: string;
+  name: string;
+  installed: boolean;
+  connected: boolean;
+  how: string;
+}
+
+interface Connections {
+  relay: { enabled: boolean; configured: boolean; connected: boolean; url: string; next: string };
+  gateway: { enabled: boolean; running: boolean };
+  clients: LocalClient[];
+  directory_mode: boolean;
+}
 
 interface CodingTool {
   tool: string;
@@ -46,13 +78,23 @@ const mcpHint = (m: unknown) => {
 };
 const pretty = (k?: string) => (k ? k.split("+").map((x) => (x === "space" ? "Espaço" : x[0]!.toUpperCase() + x.slice(1))).join(" + ") : "—");
 
-export function GeneralSettings() {
+export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
   const status = useCoreStatus();
   const [s, setS] = useState<Settings | null>(null);
   const [instructions, setInstructions] = useState("");
   const [providers, setProviders] = useState<Provider[]>([]);
   const [coding, setCoding] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
+  const [connections, setConnections] = useState<Connections | null>(null);
+  const [busy, setBusy] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const loadConnections = useCallback(() => {
+    core()
+      .call("connectionsStatus")
+      .then((r) => setConnections(r as Connections))
+      .catch((e: Error) => setError(e.message));
+  }, []);
 
   useEffect(() => {
     if (status !== "open") return;
@@ -69,6 +111,29 @@ export function GeneralSettings() {
       .then((r) => setProviders((r as { providers?: Provider[] }).providers ?? []))
       .catch(() => {});
   }, [status]);
+
+  useEffect(() => {
+    if (status === "open" && part === "conexoes") loadConnections();
+  }, [status, part, loadConnections]);
+
+  useEffect(() => {
+    // Conversa: o estado das CLIs aparece sem a pessoa precisar clicar em "Conferir"
+    if (status === "open" && part === "conversa" && coding === null) void core().call("codingAgentsCheck");
+  }, [status, part, coding]);
+
+  const toggleClient = (c: LocalClient) => {
+    setBusy(c.client);
+    setNotice("");
+    core()
+      .call("connectLocalClient", c.client, c.connected)
+      .then((r) => {
+        const v = r as { ok?: boolean; message?: string; error?: string };
+        setNotice(v.ok ? v.message || "Pronto." : v.error || "Não deu certo.");
+        loadConnections();
+      })
+      .catch((e: Error) => setNotice(e.message))
+      .finally(() => setBusy(""));
+  };
 
   useCoreEvent("codingStatus", useCallback((p: unknown) => setCoding(p as Record<string, unknown>), []));
 
@@ -87,23 +152,45 @@ export function GeneralSettings() {
     <>
       {error && <p className="mb-4 rounded-r2 bg-bad/10 p-3 text-sm text-bad-ink">{error}</p>}
 
-      <Section title="Núcleo" icon="bolt">
-        <Row label="Núcleo Python" hint={status === "open" ? "Conectado por WebSocket local com token." : "Sem conexão com o núcleo."}>
-          <StatusDot status={status === "open" ? "ok" : "warn"} />
-        </Row>
-        {providers.map((p) => (
-          <Row key={p.name} label={p.name} hint={p.configured ? p.use : p.next}>
-            <StatusDot status={p.configured ? "ok" : "warn"} />
+      {part === "modelos" && (
+        <>
+        <Section title="Núcleo" icon="bolt">
+          <Row label="Núcleo Python" hint={status === "open" ? "Conectado por WebSocket local com token." : "Sem conexão com o núcleo."}>
+            <StatusDot status={status === "open" ? "ok" : "warn"} />
           </Row>
-        ))}
-      </Section>
+          {providers.map((p) => (
+            <Row key={p.name} label={p.name} hint={p.configured ? p.use : p.next}>
+              <StatusDot status={p.configured ? "ok" : "warn"} />
+            </Row>
+          ))}
+        </Section>
 
-      {status === "open" && <ModelProviders />}
+        {status === "open" && <ModelProviders />}
+        {status === "open" && <ConnectedMcpServers />}
+        </>
+      )}
 
-      {!s ? (
+      {part === "conexoes" && <ConnectionsPanel connections={connections} busy={busy} notice={notice} onToggle={toggleClient} onRefresh={loadConnections} />}
+      {part === "conexoes" && status === "open" && <ConnectedMcpServers />}
+
+      {part === "rotinas" && <LearnedRoutines />}
+
+      {part === "modelos" || part === "conexoes" || part === "rotinas" ? null : !s ? (
         <Spinner />
       ) : (
         <>
+          {part === "conversa" && (
+            <Section title="Quem pensa na conversa" icon="messages" hint={BRAIN_HINT[s.chat_brain ?? "app"]}>
+              <div className="flex flex-wrap items-center gap-3 p-4">
+                <Segmented label="Cérebro da conversa" options={BRAINS} value={s.chat_brain ?? "app"} onValueChange={(v) => save({ chat_brain: v })} />
+              </div>
+              <Row label="Pedido avulso" hint="Mesmo com os modelos do app, comece a mensagem com /claude ou /codex para usar a CLI só naquele pedido.">
+                <kbd className="text-sm text-fg-muted">/claude · /codex</kbd>
+              </Row>
+            </Section>
+          )}
+
+          {part === "geral" && (<>
           <Section title="Instruções para todos os agentes" icon="pen" hint="Valem em todo pedido (tom, preferências, o que evitar). Para um agente só, use o AI Research Lab.">
             <div className="p-3">
               <textarea
@@ -132,6 +219,9 @@ export function GeneralSettings() {
             </Row>
           </Section>
 
+          </>)}
+
+          {part === "voz" && (
           <Section title="Voz" icon="mic">
             <Row label="Conversa em tempo real com GPT-Live" hint="Precisa de OPENAI_API_KEY. O microfone vai para a OpenAI durante a conversa.">
               <Switch label="GPT-Live" checked={s.live_conversation} onChange={(v) => save({ live_conversation: v })} />
@@ -143,8 +233,10 @@ export function GeneralSettings() {
               <Switch label="Sinal sonoro" checked={s.earcon} onChange={(v) => save({ earcon: v })} />
             </Row>
           </Section>
+          )}
 
-          <Section title="Claude Code e Codex" icon="terminal">
+          {part === "conversa" && (
+          <Section title="Sessões do Claude e do Codex" icon="terminal">
             <Row label="Deixar o Claude e o Codex consultarem o Cérebro (MCP)">
               <Switch label="MCP do Cérebro" checked={s.coding_mcp} onChange={(v) => save({ coding_mcp: v })} />
             </Row>
@@ -169,7 +261,9 @@ export function GeneralSettings() {
               </Row>
             )}
           </Section>
+          )}
 
+          {part === "geral" && (<>
           <Section title="Interface" icon="monitor">
             <Row label="Tela de abertura">
               <Switch label="Tela de abertura" checked={s.splash} onChange={(v) => save({ splash: v })} />
@@ -193,8 +287,59 @@ export function GeneralSettings() {
               <kbd className="text-sm text-fg-muted">Ctrl N · Ctrl H · Ctrl B · Ctrl ,</kbd>
             </Row>
           </Section>
+          </>)}
         </>
       )}
+    </>
+  );
+}
+
+function ConnectionsPanel({ connections: c, busy, notice, onToggle, onRefresh }: {
+  connections: Connections | null;
+  busy: string;
+  notice: string;
+  onToggle: (client: LocalClient) => void;
+  onRefresh: () => void;
+}) {
+  if (!c) return <Spinner />;
+  const relay = c.relay;
+  const relayStatus = relay.connected ? "ok" : relay.configured && relay.enabled ? "warn" : "failed";
+  return (
+    <>
+      <Section title="Usar no Claude e no ChatGPT (conector remoto)" icon="globe"
+        hint="O Claude ou o ChatGPT planejam; os agentes deste computador executam, com aprovação aqui no app.">
+        <Row label={relay.connected ? "Conectado ao relé" : relay.configured ? "Relé publicado, app desconectado" : "Relé não publicado"}
+          hint={relay.connected ? "Adicione a URL abaixo como conector personalizado no Claude ou no ChatGPT." : relay.next}>
+          <StatusDot status={relayStatus} />
+        </Row>
+        {relay.url && (
+          <Row label="URL do conector" hint="Claude: Configurações > Conectores > Adicionar conector personalizado.">
+            <code className="select-text text-sm text-fg">{relay.url}</code>
+          </Row>
+        )}
+        <Row label="Modo diretório" hint="Esconde as ferramentas genéricas, como exigem os diretórios de conectores (config.yaml: mcp.generic_tools).">
+          <StatusDot status={c.directory_mode ? "ok" : "warn"} />
+        </Row>
+        <Row label="Atualizar estado">
+          <Button size="compact" icon="refresh" onClick={onRefresh}>Atualizar</Button>
+        </Row>
+      </Section>
+
+      <Section title="Apps neste computador (MCP local)" icon="link"
+        hint={c.gateway.running ? "Claude Desktop, Claude Code e Codex usam a plataforma pelo app aberto; toda mudança pede aprovação." : "Ligue mcp.gateway no config.yaml para os apps locais usarem a plataforma."}>
+        {c.clients.map((client) => (
+          <Row key={client.client} label={client.name}
+            hint={!client.installed ? "Não encontrado neste computador." : client.connected ? "Ligado ao Creative AIx." : client.how}>
+            <div className="flex items-center gap-3">
+              <StatusDot status={client.connected ? "ok" : client.installed ? "warn" : "failed"} />
+              <Button size="compact" disabled={!client.installed || busy !== ""} onClick={() => onToggle(client)}>
+                {busy === client.client ? "Aguarde..." : client.connected ? "Desligar" : "Ligar"}
+              </Button>
+            </div>
+          </Row>
+        ))}
+        {notice && <p className="px-4 py-3 text-sm text-fg-muted">{notice}</p>}
+      </Section>
     </>
   );
 }

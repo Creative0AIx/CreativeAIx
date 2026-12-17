@@ -33,14 +33,15 @@ _trace = ContextVar("cognitive_trace", default=None)
 class ActivityTrace:
     def __init__(self, run_id, publish=lambda event: None):
         self.run_id, self.publish = run_id, publish
+        self.task_id = ""                      # id do ledger/histórico, quando já existe
         self.started, self.events, self.dropped = monotonic(), [], 0
         self._lock = RLock()
 
-    def record(self, stage, *, agent="", status="observed", count=0, refs=(), action=""):
+    def record(self, stage, *, agent="", status="observed", count=0, refs=(), action="", reason=""):
         with self._lock:
-            self._record(stage, agent=agent, status=status, count=count, refs=refs, action=action)
+            self._record(stage, agent=agent, status=status, count=count, refs=refs, action=action, reason=reason)
 
-    def _record(self, stage, *, agent, status, count, refs, action):
+    def _record(self, stage, *, agent, status, count, refs, action, reason):
         if stage not in STAGES or status not in STATES:
             return
         if len(self.events) >= MAX_EVENTS:
@@ -50,9 +51,11 @@ class ActivityTrace:
                  "stage": stage, "agent": str(agent).upper()[:32], "status": status,
                  "count": max(0, int(count)), "refs": [str(r)[:160] for r in refs][:16],
                  "action": str(action)[:64]}
+        if reason in ("verification_error", "requested_data_mismatch", "ambiguous_request", "postcondition_failed"):
+            event["reason"] = reason
         self.events.append(event)
         try:
-            self.publish({**event, "run_id": self.run_id})
+            self.publish({**event, "run_id": self.run_id, "task_id": self.task_id})
         except Exception:
             pass  # A falha do observatorio nao altera a execucao da tarefa.
 
@@ -70,6 +73,23 @@ def activity(stage, **metadata):
     trace = _trace.get()
     if trace is not None:
         trace.record(stage, **metadata)
+
+
+def verification_activity(agent, action, result, status):
+    """Only bounded categorical evidence goes to the evaluation trace."""
+    check = result.get("independent_check") or {}
+    items = check.get("requirements") or []
+    reason = ""
+    if check.get("ok") is False:
+        if check.get("method") == "verifier_error":
+            reason = "verification_error"
+        elif any(item["state"] == "refuted" for item in items):
+            reason = "requested_data_mismatch"
+        elif items:
+            reason = "ambiguous_request"
+        else:
+            reason = "postcondition_failed"
+    activity("verification", agent=agent, action=action, status=status, count=len(items), reason=reason)
 
 
 def activity_callback():
@@ -104,15 +124,17 @@ def recorded_runs(history):
             if not isinstance(e, dict) or e.get("stage") not in STAGES or e.get("status") not in STATES:
                 continue
             events.append({k: e[k] for k in ("seq", "ms", "stage", "agent", "status", "count", "refs", "action") if k in e})
+        metrics = row.get("metrics") if isinstance(row.get("metrics"), dict) else {}
         out.append({"id": str(row.get("id") or ""), "when": str(row.get("started_at") or ""),
                     "ok": bool(row.get("success")), "route": _route_of_entry(row), "events": events,
-                    "dropped": row.get("cognitive_dropped", 0)})
+                    "dropped": row.get("cognitive_dropped", 0),
+                    # Custo e versão vêm do registro da execução, nunca estimados aqui
+                    "cost_usd": metrics.get("cost_usd"), "revision": str(row.get("revision") or "")[:24],
+                    "error": str(row.get("error") or "")[:160]})
         if len(out) == 12:
             break
     return out
 
-# Rotas na ordem do caminho de um pedido (a interface desenha os nos nesta ordem)
-ROUTES = ("resposta", "atalho", "aprendido", "continuar", "conversa", "maestro")
 _FAST = {"abrir": "atalho", "pesquisar": "atalho", "extcode": "atalho", "continuar": "continuar"}
 _HANDED = "conversa→"
 MAX_RUNS = 200
@@ -124,7 +146,9 @@ def route_of(plan: Optional[dict], handed_by_chat: bool = False) -> str:
     """Rota de um pedido que virou plano: plano aprendido, atalho sem IA, continuar no que esta aberto ou Maestro.
     handed_by_chat: a conversa devolveu o pedido de acao (fica registrado como "conversa→<rota>")."""
     plan = plan or {}
-    if plan.get("learned_key"):
+    if plan.get("external"):
+        route = "externo"              # plano escrito pelo Claude (MCP run_plan ou /claude); antes saía "atalho"
+    elif plan.get("learned_key"):
         route = "aprendido"
     elif plan.get("fast_path"):
         route = _FAST.get(str(plan["fast_path"]), "atalho")

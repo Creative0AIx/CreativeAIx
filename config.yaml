@@ -10,6 +10,9 @@ models:
 
 providers:
   ollama_enabled: false    # selecione uma tag com prefixo ollama: em models para usar o servidor local
+  # Gateways compatíveis com OpenAI sob teto de custo (C5): exigem preço em prices, a janela aqui e uso
+  # informado em chamadas anteriores. Ex.: context_limits: {"deepseek:deepseek-chat": 64000}
+  context_limits: {}
 
 agent_models:
   maestro: strong
@@ -52,6 +55,11 @@ agent_thinking:
   resolver: off
   reply: off
 
+memory:
+  allow_personal_retrieval: false  # consentimento explícito para notas pessoais na recuperação compartilhada
+  semantic_retrieval: false       # experimental; exige modelo local já instalado e autorizado
+  embeddings_model: ""           # pasta local; nunca baixa modelo automaticamente
+
 limits:
   max_task_length: 2000
   max_steps_per_agent: 10
@@ -91,7 +99,6 @@ paths:
   reports_dir: "reports"
   logs_dir: "logs"
   workflows_dir: "memory/workflows"
-  state_maps_dir: "state_maps"
 
 security:
   blocked_commands:
@@ -116,7 +123,7 @@ brain:
   enabled: true
   vault_path: "../vault"
   # Seu cerebro (fora do repositorio): notas que voce cria ou edita no app, secao Voce,
-  # Harness e o indice de busca. "" = Documentos/AI Farm Agent/Cerebro
+  # Harness e o indice de busca. "" = Documentos/Creative AIx/Cérebro
   personal_enabled: true
   personal_path: ""
 
@@ -177,6 +184,14 @@ execution:
   # memory/authorization.jsonl; off desliga. Repetir um efeito exige nova aprovação.
   # enforce desde 2026-11-10: em shadow uma mensagem foi enviada varias vezes a uma pessoa real.
   authorization: enforce
+
+# Gateway MCP (desktop/mcp_gateway.py): Claude Desktop, Claude Code, Codex e outros clientes usam a
+# plataforma pelo app aberto (python app/mcp_server.py --gateway). So loopback com token; toda mudanca pede
+# aprovacao numa janela do app; aprovar planos, promover, chaves e seguranca nunca passam pelo MCP.
+mcp:
+  gateway: true
+  relay: true      # conexao de saida com o rele na Cloudflare (so depois de scripts/deploy_relay.py)
+  generic_tools: true   # platform_read/platform_change; false = so ferramentas tipadas (exigido pelos diretorios)
 
 # Claude Code e Codex como agentes do app (core/coding_agents.py). Usam a sessao que voce ja fez nas
 # CLIs oficiais; o app nunca pede, le nem guarda chave ou token. Trabalham so na pasta de projeto

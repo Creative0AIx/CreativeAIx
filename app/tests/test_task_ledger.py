@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
-from core.task_ledger import TaskLedger, replay
+from core.task_ledger import TaskLedger
 
 ENV = {**os.environ, "PYTHONPATH": str(APP), "PYTHONIOENCODING": "utf-8"}
 
@@ -187,26 +187,33 @@ class ControllerIntegration(unittest.TestCase):
 
     def run_task(self, results, ledger, cancel_at=None, retryable=False, action="wait", *,
                  goal="fazer", domain="DESKTOP", steps=None, execute_step=None, agent_plan=None,
-                 subtasks=None, agents=None, context_factory=None, session_id=None):
+                 subtasks=None, agents=None, context_factory=None, session_id=None, config=None, voice=False,
+                 learned=None, resolution=None, session_code=None):
         from desktop.controller import Controller
+        from core.learned_plans import LearnedPlans
+        # Casos negativos não podem herdar workflows ensinados por outro teste ou pelo perfil pessoal.
+        learned = learned if learned is not None else LearnedPlans(ledger.root / 'learned-test.json')
         c = Controller.__new__(Controller)
         c.state = {"running": True}
         c._lock = threading.Lock()
         c._run_id = 1
         c._tls = threading.local()
+        c._tls.voice = voice
         c._cancel_event = threading.Event()
         c._plan_gate = threading.Event()
         c._plan_ok, c._plan_token = False, ""
         c._voice_hints = {}
         c._start_watchdog = Mock()
         c._ai_client = Mock(metrics={})
-        c._config = Mock(get=lambda key, default=None: default)
+        c._config = config or Mock(get=lambda key, default=None: default)
         c._brain = Mock(last_skills={}, write_plan=Mock(return_value=None), context_for=Mock(return_value=""))
         c.capture = Mock()
         c.memory = Mock()
         c.narrator = Mock()
         from core.session import Session
         c.session = Session()
+        if session_code is not None:
+            c.session.code = session_code
         if session_id:
             c.session.id = session_id
         c.session.save = lambda *a, **k: None
@@ -238,10 +245,11 @@ class ControllerIntegration(unittest.TestCase):
         c._after_turn = Mock()
         c._metrics_delta = lambda before, after: {}
         c._emit_usage = lambda: None
-        with patch("core.task_ledger.get_ledger", return_value=ledger), patch("desktop.controller.history_store.append"), \
+        with patch("core.learned_plans.get_learned", return_value=learned), \
+                patch("core.task_ledger.get_ledger", return_value=ledger), patch("desktop.controller.history_store.append"), \
                 patch("core.observer.observe", return_value=None), \
                 patch("core.plan_validator.validate_steps", return_value=Mock(approved=True)), \
-                patch("core.followup.resolve", return_value={"task": goal, "kind": "new", "target": None}), \
+                patch("core.followup.resolve", return_value=resolution or {"task": goal, "kind": "new", "target": None}), \
                 patch("core.followup.from_hint", return_value=None), \
                 patch("agents.maestro.vault_plan", return_value=None), patch("agents.maestro.continue_plan", return_value=None), \
                 patch("core.user_settings.load", return_value={"plan_review": False}), patch("time.sleep"),                 patch("core.action_logger.log_action"):
@@ -257,6 +265,86 @@ class ControllerIntegration(unittest.TestCase):
         ids = self.ledger.task_ids()
         self.assertEqual(len(ids), 1)
         return self.ledger.load(ids[0])
+
+    def test_undo_uses_the_durable_graph_and_verifies_the_restored_files(self):
+        from core.automation_files import FileActions
+        from core.project_versions import apply_edit
+
+        root = Path(self.tmp.name) / "project"
+        root.mkdir()
+        note = root / "draft.txt"
+        note.write_text("original", encoding="utf8")
+        self.assertTrue(apply_edit(str(root), [{"path": "draft.txt", "content": "alterado"}])["ok"])
+        actions = FileActions()
+        actions.dry_run = False
+
+        def dispatch(action, params):
+            self.assertEqual(action, "revert_project")
+            self.assertEqual(params["folder"], str(root))
+            return actions._revert_project(params)
+
+        goal = "desfaz"
+        controller = self.run_task([], self.ledger, goal=goal, domain="CODE", execute_step=dispatch,
+                                   resolution={"task": goal, "kind": "undo", "target": "code"},
+                                   session_code={"folder": str(root)})
+        task = self.only_task()
+        self.assertEqual(task["state"], "completed", task.get("error"))
+        self.assertEqual(note.read_text(encoding="utf8"), "original")
+        self.assertEqual(controller.engine.execute.call_count, 1)
+        controller.maestro.analyze.assert_not_called()
+        controller.agents["CODE"].plan.assert_not_called()
+        event, = task["steps_done"]
+        self.assertTrue(event["verified"])
+        self.assertEqual(event["evidence_level"], 3)
+
+    def test_external_effect_never_dispatches_without_a_durable_start(self):
+        from core.task_ledger import LedgerUnavailable
+
+        original_write = self.ledger._write
+
+        def write(task_id, event, *, required=False):
+            if event["type"] == "step_started":
+                self.assertTrue(required)
+                raise LedgerUnavailable("fixture de disco indisponível")
+            return original_write(task_id, event, required=required)
+
+        with patch.object(self.ledger, "_write", side_effect=write):
+            controller = self.run_task([], self.ledger, goal="abra o aplicativo da fixture", domain="DESKTOP",
+                                       steps=[{"action": "open_app", "params": {"app": "fixture"}}])
+        controller.engine.execute.assert_not_called()
+        self.assertNotEqual(self.only_task()["state"], "completed")
+
+    def test_chat_handoff_uses_the_same_graph_and_read_receipt(self):
+        from agents.chat_agent import ChatResult
+        from core.automation_files import FileActions
+        from core.composed_runtime import execute_graph
+        from desktop.controller import Controller
+
+        source = Path(self.tmp.name) / "documento.txt"
+        source.write_text("Origem da conversa.", encoding="utf8")
+        goal = f'Leia "{source}"'
+        actions = FileActions()
+        actions.dry_run = False
+        spec = {"action": "read_file", "params": {"path": str(source)}}
+
+        def dispatch(action, params):
+            self.assertEqual(action, "read_file")
+            return actions._read_file(params)
+
+        handoff = ChatResult("act", task=goal, plan={"analysis": "Ler o arquivo solicitado", "subtasks": [
+            {"agent": "FILE", "task": goal, "params": {}}]})
+        with (
+            patch.object(Controller, "_run_chat", return_value=handoff) as chat,
+            patch("core.composed_runtime.execute_graph", wraps=execute_graph) as graph,
+        ):
+            controller = self.run_task([], self.ledger, goal=goal, domain="FILE", steps=[spec], execute_step=dispatch)
+        chat.assert_called_once()
+        graph.assert_called_once()
+        controller.maestro.analyze.assert_not_called()
+        task = self.only_task()
+        self.assertEqual(task["state"], "completed", task.get("error"))
+        self.assertTrue(task["goal_verified"])
+        self.assertEqual(controller.engine.execute.call_count, 1)
 
     def test_conventional_requests_run_three_graphs_through_shared_coordinator(self):
         from core.artifact_builder import build_workbook
@@ -297,7 +385,7 @@ class ControllerIntegration(unittest.TestCase):
                         node["requires"] = [2]
                     plan.append(node)
                 ledger = TaskLedger(root / f"ledger-{count}")
-                previous = set(root.glob("Soma-*/Soma.xlsx"))
+                previous = set(root.glob("Soma*/Soma.xlsx"))
                 with patch("core.composed_runtime.execute_graph", wraps=execute_graph) as shared, \
                      patch("core.observer.observe", return_value=None):
                     self.run_task([], ledger, goal=f'Leia "{sources[0]}"' if not count else
@@ -311,7 +399,7 @@ class ControllerIntegration(unittest.TestCase):
                 self.assertEqual([row["node"] for row in task["steps_done"]], list(range(1, len(plan) + 1)))
                 self.assertEqual(task["goal_verified"], count == 0)
                 if count:
-                    output_path, = set(root.glob("Soma-*/Soma.xlsx")) - previous
+                    output_path, = set(root.glob("Soma*/Soma.xlsx")) - previous
                     book = load_workbook(output_path, read_only=True)
                     try:
                         self.assertEqual(book.active["A2"].value, sum((12, 30)[:count]))
@@ -392,7 +480,8 @@ class ControllerIntegration(unittest.TestCase):
         output = root / 'output'
         goal = f'Analise o código da pasta "{source}" e gere um PDF na conversa'
         def execute(action, params):
-            return build_source_report(params['source'], session='fixture', run=self.ledger.task_ids()[0], root=output)
+            return build_source_report(params['source'], session='fixture', run=self.ledger.task_ids()[0], root=output,
+                                       request=goal)
         controller = self.run_task([], self.ledger, goal=goal, domain='CODE', session_id='fixture',
                                    steps=[{'action': 'create_source_report', 'params': {'source': str(source)}}],
                                    execute_step=execute, context_factory=ContextManager)
@@ -452,7 +541,7 @@ class ControllerIntegration(unittest.TestCase):
         def execute(action, params):
             with patch('core.source_analysis.MAX_FILES', 4):
                 return build_source_report(params['source'], session='fixture', run=self.ledger.task_ids()[0],
-                                           root=output, fmt=params['format'])
+                                           root=output, fmt=params['format'], request=goal)
         controller = self.run_task([], self.ledger, goal=goal, domain='CODE', session_id='fixture',
                                    steps=[{'action': 'create_source_report',
                                            'params': {'source': str(source), 'format': 'docx'}}],
@@ -469,6 +558,51 @@ class ControllerIntegration(unittest.TestCase):
         controller = self.run_task([], self.ledger, goal='Gere um documento Word com o resumo', domain='DATA')
         controller.engine.execute.assert_not_called()
         self.assertIn('CODE', controller._after_turn.call_args.args[3]['error'])
+
+    # Caracterização do execute_subtask antes da decomposição: plano vazio, contexto extraído e parada no passo falho.
+    def test_empty_agent_plan_fails_with_the_reason_before_dispatch(self):
+        controller = self.run_task([], self.ledger, agent_plan={"steps": [], "error": "sem caminho"})
+        controller.engine.execute.assert_not_called()
+        entry = controller._after_turn.call_args.args[3]
+        self.assertIn("não montou o plano: sem caminho", entry["error"])
+
+    def test_extracted_context_reaches_history_entry_and_turn_summary(self):
+        extracted = {"folder": "C:/saida", "files": ["C:/saida/a.txt"], "url": "https://exemplo.test/",
+                     "summary": "resumo do passo"}
+        context = lambda: Mock(prepare_subtask=lambda s, i: s, extract=Mock(return_value=extracted),
+                               extract_from_results=Mock(return_value={}), after_subtask=Mock(), has_folder=False)
+        controller = self.run_task([{"success": True, "verified": True, "status": "succeeded", "result": "ok"}],
+                                   self.ledger, context_factory=context)
+        turn, entry = controller._after_turn.call_args.args[2:4]
+        self.assertEqual(entry["artifacts"]["folder"], "C:/saida")
+        self.assertEqual(entry["artifacts"]["files"], ["C:/saida/a.txt"])
+        self.assertEqual(entry["artifacts"]["url"], "https://exemplo.test/")
+        self.assertEqual(turn["summary"], "resumo do passo")
+
+    def test_failed_step_stops_the_remaining_steps_of_the_node(self):
+        controller = self.run_task([{"success": False, "status": "failed", "result": "falhou"},
+                                    {"success": True, "verified": True, "result": "não deveria rodar"}], self.ledger)
+        self.assertEqual(controller.engine.execute.call_count, 1)
+        self.assertEqual(self.only_task()["state"], "failed")
+
+    def test_history_entry_records_duration_and_failures_per_tool(self):
+        controller = self.run_task([{"success": True, "verified": True, "result": "ok"},
+                                    {"success": False, "status": "failed", "result": "falhou"}], self.ledger,
+                                   steps=[{"action": "wait", "params": {"seconds": 0}},
+                                          {"action": "open_app", "params": {"app": "notepad"}}])
+        tools = controller._after_turn.call_args.args[3]["tools"]
+        self.assertEqual({name: (row["calls"], row["failures"]) for name, row in tools.items()},
+                         {"wait": (1, 0), "open_app": (1, 1)})
+        self.assertTrue(all(row["ms"] >= 0 for row in tools.values()))
+
+    def test_run_metrics_are_the_delta_per_model(self):
+        from desktop.controller_telemetry import TelemetryMixin
+        before = {"calls_by_model": {"sonnet": {"calls": 2, "in_tokens": 10, "out_tokens": 5, "cost_usd": 0.01, "ms": 300}}}
+        after = {"calls_by_model": {"sonnet": {"calls": 3, "in_tokens": 25, "out_tokens": 9, "cost_usd": 0.015, "ms": 420},
+                                    "haiku": {"calls": 1, "in_tokens": 4, "out_tokens": 2, "cost_usd": 0.0001, "ms": 50}}}
+        self.assertEqual(TelemetryMixin._metrics_delta(before, after)["by_model"], {
+            "sonnet": {"calls": 1, "in_tokens": 15, "out_tokens": 4, "cost_usd": 0.005, "ms": 120},
+            "haiku": {"calls": 1, "in_tokens": 4, "out_tokens": 2, "cost_usd": 0.0001, "ms": 50}})
 
     def test_pdf_goal_refuses_docx_plan_before_dispatch(self):
         manifest = {'name': 'r', 'title': 'T', 'blocks': [{'type': 'paragraph', 'text': 'x'}]}
@@ -583,6 +717,65 @@ class ControllerIntegration(unittest.TestCase):
         self.assertEqual([row["action"] for row in task["steps_done"]], ["create_folder", "copy_file"])
         transitions = [e for e in self.ledger.events(task["id"]) if e.get("kind") == "replan"]
         self.assertEqual([row["step"] for row in transitions], [2])
+
+    def test_voice_runs_the_same_runtime_permissions_and_context_as_text(self):
+        """Item 09: o mesmo pedido falado e digitado passa pelo mesmo _run, agente, escopo e política;
+        só a origem registrada e o canal da confirmação mudam (a confirmação continua exigida)."""
+        from core.action_policy import authorize
+        from core.automation_files import FileActions
+        root = Path(self.tmp.name)
+        seen = {}
+        for voice in (False, True):
+            target = root / ("voz" if voice else "texto") / "nova"
+            goal = f'Crie a pasta "{target}"'
+            ledger = TaskLedger(root / ("ledger-voz" if voice else "ledger-texto"))
+            agent = Mock(spec=["plan"])
+            agent.plan.return_value = {"steps": [{"action": "create_folder", "params": {"path": str(target)}}]}
+            c = self.run_task([], ledger, goal=goal, domain="FILE", agents={"FILE": agent}, voice=voice,
+                              execute_step=lambda name, params: getattr(FileActions(), f"_{name}")(params))
+            task = ledger.load(ledger.task_ids()[0])
+            payload = {k: v for k, v in agent.plan.call_args.args[0].items()}
+            c._wait_effect = Mock(return_value=False)
+            c.engine.confirm_effect("Confirmar?")
+            seen[voice] = {
+                "agent": c.engine.current_agent, "authorized": c.engine.authorized_task.replace(str(target), "<alvo>"),
+                "session": c.engine.effect_session == c.session.id, "scope": c.engine.effect_scope == task["id"],
+                "payload": {k: (v.replace(str(target), "<alvo>") if isinstance(v, str) else v) for k, v in payload.items()},
+                "verdicts": [bool(authorize(c.engine.current_agent, c.engine.authorized_task, action, params))
+                             for action, params in (("create_folder", {"path": str(target)}),
+                                                    ("run_command", {"command": "dir"}),
+                                                    ("delete_file", {"path": str(target)}))],
+                "done": [row["action"] for row in task["steps_done"]], "created": target.is_dir(),
+                "confirm": c._wait_effect.call_args.args, "source": task.get("source")}
+        text, spoken = seen[False], seen[True]
+        self.assertEqual(text["confirm"], ("Confirmar?", False))
+        self.assertEqual(spoken["confirm"], ("Confirmar?", True))
+        self.assertEqual((text["source"], spoken["source"]), ("texto", "voz"))
+        for row in (text, spoken):
+            del row["confirm"], row["source"]
+        self.assertEqual(text, spoken)
+        self.assertEqual(text["done"], ["create_folder"])
+        self.assertTrue(text["created"] and text["session"] and text["scope"])
+        # authorize devolve '' quando permite: criar a pasta pedida passa; shell e exclusão negados nos dois canais
+        self.assertEqual(text["verdicts"], [False, True, True])
+
+    def test_internal_failure_reaches_the_screen_as_a_sentence_without_traceback(self):
+        """Item 15: exceção interna não vai crua (nome da classe, caminhos, traceback) para a interface."""
+        from desktop.controller import Controller, user_error
+        self.assertEqual(user_error(ValueError("Informe a pasta.")), "Informe a pasta.")
+        for raw in (KeyError("subtasks"), FileNotFoundError(2, "x"), ValueError(""), RuntimeError("a\nTraceback")):
+            self.assertNotIn(type(raw).__name__, user_error(raw))
+            self.assertTrue(user_error(raw).startswith("Algo deu errado"))
+        agent = Mock(spec=["plan"])
+        agent.plan.side_effect = KeyError("steps")
+        with patch.object(Controller, "_emit") as emit:
+            self.run_task([], self.ledger, domain="FILE", agents={"FILE": agent})
+        errors = [call.args[1] for call in emit.call_args_list if call.args[0] == "error"]
+        self.assertTrue(errors)
+        for payload in errors:
+            self.assertEqual(set(payload), {"msg"})
+            self.assertNotIn("KeyError", payload["msg"])
+            self.assertNotIn("Traceback", payload["msg"])
 
     def test_unverified_success_stays_visible_as_unverified(self):
         self.run_task([{"success": True, "verified": False, "status": "succeeded", "result": "ok"}], self.ledger)

@@ -62,6 +62,8 @@ if __name__ == '__main__':
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
+from core.runtime_paths import configure_managed_environment, state_path
+configure_managed_environment()
 load_dotenv(BASE_DIR.parent / '.env')
 load_dotenv(BASE_DIR / '.env')
 # Chaves tambem podem ficar fora da pasta do programa (%APPDATA%/Creative AIx/.env).
@@ -74,7 +76,7 @@ def _without_console() -> bool:
 
 def _send_output_to_log() -> None:
     """Aberto pelo atalho nao ha console: o que sairia nele vai para logs/app.log."""
-    logs = BASE_DIR / 'logs'
+    logs = state_path('logs', BASE_DIR / 'logs')
     logs.mkdir(parents=True, exist_ok=True)
     path = logs / 'app.log'
     try:
@@ -117,6 +119,9 @@ def main() -> int:
     print("  🖥️  UI: React + QtWebEngine")
     print("=" * 60 + "\n")
 
+    # O app instalado confere cada planilha no Excel (artifacts.render_review desliga); testes e scripts não abrem o Excel
+    from core import artifact_render_review
+    artifact_render_review.ENABLED = True
     try:
         from desktop.web_host import run, ui_available
         if not ui_available():

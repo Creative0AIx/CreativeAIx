@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Chip, EmptyState, Field, Icon, Skeleton, Spinner, StatusDot, type IconName } from "../components/ui";
+import { Button, Chip, EmptyState, Field, Icon, Skeleton, Spinner, StatusDot, type IconName } from "../components/ui";
 import { agentLabel } from "../lib/agents";
 import { cn } from "../lib/cn";
 import { core } from "../lib/host";
@@ -13,6 +13,7 @@ interface Entry {
   id: string;
   task: string;
   success: boolean;
+  status?: string;
   read_resume_token?: string;
   document_resume_token?: string;
   goal_verified?: boolean;
@@ -39,8 +40,18 @@ interface Detail {
   ok: boolean;
   found?: boolean;
   state?: string;
-  steps?: Array<{ step: number; action: string; description: string; ok: boolean | null; verified: boolean }>;
+  steps?: Array<{ step: number; action: string; description: string; ok: boolean | null; verified: boolean;
+    requirements?: Array<{ label: string; state: "proved" | "refuted" | "unknown"; detail: string }> }>;
   error?: string;
+}
+
+interface Interrupted {
+  id: string;
+  goal: string;
+  resumable: boolean;
+  paused?: boolean;
+  summary: string;
+  command: string;
 }
 
 type Filter = "todos" | "ok" | "falha";
@@ -62,8 +73,13 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
   const [filter, setFilter] = useState<Filter>("todos");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const [interrupted, setInterrupted] = useState<Interrupted[]>([]);
 
   const load = useCallback(() => {
+    core()
+      .call("interruptedTasks")
+      .then((r) => setInterrupted(((r as { items?: Interrupted[] }).items ?? []).filter((t) => typeof t.id === "string")))
+      .catch(() => setInterrupted([]));
     core()
       .call("loadHistory")
       .then((r) => {
@@ -79,7 +95,7 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (items ?? []).filter(
-      (e) => (filter === "todos" || (filter === "ok") === !!e.success) && (!q || e.task.toLowerCase().includes(q)),
+      (e) => (filter === "todos" || (e.status !== "paused" && (filter === "ok") === !!e.success)) && (!q || e.task.toLowerCase().includes(q)),
     );
   }, [items, filter, query]);
 
@@ -93,6 +109,26 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
           <Stat icon="chart" label={stats.unknown_cost_runs ? "Subtotal com custo registrado" : "Custo total"}
             value={stats.unknown_cost_runs === stats.total && stats.total ? "Desconhecido" : fmtCost(stats.total_cost_usd ?? 0)} />
         </div>
+      )}
+      {interrupted.length > 0 && (
+        <section aria-label="Tarefas interrompidas" className="mb-6 space-y-2">
+          {interrupted.map((t) => (
+            <div key={t.id} className="flex items-start gap-3 rounded-r3 border border-edge bg-glass px-4 py-3 backdrop-blur-xl">
+              <span aria-hidden className="mt-0.5 text-warn-ink"><Icon name="alert-triangle" size={16} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-md font-medium text-fg">{t.goal || t.id}</span>
+                <span className="mt-0.5 block text-xs text-fg-muted">{t.paused ? "Pausada." : "Tarefa interrompida."} {t.summary}</span>
+              </span>
+              {t.resumable && /^\/retomar-tarefa \d{8}_\d{6}_[0-9a-f]{4}$/.test(t.command) && (
+                <button type="button" disabled={busy}
+                  className="shrink-0 rounded-r2 border border-edge px-3 py-1.5 text-sm text-fg disabled:opacity-50"
+                  onClick={() => onResume(t.command)}>
+                  Retomar sem repetir efeitos
+                </button>
+              )}
+            </div>
+          ))}
+        </section>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {(["todos", "ok", "falha"] as const).map((f) => (
@@ -124,7 +160,7 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
                   className="motion-fast flex w-full items-stretch text-left transition-colors hover:bg-row-hover"
                 >
                   <span aria-hidden className={cn("receipt-stub grid w-14 shrink-0 place-items-center", e.success ? "text-ok-ink" : "text-bad-ink")}>
-                    <Icon name={e.goal_verified && e.evidence_level === 4 ? "verified" : e.success ? "check-circle" : "alert-triangle"} size={20} />
+                    <Icon name={e.status === "paused" ? "clock" : e.goal_verified && e.evidence_level === 4 ? "verified" : e.success ? "check-circle" : "alert-triangle"} size={20} />
                   </span>
                   <span className="min-w-0 flex-1 px-4 py-3">
                     <span className="block truncate text-md font-medium text-fg">{e.task}</span>
@@ -137,7 +173,7 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
                           <Icon name="network" size={11} /> {entryAgents(e).map(agentLabel).join(", ")}
                         </span>
                       )}
-                      <span className={cn("font-mono uppercase tracking-[0.08em]", e.success ? "text-ok-ink" : "text-bad-ink")}>{e.outcome === "partial" ? "parcial" : e.outcome === "uncertain" ? "incerta" : e.goal_verified && e.evidence_level === 4 ? "objetivo conferido" : e.success ? "executada" : "falhou"}</span>
+                      <span className={cn("font-mono uppercase tracking-[0.08em]", e.status === "paused" ? "text-warn-ink" : e.success ? "text-ok-ink" : "text-bad-ink")}>{e.status === "paused" ? "pausada" : e.outcome === "partial" ? "parcial" : e.outcome === "uncertain" ? "incerta" : e.goal_verified && e.evidence_level === 4 ? "objetivo conferido" : e.success ? "executada" : "falhou"}</span>
                     </span>
                   </span>
                   <span className="flex shrink-0 flex-col items-end justify-center gap-0.5 px-4 text-xs tabular-nums text-fg-muted">
@@ -204,7 +240,7 @@ function DetailView({ entry }: { entry: Entry }) {
 
   return (
     <div className="animate-enter border-t border-hairline bg-surface/40 px-4 py-3 pl-[72px]">
-      {entry.error && <p className="mb-2 text-sm text-bad-ink">{entry.error}</p>}
+      {entry.error && <p className={cn("mb-2 text-sm", entry.status === "paused" ? "text-fg-muted" : "text-bad-ink")}>{entry.error}</p>}
       {!d ? (
         <Spinner />
       ) : !d.ok || !d.found ? (
@@ -216,12 +252,107 @@ function DetailView({ entry }: { entry: Entry }) {
               <StatusDot status={s.ok === null ? "warn" : s.ok ? "ok" : "failed"} size={13} />
               <span className={cn("text-fg", s.ok === false && "text-bad-ink")}>
                 {s.description || s.action}
+                {s.requirements?.map((item) => (
+                  <span key={item.label} className={cn("mt-1 block text-xs",
+                    item.state === "proved" ? "text-ok-ink" : item.state === "refuted" ? "text-bad-ink" : "text-fg-muted")}>
+                    {item.label} · {{ proved: "Comprovado", refuted: "Refutado", unknown: "Não verificável" }[item.state]} — {item.detail}
+                  </span>
+                ))}
                 {s.verified && <span className="ml-1.5 text-xs text-ok-ink">conferido</span>}
               </span>
             </li>
           ))}
         </ol>
       )}
+      <ReplayPanel id={entry.id} />
+    </div>
+  );
+}
+
+type Replay = {
+  ok: boolean; error?: string;
+  replay?: { route: string; recorded_route: string | null; reproduces?: boolean | null;
+    compute: { difficulty: string; shift: number; reason: string };
+    steps: Array<{ agent: string; action: string; allowed: boolean; refusal: string }> };
+  interventions?: Array<{ change: string; label: string; changes: string[]; route: string; effort_shift: number }>;
+  origin?: { component: string | null; region: string | null; where: string; explanation: string; confidence: string;
+    first_failure: { stage: string; agent: string; action: string } | null } | null;
+};
+
+const STAGE_LABEL: Record<string, string> = {
+  understanding: "entendimento", decision: "decisão e políticas", planning: "planejamento", execution: "execução",
+  verification: "verificação", model: "chamada de modelo", memory: "memória", context: "contexto", stimulus: "pedido",
+};
+
+const ROUTE_LABEL: Record<string, string> = {
+  atalho: "atalho sem IA", aprendido: "rotina aprendida", continuar: "continuar no que está aberto",
+  modelo: "o modelo decide (Maestro ou conversa)",
+};
+
+/** Cognitive Replay: refaz as decisões do app para esta execução, sem executar nada (Onda 5). */
+function ReplayPanel({ id }: { id: string }) {
+  const [r, setR] = useState<Replay | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = () => {
+    setBusy(true);
+    core().call("replayExecution", id)
+      .then((x) => setR(x as Replay))
+      .catch(() => setR({ ok: false, error: "Replay indisponível." }))
+      .finally(() => setBusy(false));
+  };
+  if (!r) {
+    return (
+      <div className="mt-3">
+        <Button variant="ghost" icon="history" disabled={busy} onClick={run}>Refazer as decisões sem executar</Button>
+      </div>
+    );
+  }
+  if (!r.ok || !r.replay) return <p className="mt-3 text-sm text-fg-subtle">{r.error}</p>;
+  const rp = r.replay;
+  const o = r.origin;
+  return (
+    <div className="mt-3 rounded-lg border border-hairline px-3 py-2 text-sm">
+      {o && (
+        <div className="mb-2 border-b border-hairline pb-2">
+          <p className="font-medium text-bad-ink">Onde a falha começou</p>
+          {o.explanation ? <p className="text-fg">{o.explanation}</p> : <p className="text-fg-muted">Causa não identificada pelas regras.</p>}
+          {o.first_failure && (
+            <p className="text-xs text-fg-muted">
+              Primeira etapa com falha: {STAGE_LABEL[o.first_failure.stage] ?? o.first_failure.stage}
+              {o.first_failure.agent ? ` · ${agentLabel(o.first_failure.agent)}` : ""}
+              {o.first_failure.action ? ` · ${o.first_failure.action}` : ""}
+            </p>
+          )}
+          {o.where && <p className="text-xs text-fg-muted">Onde olhar: <code>{o.where}</code></p>}
+          <p className="text-[11px] text-fg-subtle">Evidência: {o.confidence}</p>
+        </div>
+      )}
+      <p className="text-fg">
+        Replay: {ROUTE_LABEL[rp.route] ?? rp.route}
+        {rp.reproduces === true && <span className="ml-1.5 text-xs text-ok-ink">igual ao registrado</span>}
+        {rp.reproduces === false && <span className="ml-1.5 text-xs text-bad-ink">diferente do registrado ({ROUTE_LABEL[rp.recorded_route ?? ""] ?? rp.recorded_route})</span>}
+        {rp.reproduces == null && <span className="ml-1.5 text-xs text-fg-muted">sem rota registrada para comparar</span>}
+      </p>
+      <p className="mt-0.5 text-xs text-fg-muted">Raciocínio: pedido {rp.compute.difficulty} · {rp.compute.reason}</p>
+      {rp.steps.length > 0 && (
+        <ul className="mt-1 space-y-0.5 text-xs">
+          {rp.steps.map((s, i) => (
+            <li key={i} className={s.allowed ? "text-fg-muted" : "text-bad-ink"}>
+              {agentLabel(s.agent)} · {s.action} · {s.allowed ? "permitido (simulado)" : s.refusal}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-xs font-medium text-fg">Se mudasse uma coisa</p>
+      <ul className="mt-0.5 space-y-0.5 text-xs text-fg-muted">
+        {(r.interventions ?? []).map((i) => (
+          <li key={i.change}>
+            {i.label}: {i.changes.length === 0 ? "mesma decisão"
+              : i.changes.includes("route") ? `passaria a ser: ${ROUTE_LABEL[i.route] ?? i.route}` : "outro nível de raciocínio"}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-[11px] text-fg-subtle">Nada foi executado. Decisões que dependem do modelo não são refeitas aqui.</p>
     </div>
   );
 }

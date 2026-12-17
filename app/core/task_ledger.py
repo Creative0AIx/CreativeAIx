@@ -24,7 +24,8 @@ import time
 from pathlib import Path
 from typing import Iterable, Optional
 
-ROOT = Path(__file__).resolve().parents[1] / "memory" / "tasks"
+from core.runtime_paths import state_path
+ROOT = state_path("memory/tasks", Path(__file__).resolve().parents[1] / "memory" / "tasks")
 KEEP_TASKS = 300
 RESULT_MAX = 240
 TERMINAL = ("completed", "failed", "cancelled", "interrupted")
@@ -102,6 +103,8 @@ def replay(events: Iterable[dict]) -> dict:
                 done["outcome"] = "observed" if event["outcome"] == "verified" and not done["verified"] else event["outcome"]
             if event.get("evidence_level") is not None:
                 done["evidence_level"] = event["evidence_level"]
+            if event.get("requirements"):
+                done["requirements"] = event["requirements"]
             if done["status"] == "uncertain" or (done["status"] == "partial" and event.get("complete") is not False):
                 open_steps[event.get("step")] = done
             else:
@@ -118,6 +121,8 @@ def replay(events: Iterable[dict]) -> dict:
             task["evidence"].append({"step": event.get("step"), "result": event.get("message", ""), "verified": False})
         elif kind == "note" and event.get("kind") == "interruption":
             task["interruptions"].append({"at": event.get("at"), "reason": event.get("reason", "")})
+        elif kind == "note" and event.get("kind") == "file_pause":
+            task["file_pause"] = {"completed": event.get("completed"), "total": event.get("total")}
         elif kind == "interrupted":
             task["state"] = "interrupted"
             task["interruptions"].append({"at": event.get("at"), "reason": event.get("reason", "")})
@@ -191,11 +196,13 @@ class TaskLedger:
     def plan(self, task_id: str, steps: list) -> None:
         self._write(task_id, {"type": "plan", "steps": [str(step)[:160] for step in steps]})
 
-    def step_started(self, task_id: str, step: int, agent: str, action: str, params, description: str = "", *, node: Optional[int] = None) -> None:
+    def step_started(self, task_id: str, step: int, agent: str, action: str, params, description: str = "", *,
+                     node: Optional[int] = None, required: bool = False) -> None:
         """Vem ANTES da acao: sem isto, uma queda no meio nao deixaria rastro do que pode ter acontecido."""
         keys = sorted(params) if isinstance(params, dict) else []
         self._write(task_id, {"type": "step_started", "step": step, "agent": agent, "action": action, "params": keys,
-                              "description": str(description)[:160], **({"node": node} if node is not None else {})})
+                              "description": str(description)[:160], **({"node": node} if node is not None else {})},
+                    required=required)
 
     def step_retry(self, task_id: str, step: int, action: str) -> None:
         self._write(task_id, {"type": "step_retry", "step": step, "action": action})
@@ -240,7 +247,8 @@ class TaskLedger:
         return True
 
     def step_finished(self, task_id: str, step: int, action: str, result: dict) -> None:
-        self._write(task_id, {"type": "step_finished", "step": step, "action": action,
+        checks = (result.get("independent_check") or {}).get("requirements", [])
+        self._write(task_id, {"type": "step_finished", "requirements": checks[:100], "step": step, "action": action,
                               "ok": bool(result.get("success")), "status": result.get("status", ""),
                               "outcome": result.get("outcome"), "complete": result.get("complete"),
                               "evidence_level": result.get("evidence_level"),
@@ -256,8 +264,13 @@ class TaskLedger:
             **({"predecessors": list(predecessors)} if predecessors else {}),
         }})
 
-    def note(self, task_id: str, kind: str, **data) -> None:
-        self._write(task_id, {"type": "note", "kind": kind, **data})
+    def note(self, task_id: str, kind: str, *, required: bool = False, **data) -> None:
+        """required=True: a nota precede um efeito externo e falhar em gravá-la impede o efeito."""
+        self._write(task_id, {"type": "note", "kind": kind, **data}, required=required)
+
+    def node_output(self, task_id: str, payload: dict, digest: str) -> None:
+        """Checkpoint de referências de saída. Falha impede anunciar retomada segura."""
+        self._write(task_id, {'type': 'note', 'kind': 'node_output', 'payload': payload, 'digest': digest}, required=True)
 
     def finish(self, task_id: str, state: str, *, verified: bool = False, error=None, outcome=None) -> None:
         self._write(task_id, {"type": "finished", "state": state if state in TERMINAL else "failed",

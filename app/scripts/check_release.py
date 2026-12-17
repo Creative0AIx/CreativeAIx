@@ -19,27 +19,19 @@ REPO = APP.parent
 sys.path.insert(0, str(APP))
 
 
-def source_digest():
-    digest = hashlib.sha256()
-    for base in ('agents', 'core', 'desktop', 'scripts', 'tests'):
-        for path in sorted((APP / base).rglob('*')):
-            if path.is_file() and path.suffix in ('.py', '.ps1'):
-                digest.update(path.relative_to(APP).as_posix().encode())
-                digest.update(path.read_bytes())
-    for path in (REPO / 'config.yaml', APP / 'main.py', APP / 'mcp_server.py', APP / 'requirements.txt',
-                 APP / 'requirements-windows-py311.lock.txt', REPO / 'scripts' / 'setup.ps1',
-                 REPO / '.github' / 'workflows' / 'ci.yml'):
-        digest.update(path.read_bytes())
-    vault = REPO / 'vault'
-    for base in ('00 Maestro', '05 Inbox', '10 Agentes', '20 Politicas', '30 Skills',
-                 '30 Tarefas de referencia', '60 Aprendizados', '70 Dicionario', '90 Sistema'):
-        for path in sorted((vault / base).rglob('*.md')):
-            digest.update(path.relative_to(REPO).as_posix().encode())
-            digest.update(path.read_bytes())
-    curation = REPO / 'docs' / 'research' / 'vault-curation.json'
-    if curation.exists():
-        digest.update(curation.read_bytes())
-    return digest.hexdigest()
+from core.atomic_io import remove_tree
+from core.host_tools import ENVIRONMENT_MARK, strict_environment
+from core.source_revision import source_digest
+
+
+def environment_skips(path):
+    """Provas que não rodaram por falta de ferramenta do host (testes pulados com a marca de ambiente)."""
+    try:
+        lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return []
+    found = re.compile(r"^(.*?) \.\.\. skipped '" + re.escape(ENVIRONMENT_MARK) + r"\s*(.*)'$")
+    return sorted({f'{m[1].strip()}: {m[2]}' for m in map(found.match, lines) if m})
 
 
 def failure_excerpt(path, limit=120):
@@ -67,19 +59,43 @@ def main():
     args = parser.parse_args()
     logs = APP / 'memory' / 'release-check'
     logs.mkdir(parents=True, exist_ok=True)
-    tmp = APP / 'memory' / 'test_tmp'; tmp.mkdir(parents=True, exist_ok=True)
+    # Pasta do gate: começa vazia, e o que os testes deixarem é contado (vazamento visível) e apagado no fim
+    tmp = APP / 'memory' / 'test_tmp'
+    remove_tree(tmp)
+    tmp.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, 'TMP': str(tmp), 'TEMP': str(tmp), 'PYTHONIOENCODING': 'utf-8',
            # registro de acoes dos testes fora do logs/actions.jsonl real (core/action_logger.py)
-           'CREATIVE_AIX_ACTION_LOG': str(tmp / 'actions.jsonl')}
-    report = {'schema': 1, 'python': sys.version.split()[0], 'source_digest': source_digest(), 'checks': []}
+           'CREATIVE_AIX_ACTION_LOG': str(tmp / 'actions.jsonl'),
+           'CREATIVE_AIX_LEARNED_PLANS': str(tmp / 'learned_plans.json'),
+           # Segundo Cérebro como numa instalação nova (a CI não tem Documentos/Creative AIx): o resultado não
+           # depende das notas pessoais de quem roda o gate, e nenhuma delas é lida ou gravada.
+           'CREATIVE_AIX_BRAIN_PERSONAL': str(tmp / 'perfil-novo' / 'Creative AIx' / 'Cérebro'),
+           'CREATIVE_AIX_NO_LEGACY_MIGRATION': '1'}
+    report = {'schema': 1, 'python': sys.version.split()[0], 'source_digest_schema': 2,
+              'source_digest': source_digest(), 'checks': [], 'environment_unproven': []}
     commands = [
         ('dependencies', [sys.executable, '-m', 'pip', 'check']),
         ('compile', [sys.executable, '-m', 'compileall', '-q', *[str(APP / name) for name in ('agents', 'core', 'desktop', 'scripts', 'tests', 'main.py', 'mcp_server.py')]]),
         ('regressions', [sys.executable, '-m', 'unittest', 'discover', '-s', str(APP / 'tests'), '-v']),
         ('smoke', [sys.executable, str(APP / 'scripts' / 'smoke_code_agent.py')]),
         ('vault', [sys.executable, str(APP / 'scripts' / 'check_vault.py')]),
+        ('ui_build', ['node', str(REPO / 'ui' / 'scripts' / 'stamp.mjs'), 'check']),
+        ('ui_contract', [sys.executable, str(APP / 'scripts' / 'export_ui_contract.py'), '--check']),
         ('whitespace', ['git', 'diff', '--check']),
     ]
+    # Quick feedback by impact. Never substitutes for the full suite.
+    from scripts.regression_shield import impacted
+    changed = subprocess.check_output(["git", "diff", "--name-only", "HEAD", "--"], cwd=REPO)
+    focus = impacted(changed.decode("utf8").splitlines())
+    if focus:
+        commands.insert(2, ("impact", [sys.executable, "-m", "unittest", *focus]))
+    # Ambiente revisado: Python 3.11 (app/requirements-windows-py311.lock.txt). Outra versão não é a baseline.
+    python_ok = sys.version_info[:2] == (3, 11)
+    report['checks'].append({'name': 'python_version', 'passed': python_ok, 'exit_code': sys.version.split()[0],
+                             'seconds': 0})
+    print(json.dumps(report['checks'][-1]), flush=True)
+    if not python_ok:
+        print('Use o Python 3.11 do ambiente revisado (ex.: .venv\\Scripts\\python.exe).', flush=True)
     for name, command in commands:
         started = time.monotonic()
         with (logs / (name + '.txt')).open('w', encoding='utf-8') as log:
@@ -87,19 +103,28 @@ def main():
                 # A suíte completa já se aproxima de cinco minutos em máquinas ocupadas.
                 # Mantém um limite finito sem interromper regressões válidas por disputa de CPU.
                 timeout = 600 if name == 'regressions' else 300
-                process = subprocess.run(command, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+                process = subprocess.run(command, cwd=APP if name == "impact" else REPO, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
                 passed, code = process.returncode == 0, process.returncode
             except subprocess.TimeoutExpired:
                 passed, code = False, 'timeout'
+            except FileNotFoundError:
+                # Ferramenta do host ausente (ex.: node): a verificação não rodou; não é aprovação nem defeito
+                log.write(f'{ENVIRONMENT_MARK} {command[0]}\n')
+                passed, code = (False if strict_environment() else None), 'missing_tool'
+                report['environment_unproven'].append(f'{name}: {command[0]} ausente')
         row = {'name': name, 'passed': passed, 'exit_code': code, 'seconds': round(time.monotonic() - started, 2)}
+        if name == 'regressions':
+            report['environment_unproven'] += environment_skips(logs / (name + '.txt'))
         report['checks'].append(row)
         print(json.dumps(row), flush=True)
-        if not passed:
+        if passed is False:
             excerpt = failure_excerpt(logs / (name + '.txt'))
             print(excerpt, flush=True)
             if os.environ.get('GITHUB_ACTIONS'):
                 # Anotacao aparece na pagina publica da execucao, sem login
-                body = excerpt[-3500:].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+                # As linhas FAIL vêm primeiro: a anotação é cortada e o corte perdia justamente o motivo
+                fails = [line for line in excerpt.splitlines() if line.startswith(('FAIL', 'ERROR'))]
+                body = ('\n'.join(fails) + '\n---\n' + excerpt)[:3500].replace('%', '%25').replace('\r', '').replace('\n', '%0A')
                 print(f'::error title=Gate: {name}::{body}', flush=True)
     deleted = subprocess.check_output(['git', 'diff', 'HEAD', '--name-only', '--diff-filter=D', '-z'], cwd=REPO).decode('utf-8').split('\0')
     deleted = [path for path in deleted if path.startswith('vault/')]
@@ -140,8 +165,15 @@ def main():
             secret_files.append(relative)
     report['suspected_secret_files'] = secret_files  # never print matched values
     report['source_unchanged'] = report['source_digest'] == source_digest()
-    report['code_ready'] = all(row['passed'] for row in report['checks']) and not secret_files and report['source_unchanged']
-    report['main_ready'] = report['code_ready'] and report['pending_vault_deletions'] == 0 and not report['curation_errors']
+    leftovers = sorted(entry.name for entry in tmp.iterdir() if entry.name != 'actions.jsonl')
+    report['test_tmp_leftovers'] = len(leftovers)
+    report['test_tmp_leftover_names'] = leftovers[:50]   # nomes de pastas temporárias, sem conteúdo
+    remove_tree(tmp)
+    # CODE_READY: tudo o que rodou passou. Prova não executada por ambiente fica listada e impede MAIN_READY.
+    report['code_ready'] = (all(row['passed'] is not False for row in report['checks'])
+                            and not secret_files and report['source_unchanged'])
+    report['main_ready'] = (report['code_ready'] and not report['environment_unproven']
+                            and report['pending_vault_deletions'] == 0 and not report['curation_errors'])
     report['production_ready'] = False
     report['production_pending'] = [
         'representative native-app end-to-end coverage',
@@ -152,6 +184,8 @@ def main():
     ]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2), encoding='utf-8')
+    for item in report['environment_unproven']:
+        print('NAO PROVADO (ambiente) |', item, flush=True)
     print('CODE_READY', report['code_ready'], 'MAIN_READY', report['main_ready'], 'PENDING_VAULT_DELETIONS', report['pending_vault_deletions'])
     return 0 if (report['code_ready'] if args.code_only else report['main_ready']) else 1
 

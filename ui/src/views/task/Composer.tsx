@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { ModelPicker } from "./ModelPicker";
 import { Hint, Icon, IconButton, TogglePill } from "../../components/ui";
 import { cn } from "../../lib/cn";
 import { useVoice } from "../../lib/stores";
 import { core, inApp, pickFiles, pickFolder } from "../../lib/host";
-import { parseSlash, SLASH_COMMANDS, slashMatches, toolName, withTool, type SlashTool } from "../../lib/slash";
+import { parseSlash, SLASH_COMMANDS, slashMatches, toolName, type SlashTool } from "../../lib/slash";
+import { AttachmentError, messageWithAttachments } from "../../lib/messageAttachments";
 
 // Editor da memoria dos agentes (o mesmo do Lab), carregado so quando a pessoa abre: nao pesa na conversa
 const AgentMemoryDialog = lazy(() => import("../lab/AgentMemoryDialog"));
@@ -49,6 +51,10 @@ const AUTH: Record<AuthMode, { icon: "hand" | "shield" | "eye"; label: string; h
 export interface ComposerOptions {
   dryRun: boolean;
   report: boolean;
+  /** /claude ou /codex: vai à parte do texto (o pedido aparece como foi digitado). Sem pasta, a CLI planeja
+   *  com os agentes do app; com pasta, trabalha no projeto. */
+  tool?: SlashTool | null;
+  folder?: string;
 }
 
 const baseName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
@@ -66,7 +72,7 @@ export function Composer({
   compact?: boolean;
   home?: boolean;
   placeholder?: string;
-  onSubmit: (text: string, opts: ComposerOptions) => void;
+  onSubmit: (text: string, opts: ComposerOptions) => void | Promise<void>;
   autoFocus?: boolean;
   prefill?: { text: string; at: number } | null;
 }) {
@@ -80,7 +86,12 @@ export function Composer({
   const input = useRef<HTMLTextAreaElement>(null);
   const voice = useVoice();
   const recording = voice.state === "recording";
-  const canSend = !running && text.trim().length > 0;
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const [sendError, setSendError] = useState("");
+  const [pauseNotice, setPauseNotice] = useState("");
+  useEffect(() => { if (!running) setPauseNotice(""); }, [running]);
+  const canSend = !running && !sending && text.trim().length > 0;
   const [recSeconds, setRecSeconds] = useState(0);
   const [attachments, setAttachments] = useState<string[]>([]);
   const [auth, setAuth] = useState<AuthMode | null>(null);
@@ -93,6 +104,7 @@ export function Composer({
   useEffect(() => setMenuIndex(0), [matches.length]);
 
   const addFiles = (paths: string[]) => {
+    if (sendingRef.current) return;
     setAttachments((cur) => [...cur, ...paths.filter((p) => p && !cur.includes(p))].slice(-6));
     input.current?.focus();
   };
@@ -125,6 +137,8 @@ export function Composer({
 
   /** Texto digitado: "/codex " no inicio vira a ficha da ferramenta e sai do texto. */
   function onText(value: string) {
+    if (sendingRef.current) return;
+    setSendError("");
     const parsed = compact ? null : parseSlash(value);
     if (parsed && /\s/.test(value.slice(parsed.tool.length + 1, parsed.tool.length + 2))) {
       setTool(parsed.tool);
@@ -135,40 +149,45 @@ export function Composer({
   }
 
   const chooseTool = (t: SlashTool) => {
+    if (sendingRef.current) return;
     setTool(t);
     setText((cur) => (slashMatches(cur).length ? "" : cur));
     requestAnimationFrame(() => input.current?.focus());
   };
 
   const clearTool = () => {
+    if (sendingRef.current) return;
     setTool(null);
     setFolder("");
     input.current?.focus();
   };
 
   const askFolder = async () => {
+    if (sendingRef.current) return;
     const picked = await pickFolder().catch(() => "");
     if (picked) setFolder(picked);
     input.current?.focus();
   };
 
   const send = async () => {
-    if (!canSend) return;
-    let t = withTool(text, tool, folder);
-    if (attachments.length) {
-      // Os anexos ficam na conversa (o assistente pode ler) e o pedido cita o caminho para os agentes
-      try {
-        const ok = (await core().call("attachFiles", JSON.stringify(attachments))) as string[];
-        if (ok.length) t += ["", "", "Arquivos anexados:", ...ok.map((x) => `- ${x}`)].join("\n");
-      } catch {
-        /* sem anexos: o pedido segue so com o texto */
-      }
+    if (!canSend || sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
+    setSendError("");
+    try {
+      const t = await messageWithAttachments(text.trim(), attachments,
+        (paths) => core().call("attachFiles", JSON.stringify(paths)));
+      await onSubmit(t, { dryRun, report, tool, folder: tool ? folder : "" });
       setAttachments([]);
+      setText("");
+      // A ferramenta vale só para este pedido; a pasta continua disponível para o próximo.
+      setTool(null);
+    } catch (error) {
+      setSendError(error instanceof AttachmentError ? error.message : "Não foi possível enviar o pedido. Tente novamente.");
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
     }
-    onSubmit(t, { dryRun, report });
-    setText("");
-    // A ferramenta vale so para este pedido; a pasta fica, porque o proximo pedido costuma ser no mesmo projeto
-    setTool(null);
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -222,11 +241,20 @@ export function Composer({
                 <span className="truncate">{folder ? baseName(folder) : "Selecionar projeto"}</span>
               </button>
               {folder ? (
-                <span className="hidden min-w-0 truncate text-xs leading-6 text-fg-subtle @lg:block" title={folder}>
-                  {folder}
-                </span>
+                <>
+                  <span className="hidden min-w-0 truncate text-xs leading-6 text-fg-subtle @lg:block" title={folder}>
+                    {folder}
+                  </span>
+                  <button type="button" tabIndex={tool ? 0 : -1} aria-label="Tirar a pasta do projeto"
+                    onClick={() => setFolder("")}
+                    className="grid size-6 shrink-0 place-items-center rounded-full text-fg-subtle hover:bg-hover hover:text-fg">
+                    <Icon name="x" size={12} />
+                  </button>
+                </>
               ) : (
-                <span className="hidden truncate text-xs leading-6 text-fg-subtle @lg:block">ou use o projeto desta conversa</span>
+                <span className="hidden truncate text-xs leading-6 text-fg-subtle @lg:block">
+                  ou deixe sem pasta: {tool ? toolName(tool) : "ele"} responde ou comanda os agentes do app
+                </span>
               )}
             </div>
           </div>
@@ -293,6 +321,7 @@ export function Composer({
               ref={input}
               rows={1}
               value={text}
+              disabled={sending}
               autoFocus={autoFocus}
               onChange={(e) => onText(e.target.value)}
               onKeyDown={onKeyDown}
@@ -300,7 +329,9 @@ export function Composer({
                 voice.live
                   ? "Conversa ao vivo: pode falar (ou digitar)..."
                   : tool
-                    ? `O que o ${toolName(tool)} deve fazer no projeto?`
+                    ? folder
+                      ? `O que o ${toolName(tool)} deve fazer no projeto?`
+                      : `Pergunte ao ${toolName(tool)} ou peça uma tarefa`
                     : placeholder
               }
               aria-label="Pedido"
@@ -311,13 +342,15 @@ export function Composer({
           </div>
         )}
         {voice.error && <p className="px-4 pb-1 text-sm text-bad-ink">{voice.error}</p>}
+        {running && pauseNotice && <p role="status" className="px-4 pb-1 text-sm text-fg-muted">{pauseNotice}</p>}
+        {sendError && <p role="alert" className="px-4 pb-1 text-sm text-bad-ink">{sendError}</p>}
         {attachments.length > 0 && (
           <ul className="flex flex-wrap gap-1.5 px-3 pb-1" aria-label="Anexos">
             {attachments.map((f) => (
               <li key={f} className="animate-pop flex items-center gap-1.5 rounded-full bg-chip py-1 pl-2.5 pr-1 text-xs text-fg" title={f}>
                 <Icon name="file" size={12} />
                 <span className="max-w-[180px] truncate">{baseName(f)}</span>
-                <button type="button" aria-label={`Remover ${f}`} onClick={() => setAttachments((c) => c.filter((x) => x !== f))} className="grid size-5 place-items-center rounded-full hover:bg-hover">
+                <button type="button" disabled={sending} aria-label={`Remover ${f}`} onClick={() => setAttachments((c) => c.filter((x) => x !== f))} className="grid size-5 place-items-center rounded-full hover:bg-hover">
                   <Icon name="x" size={10} />
                 </button>
               </li>
@@ -327,7 +360,7 @@ export function Composer({
         <div className="flex items-center gap-1.5 px-2.5 pb-2.5 pt-1.5">
           {full && inApp && (
             <Hint text="Anexar arquivos">
-              <IconButton icon="plus" label="Anexar arquivos" flat className="size-7" onClick={() => void pickFiles().then(addFiles)} />
+              <IconButton icon="plus" label="Anexar arquivos" flat disabled={sending} className="size-7" onClick={() => void pickFiles().then(addFiles)} />
             </Hint>
           )}
           {full && a && (
@@ -340,7 +373,7 @@ export function Composer({
           )}
           {full && (
             <>
-              <TogglePill checked={dryRun} onCheckedChange={setDryRun} icon="eye" aria-label="Simular" title="Simular: só planeja, sem executar nada" className="shrink-0 whitespace-nowrap">
+              <TogglePill disabled={sending} checked={dryRun} onCheckedChange={setDryRun} icon="eye" aria-label="Simular" title="Simular: só planeja, sem executar nada" className="shrink-0 whitespace-nowrap">
                 <span className="hidden @xl:inline">Simular</span>
               </TogglePill>
               <TogglePill checked={report} onCheckedChange={setReport} icon="file-text" aria-label="Relatório" title="Relatório: gera um relatório ao terminar" className="shrink-0 whitespace-nowrap">
@@ -360,6 +393,7 @@ export function Composer({
           </TogglePill>
           {voice.queued > 0 && <span className="whitespace-nowrap text-xs text-fg-muted">{voice.queued} na fila</span>}
           <span className="min-w-0 flex-1" />
+          {full && <ModelPicker disabled={sending} />}
           {home && <span className="hidden whitespace-nowrap font-mono text-[11px] text-fg-muted @3xl:inline">↵ envia · ⇧↵ quebra linha</span>}
           <Hint text={voice.hotkey ? `Gravar voz (${voice.hotkey})` : "Gravar voz"}>
             <IconButton
@@ -371,13 +405,23 @@ export function Composer({
             />
           </Hint>
           {running ? (
+            <>
+            <button type="button" className="rounded-r2 px-2 py-1 text-xs text-fg-muted hover:bg-row-hover"
+              title="Pausar uma sequência de arquivos após conferir a etapa atual"
+              onClick={() => void core().call("pauseFileTask").then(ok => setPauseNotice(ok
+                ? "Pausa solicitada. Após a confirmação, retome pelo Histórico."
+                : "Pausa disponível durante sequências de arquivos com etapas pendentes."))
+                .catch(() => setPauseNotice("Não foi possível solicitar a pausa."))}>
+              Pausar
+            </button>
             <IconButton icon="stop" label="Parar (Esc)" onClick={() => void core().call("forceStop")} className="bg-primary text-fg-inverse hover:bg-primary hover:text-fg-inverse" />
+            </>
           ) : (
             <button
               type="button"
               onClick={() => void send()}
               disabled={!canSend}
-              aria-label="Enviar pedido"
+              aria-label={sending ? "Enviando pedido" : "Enviar pedido"}
               className="press motion-normal grid size-[34px] shrink-0 place-items-center rounded-full bg-primary text-fg-inverse transition-[opacity,transform] disabled:scale-95 disabled:opacity-30"
             >
               <Icon name="arrow-up" size={16} weight={2} />

@@ -10,8 +10,18 @@ Roda: python scripts/smoke_code_agent.py
 
 import os
 import sys
+from contextlib import ExitStack
+from functools import wraps
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def with_scratch(test):
+    @wraps(test)
+    def run():
+        with ExitStack() as scratch:
+            return test(scratch)
+    return run
 
 
 def test_maestro_ambiguity_gate():
@@ -742,13 +752,13 @@ def test_browser_links_and_paths():
         ("2o resultado do Google",
          pick(google, "segundo resultado", "tabela fipe - Pesquisa Google", g, doc), "webmotors"),
         ("link pelo texto",
-         pick(local, "link 'Brasil - Wikipedia'", "AIFARM", "file:///x.html", doc), "wikipedia"),
+         pick(local, "link 'Brasil - Wikipedia'", "CREATIVEAIX", "file:///x.html", doc), "wikipedia"),
         ("link pelo dominio",
-         pick(local, "link do github", "AIFARM", "file:///x.html", doc), "github.com"),
+         pick(local, "link do github", "CREATIVEAIX", "file:///x.html", doc), "github.com"),
         ("'primeiro link do gmail' dentro do Gmail = primeiro e-mail",
          pick(gmail, "primeiro link do gmail", "Caixa de entrada - Gmail", gmail_url, doc), "fatura"),
         ("alvo inexistente devolve None (cai na visao)",
-         pick(local, "link 'Mercado Livre'", "AIFARM", "file:///x.html", doc), None),
+         pick(local, "link 'Mercado Livre'", "CREATIVEAIX", "file:///x.html", doc), None),
     ]
     passed = 0
     for label, got, want in cases:
@@ -866,7 +876,8 @@ def test_browser_pilot():
     return passed == total
 
 
-def test_conversation_session():
+@with_scratch
+def test_conversation_session(_scratch):
     """Sessao: fala solta vira pedido completo; alvo certo chega ao agente; desfazer funciona."""
     print("\n=== Conversa continua (sessao) ===")
     import json as _json
@@ -943,7 +954,7 @@ def test_conversation_session():
           len(ps) == 1 and ps[0]["action"] == "browser_task" and ps[0]["params"]["resume"]["hwnd"] == 111
           and ps[0]["params"]["start_url"] == "")
 
-    d = tempfile.mkdtemp()
+    d = _scratch.enter_context(tempfile.TemporaryDirectory())
     open(os.path.join(d, "index.html"), "w", encoding="utf-8").write("<h1>Cafe</h1>")
     r1 = apply_edit(d, [{"path": "index.html", "content": "<h1>Café Novo</h1>"},
                         {"path": "script.js", "content": "console.log(1)"}])
@@ -1089,7 +1100,8 @@ def test_voice_mode():
     return passed == total
 
 
-def test_root_causes_round3():
+@with_scratch
+def test_root_causes_round3(_scratch):
     """Causas de fundo dos erros vistos em uso real (Configuracoes, Excel, Bloco de Notas, historico)."""
     print("\n=== Causas de fundo (rodada 3) ===")
     import tempfile
@@ -1130,7 +1142,7 @@ def test_root_causes_round3():
           st[-1]["action"] == "app_task" and st[-1]["params"]["app"] == "excel")
     check("so abrir o Excel nao chama o piloto", _then_do_rest(list(opened), "excel", "abrir o Excel", {}) == opened)
 
-    d = Path(tempfile.mkdtemp())
+    d = Path(_scratch.enter_context(tempfile.TemporaryDirectory()))
     s = Session()
     s.add_turn("abre o youtube", "abrir o youtube", "new", ["WEB"], True, "YouTube aberto")
     s.set_last_reply("Prontinho, o YouTube tá aberto.")
@@ -1951,7 +1963,7 @@ def test_brain_vault():
         (root / "30 Tarefas de referencia/Pesquisar no Google.md").write_text(
             "---\nagente: WEB\nverificado: sim\nkeywords: pesquisar google busca\n---\n# P\n\n## Caminho\nWEB(search)\n",
             encoding="utf-8")
-        b = Brain(str(root))
+        b = Brain(str(root), personal_path=str(root / "pessoal"))
         check(b.agent_guide("WEB") == "- Pesquisa vira URL", "le 'Regras de execução' (com acento)")
         refs = b.find_references("pesquise no google sobre futebol")
         check(refs and refs[0]["path"] == "WEB(search)", "acha tarefa de referencia pela keyword")
@@ -1959,18 +1971,18 @@ def test_brain_vault():
         plan = {"subtasks": [{"agent": "WEB", "task": "pesquisar", "params": {}}],
                 "validation": {"approved": True, "violations": []}}
         rel = b.write_plan("pesquise algo, senha=abc123", plan)
-        check(rel and (root / rel).exists(), "plano gravado em 40 Execucoes/Planos")
+        check(rel and (b.store.personal / rel).exists(), "plano gravado na camada pessoal em 40 Execucoes/Planos")
         b.append_agent_plan(rel, "WEB", plan["subtasks"][0],
                             [{"action": "web_goto", "description": "abrir"}], Validation())
-        text = (root / rel).read_text(encoding="utf-8")
+        text = (b.store.personal / rel).read_text(encoding="utf-8")
         check("[[Web Agent]]" in text and "web_goto" in text, "agente anexa seus passos ao plano")
         check("abc123" not in text, "segredo redigido antes de gravar")
 
         entry = {"task": "pesquise algo", "success": True, "started_at": "2026-09-23T10:00:00",
                  "subtasks": [{"agent": "WEB", "task": "pesquisar"}], "metrics": {"cost_usd": 0.01}}
         note = b.finish(rel, entry, [{"action": "web_goto", "success": True, "result": "ok"}])
-        check(note and note.startswith("40 Execucoes/Sucesso/"), "execucao com sucesso vai para Sucesso")
-        check("status: executado" in (root / rel).read_text(encoding="utf-8"), "plano muda para executado")
+        check(note and note.startswith("40 Execucoes/Observadas/"), "sucesso sem prova do objetivo fica observado")
+        check("status: observado" in (b.store.personal / rel).read_text(encoding="utf-8"), "plano sem prova não vira objetivo executado")
         try:
             b._path("../fora.md")
             check(False, "bloqueia escrita fora do vault")
@@ -2112,7 +2124,9 @@ def test_voice_round4():
     import re as _re
     import tempfile
     import time as _time
+    from datetime import datetime
     from pathlib import Path
+    from unittest.mock import patch as _patch
     from core.lexicon import get_lexicon
     from core.session import Session
     from core.voice.understand import understand, yes_no
@@ -2157,9 +2171,13 @@ def test_voice_round4():
 
     # ── entendimento sem modelo ───────────────────────────────────
     t0 = _time.time()
-    u = understand("que horas são?", 0.9, llm=never)
-    check("'que horas são' responde na hora, sem modelo", u["kind"] == "answer" and u["via"] == "local"
-          and _re.search(r"\d|meio|meia", u["reply"]))
+    with _patch("core.voice.persona.random.choice", side_effect=lambda options: options[-1]):
+        for hour, minute, expected in ((0, 0, "meia-noite"), (12, 0, "meio-dia"), (9, 5, "9:05")):
+            with _patch("core.voice.understand.datetime") as clock:
+                clock.now.return_value = datetime(2026, 1, 1, hour, minute)
+                u = understand("que horas são?", 0.9, llm=never)
+            check(f"'que horas são' responde {expected} sem modelo",
+                  u["kind"] == "answer" and u["via"] == "local" and expected in u["reply"].casefold())
     check("'que dia é hoje' responde a data local", understand("que dia é hoje", 0.9, llm=never)["kind"] == "answer")
     u = understand("abre o...", 0.8, llm=never)
     check("pedido cortado ('abre o...') pergunta o que falta (nunca 'abrir algum app')",
@@ -2261,7 +2279,6 @@ def test_voice_round4():
         def speak(self, t): said.append(t)
         def stop(self): pass
 
-    from unittest.mock import patch as _patch
     Ctrl.session.save = lambda *args, **kwargs: None
     with _patch("core.voice.tts.create_speaker", return_value=Mute()):
         vc = VoiceController(Ctrl(), {"progress_after_s": 0.2})
@@ -2791,27 +2808,22 @@ def test_round6_conversation_memory_vault():
 
     # ── vault: so orientacao curada entra no prompt; registros com retencao ──
     from core.brain import Brain, EXEC_KEEP
-    import core.brain as BR
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
+        personal = root / "pessoal"
         (root / "30 Tarefas de referencia").mkdir(parents=True)
-        (root / "40 Execucoes/Sucesso").mkdir(parents=True)
+        (personal / "40 Execucoes/Sucesso").mkdir(parents=True)
         (root / "30 Tarefas de referencia/Abrir Paint.md").write_text(
             "---\nagente: DESKTOP\nverificado: sim\nkeywords: abrir paint\n---\n# A\n\n## Caminho\napp_search Paint\n", encoding="utf-8")
         for i in range(EXEC_KEEP + 5):
-            (root / f"40 Execucoes/Sucesso/2026-10-0{1 + i // 30} {i:04d} - abrir paint.md").write_text(
+            (personal / f"40 Execucoes/Sucesso/2026-10-0{1 + i // 30} {i:04d} - abrir paint.md").write_text(
                 "---\nkeywords: abrir paint\n---\n## Caminho\nDESKTOP — vision_click\n", encoding="utf-8")
-        br = Brain(str(root))
+        br = Brain(str(root), personal_path=str(personal))
         refs = br.find_references("abrir o paint", k=3)
         check("registro automatico de execucao nao entra no prompt", refs and all(
             not r["note"].startswith("40") for r in refs))
-        old_arch = BR.EXEC_ARCHIVE
-        BR.EXEC_ARCHIVE = root.parent / (root.name + "_arquivo")
-        try:
-            moved = br.prune_executions()
-        finally:
-            BR.EXEC_ARCHIVE = old_arch
-        left = len(list((root / "40 Execucoes/Sucesso").glob("*.md")))
+        moved = br.prune_executions()
+        left = len(list((personal / "40 Execucoes/Sucesso").glob("*.md")))
         check(f"retencao: ficam os {EXEC_KEEP} mais recentes, o resto sai do vault (movidos {moved})",
               moved == 5 and left == EXEC_KEEP)
     import importlib.util as _iu
@@ -2838,7 +2850,8 @@ def test_round6_conversation_memory_vault():
     return passed == total
 
 
-def test_round7_fluid_conversation():
+@with_scratch
+def test_round7_fluid_conversation(_scratch):
     """Rodada 7: continuar sem o Maestro, perguntas sobre arquivos criados, resposta do piloto,
     Office em branco, prontidao tolerante, voz que age no palpite, transcricao antecipada."""
     print("\n=== Rodada 7: conversa fluida e rapida ===")
@@ -2888,7 +2901,7 @@ def test_round7_fluid_conversation():
 
     # ── perguntas sobre o que foi criado: le o arquivo ────────────────
     from core import artifact_qa as Q
-    d = tempfile.mkdtemp()
+    d = _scratch.enter_context(tempfile.TemporaryDirectory())
     xlsx, html = _os.path.join(d, "fluxo.xlsx"), _os.path.join(d, "index.html")
     from openpyxl import Workbook
     wb = Workbook(); ws = wb.active; ws.title = "Lançamentos"
@@ -3022,7 +3035,8 @@ def test_round7_fluid_conversation():
     return passed == total
 
 
-def test_round8_spreadsheet_reader():
+@with_scratch
+def test_round8_spreadsheet_reader(_scratch):
     """Rodada 8: resumo de planilha grande (dois anos) — totais calculados pelo app e resposta garantida."""
     print("\n=== Rodada 8: leitura de planilha ===")
     import inspect
@@ -3038,7 +3052,7 @@ def test_round8_spreadsheet_reader():
         passed += bool(ok)
         print(f"{'OK  ' if ok else 'FAIL'} | {label}")
 
-    d = tempfile.mkdtemp()
+    d = _scratch.enter_context(tempfile.TemporaryDirectory())
     x = _os.path.join(d, "fluxo_2025_2026.xlsx")
     wb = Workbook()
     for yi, year in enumerate((2025, 2026)):
@@ -3076,7 +3090,8 @@ def test_round8_spreadsheet_reader():
     return passed == total
 
 
-def test_round9_brain_speed_app():
+@with_scratch
+def test_round9_brain_speed_app(_scratch):
     """Rodada 9: raciocinio por agente, plano enxuto, memoria verificada, funcoes do app."""
     print("\n=== Rodada 9: velocidade, memoria verificada e app ===")
     import inspect
@@ -3207,8 +3222,9 @@ def test_round9_brain_speed_app():
     from desktop.controller import Controller
     ctl = Controller.__new__(Controller)
     ctl.session = Session()
-    with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as f:
-        real = f.name
+    real = os.path.join(_scratch.enter_context(tempfile.TemporaryDirectory()), "anexo.csv")
+    with open(real, "wb"):
+        pass
     check("anexo: so arquivo que existe entra na conversa",
           ctl.attach_files([real, "C:/nao/existe.xlsx"]) == [real] and ctl.session.files == [real])
     run_src = inspect.getsource(Controller._run_inner)

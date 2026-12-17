@@ -114,6 +114,28 @@ def extcode_plan(task: str, session=None) -> Optional[dict]:
     return plan
 
 
+def tool_plan(tool: str, folder: str, prompt: str) -> dict:
+    """/claude ou /codex com a pasta escolhida na caixa: plano direto, com o pedido como foi digitado.
+    Devolve o plano ou {"question": motivo} quando a pasta não serve."""
+    tool = (tool or "").lower()
+    if tool not in NAMES:
+        return {"question": "Diga com qual agente: Claude Code ou Codex."}
+    bad = folder_error(folder)
+    if bad:
+        return {"question": f"{bad} Qual pasta devo usar?"}
+    name, prompt = NAMES[tool], (prompt or "").strip()
+    plan = {"analysis": f"{name} na pasta do projeto (atalho, sem IA)", "skills": [], "fast_path": "extcode",
+            "subtasks": [{"agent": "EXTCODE", "task": f"{name}: {prompt[:120]}", "original_task": prompt,
+                          "params": {"tool": tool, "folder": folder, "prompt": prompt}}]}
+    from core.plan_validator import validate_plan
+    check = validate_plan(prompt, plan)
+    if not check.approved:
+        reasons = "; ".join(str((v.get("msg") if isinstance(v, dict) else v)) for v in (check.violations or [])[:3])
+        return {"question": f"Não posso usar essa pasta: {reasons or 'recusada pelas políticas'}."}
+    plan["validation"] = {"approved": True, "violations": []}
+    return plan
+
+
 class ExtCodeAgent(BaseAgent):
     """Um passo, montado em codigo: ext_code_task(tool, folder, prompt)."""
 

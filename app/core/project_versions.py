@@ -26,7 +26,7 @@ from pathlib import Path, PurePosixPath
 
 # Troca atomica com nova tentativa curta quando o Windows devolve "arquivo em uso" (antivirus/OneDrive segurando o
 # arquivo recem-gravado). Com os.replace puro, edicoes e "desfazer" falhavam de vez em quando sob carga.
-from core.atomic_io import replace_file
+from core.atomic_io import remove_tree, replace_file
 
 _edit_lock = threading.RLock()
 
@@ -177,7 +177,7 @@ def apply_edit(folder: str, files: list, expected_hashes=None) -> dict:
                 manifest['after_hashes'][rel] = hashlib.sha256(entry['content'].encode('utf-8')).hexdigest()
                 Path(full).parent.mkdir(parents=True, exist_ok=True)
                 with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', newline='', delete=False,
-                                                 dir=Path(full).parent, prefix='.ai-farm-stage-') as stream:
+                                                 dir=Path(full).parent, prefix='.creative-aix-stage-') as stream:
                     staged.append((stream.name, full, rel))
                     stream.write(entry['content'])
             (vdir / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
@@ -246,7 +246,7 @@ def _versions(folder: str) -> list[str]:
 
 def _prune(folder: str) -> None:
     for old in _versions(folder)[:-MAX_VERSIONS]:
-        shutil.rmtree(os.path.join(folder, VERSIONS_DIR, old), ignore_errors=True)
+        remove_tree(os.path.join(folder, VERSIONS_DIR, old))
 
 
 def revert_last(folder: str) -> dict:
@@ -284,7 +284,7 @@ def revert_last(folder: str) -> dict:
                 entries.append((dst, current, previous, rel))
             for dst, current, previous, rel in entries:
                 if previous is not None:
-                    with tempfile.NamedTemporaryFile(delete=False, dir=Path(dst).parent, prefix='.ai-farm-undo-') as stream:
+                    with tempfile.NamedTemporaryFile(delete=False, dir=Path(dst).parent, prefix='.creative-aix-undo-') as stream:
                         staged.append(stream.name)
                         stream.write(previous)
                     replace_file(stream.name, dst)
@@ -301,7 +301,7 @@ def revert_last(folder: str) -> dict:
             rollback_errors = []
             for dst, current in reversed(published):
                 try:
-                    with tempfile.NamedTemporaryFile(delete=False, dir=Path(dst).parent, prefix='.ai-farm-undo-') as stream:
+                    with tempfile.NamedTemporaryFile(delete=False, dir=Path(dst).parent, prefix='.creative-aix-undo-') as stream:
                         staged.append(stream.name)
                         stream.write(current)
                     replace_file(stream.name, dst)

@@ -1,4 +1,3 @@
-import copy
 import sys
 import tempfile
 import unittest
@@ -49,6 +48,55 @@ class ArtifactTests(unittest.TestCase):
                 self.assertEqual(wb['Sales']['B4'].value, '=SUM(B2:B3)')
                 self.assertEqual(len(wb['Sales']._charts), 1)
             finally: wb.close()
+
+    def test_chart_leaves_the_total_row_out(self):
+        """Planilha de orçamento real (15/12/2026): a barra "Total" entrava no gráfico e achatava as outras."""
+        from openpyxl import load_workbook
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_workbook(self.workbook(), tmp)
+            wb = load_workbook(result['artifacts']['files'][0])
+            try:
+                series = wb['Sales']._charts[0].series[0]
+                self.assertEqual(series.val.numRef.f, "'Sales'!$B$2:$B$3")
+                self.assertEqual(series.cat.numRef.f, "'Sales'!$A$2:$A$3")
+            finally: wb.close()
+
+    def test_literal_total_becomes_checked_sum_formula(self):
+        """Onda 4 (Data): o total literal do planejador vira =SUM e é conferido contra a soma das células."""
+        from openpyxl import load_workbook
+        rows = [['Categoria', 'Valor (R$)'], ['Aluguel', 1800], ['Mercado', 950], ['Lazer', 400], ['Total', 3000]]
+        manifest = {'name': 'orc', 'sheets': [{'title': 'Orc', 'rows': rows, 'charts': [{'type': 'pie', 'column': 2}]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            result = build_workbook(manifest, tmp)
+            self.assertTrue(result['verified'], result)
+            self.assertEqual(result['evidence']['totals'],
+                             [{'sheet': 'Orc', 'cell': 'B5', 'expected': 3150, 'written': 3000, 'status': 'corrigido'}])
+            self.assertIn('corrigido', result['result'])
+            wb = load_workbook(result['artifacts']['files'][0])
+            try:
+                ws = wb['Orc']
+                self.assertEqual(ws['B5'].value, '=SUM(B2:B4)')
+                self.assertEqual(ws['B2'].number_format, '"R$" #,##0.00')
+                self.assertEqual(type(ws._charts[0]).__name__, 'PieChart')
+            finally: wb.close()
+        self.assertEqual(manifest['sheets'][0]['rows'][-1][1], 3000)     # o manifesto de quem chamou não muda
+
+    def test_correct_total_is_marked_ok_and_text_columns_are_left_alone(self):
+        from core.artifact_builder import reconcile_totals
+        manifest = {'name': 'x', 'sheets': [{'title': 'A', 'rows': [['Item', 'Qtd', 'Obs'], ['a', 2, 'x'], ['b', 3, 'y'],
+                                                                     ['Total', 5, '']]}]}
+        fixed, checks = reconcile_totals(manifest)
+        self.assertEqual(checks, [{'sheet': 'A', 'cell': 'B4', 'expected': 5, 'written': 5, 'status': 'ok'}])
+        self.assertEqual(fixed['sheets'][0]['rows'][-1], ['Total', '=SUM(B2:B3)', ''])
+
+    def test_blank_total_cell_stays_blank_so_unit_prices_are_never_summed(self):
+        """Revisão: a soma de preços unitários não significa nada; só se confere a célula em que o planejador pôs número."""
+        from core.artifact_builder import reconcile_totals
+        manifest = {'name': 'x', 'sheets': [{'title': 'A', 'rows': [
+            ['Item', 'Preço unitário', 'Qtd', 'Valor'], ['a', 10, 2, 20], ['b', 5, 4, 20], ['Total', '', 6, 40]]}]}
+        fixed, checks = reconcile_totals(manifest)
+        self.assertEqual(fixed['sheets'][0]['rows'][-1], ['Total', '', '=SUM(C2:C3)', '=SUM(D2:D3)'])
+        self.assertEqual([c['cell'] for c in checks], ['C4', 'D4'])
 
     def test_external_formulas_and_oversize_rejected(self):
         for formula in ('=HYPERLINK("https://example.com","x")', '=WEBSERVICE("https://example.com")', "='[other.xlsx]Sheet'!A1", '@SUM(A1:A2)', '=SUM(Other!A1:A2)'):

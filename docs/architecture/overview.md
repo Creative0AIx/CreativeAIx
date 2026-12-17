@@ -1,10 +1,23 @@
 # Arquitetura do Creative AIx
 
-Estado revisado em 2026-11-26 (versão `0.1.0-internal`). Um app só: `python app/main.py`.
+Estado revisado em 2026-12-11 (versão `0.1.0-internal`). Um app só: `python app/main.py`.
+
+O [incremento cognitivo de 10/12](cognitive-evolution-2026-12-10.md) registra experiências pessoais com recibos,
+workflow TXT qualificado, confiabilidade do Chat, leitura por snapshot e MCP somente leitura.
+O [fechamento local de 11/12](cognitive-completion-2026-12-11.md) amplia workflows nativos, RSI tipado,
+consentimento por arquivo, janelas documentais e integrações MCP na interface, com limites e dependências externos explícitos.
 
 Incrementos e evidências da evolução operacional: [harness-evolution.md](harness-evolution.md).
 O [observatório cognitivo](cognitive-observatory.md) documenta as regiões 3D, eventos observados, replay e seus limites de evidência.
 O [relatório Master Engineering](master-engineering-validation.md) registra a baseline, o diff candidato e a matriz A01–A18.
+A [evolução integrada de 04/12](CreativeAIx_Integrated_Evolution_Report.md) cobre GraphPatch (C1), retomada convencional (C2), entrega no destino e versões (G7), tempo por fase (C6) e o benchmark de recuperação (G3).
+O [incremento de CLI e qualificação](runtime-completion-2026-12-04.md) registra a entrada declarativa offline, observadores condicionais e os limites da avaliação independente e da liberação produtiva.
+A [consolidação v2](consolidation-runtime-v2-2026-12-04.md) registra replanejamento durável, reconciliação supervisionada, memória/MCP, distribuição autenticada e a validação autorizada do Chromium real.
+O [fechamento dos contratos locais](runtime-final-2026-12-05.md) descreve pós-condições por ferramenta, progresso por efeito, corpus público de 250 casos, ensaios pagos limitados e admissão autenticada da aceitação externa.
+
+A [estabilização de 14/12](stabilization-2026-12-14.md) registra a causa das falhas do smoke na CI, o gate hermético, a baseline e as capacidades invariantes.
+
+Registros históricos (decisões e estado da época; o código atual prevalece): [relatório executivo de 03/12](relatorio-executivo-2026-12-03.md), [handoff da consolidação do runtime](handoff-consolidacao-runtime-2026-12-05.md), [documento para planilha no Maestro](maestro-file-data.md), [contrato original do Segundo Cérebro](second-brain.md) e [decisão sobre a voz em tempo real](voice-on-demand.md).
 
 ## Visão geral
 
@@ -32,7 +45,9 @@ python.exe (Qt / PySide6)
    tenta atalhos sem modelo (`existing_targets`, `extcode_agent`, `vault_plan`, `continue_plan`), plano aprendido
    (`learned_plans`) e abrir/pesquisar do dicionário (`shortcut_open_plan`). Sem nada disso, o pedido vai à
    **Conversa** (`agents/chat_agent.py`): histórico da conversa, ferramentas só de leitura (`core/chat_tools.py`:
-   pastas, arquivos, Cérebro, tarefas), busca na web com fontes e resposta em streaming (`answerDelta`). Ela responde
+   pastas, arquivos incluindo PDF/DOCX/XLSX/PPTX, imagens com `ver_imagem`, Cérebro, tarefas), busca na web com fontes
+   e resposta em streaming (`answerDelta`). O que o app consegue fazer agora vem de `core/capabilities.py` (disponível,
+   não configurado, não autorizado ou não implementado, por sinais reais) e entra no system prompt. Ela responde
    direto, abre um arquivo/pasta pelo caminho exato (`abrir_no_computador`) ou devolve um pedido de ação
    (`executar_no_computador`) ao Maestro. Só pedido novo pode virar ação: pergunta e comentário recebem resposta, sem
    ferramentas de ação. Voz usa a Conversa com resposta curta (`chat.voice`); Simular segue direto ao Maestro.
@@ -81,14 +96,23 @@ A integração entre conversa, visão, resultados e seus limites está em [voice
 | --- | --- | --- |
 | Conversa (pedidos, alvos abertos, pergunta pendente) | `core/session.py` | `context_block()` = últimos 6 pedidos detalhados + `done_log()` com tudo o que foi feito |
 | Histórico de execuções | `desktop/data/history.jsonl` | ignorado pelo git |
-| Segundo cérebro | `vault/` (fábrica) + `Documentos/AI Farm Agent` (pessoal) | `core/brain_store.py`; escrita só na camada pessoal |
+| Segundo cérebro | `vault/` (fábrica) + `Documentos/Creative AIx` (pessoal) | `core/brain_store.py`; escrita só na camada pessoal |
 | Planos aprendidos | `memory/learned_plans.json` | `core/learned_plans.py`: um tipo de pedido com 3 sucessos seguidos e o mesmo plano passa a rodar sem chamar o Maestro; uma falha rebaixa o molde e duas o bloqueiam; políticas e porta de efeitos valem sempre; `learning.autopilot` desliga |
+| Workflows aprendidos | seção `workflows` da mesma loja | `core/learned_workflows.py`: contrato `read-file-v1`, três execuções distintas e dois caminhos de entrada; TTL de 30 dias; versões incompatíveis e falhas suspendem reprodução; sem texto de arquivos ou caminhos concretos persistidos |
+| Experiência episódica | camada pessoal, `40 Execucoes/` | `core/experience.py`: sucesso operacional, objetivo comprovado, recibos, dependências e uso; `Observadas` não equivale a `Sucesso`. Origem fornecida pelo host fora do Markdown permite recuperação apenas na sessão elegível |
 | Preferências e Harness | `core/user_settings.py`, `core/harness.py` | validados por esquema |
 | Documentos entregues (PDF, DOCX, XLSX) | `%LOCALAPPDATA%/CreativeAIx/artifacts/<sessão>/<execução>/<id>/` | `core/document_model.py` (manifesto v2 e renderizadores), `core/document_artifact.py` (registro com recibo SHA-256, acesso só por id e sessão); ver [Entrega A](entrega-a-artifact-engineering.md) |
 | Análise de fontes | leitura local, nada enviado nem executado | `core/source_analysis.py` (mapa, módulos, relações, riscos com arquivo:linha, cobertura), `core/source_report.py`; ver [Entrega B](entrega-b-source-intelligence.md) |
 | Aparência | `app/design/theme.json` → `ui/src/styles/tokens.css` | contraste AA conferido no gate |
 | Papéis de parede gerativos | `ui/src/lib/scenes.ts`, `lib/wallpaper/` | cena → buffer → estilo; ver [wallpapers.md](wallpapers.md) |
 | Panorama do harness (3D, ao vivo) | `core/panorama.py` (`harnessPanorama`), `ui/src/lib/panorama.ts`, `views/lab/HarnessPanorama.tsx` | roteamento (tráfego do histórico, campo `route`), memória dos agentes e evolução (planos aprendidos, hipóteses do Lab); sinais de eventos observados (`cognitiveActivity`), inspeção e replay sem reexecutar efeitos |
+
+## Saída estruturada
+
+Schemas de `output_config.format` são conferidos antes da chamada (`core/ai_client.schema_problems`): palavras que a
+API recusa, objeto sem `additionalProperties: false`, limites de opcionais e uniões e, por regra do projeto, nenhum
+campo opcional dentro de item de array (o documento com 11 opcionais por bloco dava 400 "Schema is too complex").
+Tipos de bloco viram variantes em `anyOf`, todas com campos obrigatórios.
 
 ## Contrato da interface
 

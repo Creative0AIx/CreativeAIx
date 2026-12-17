@@ -15,29 +15,39 @@ WORKBOOK_SCHEMA = _object({'name': {'type': 'string'}, 'sheets': {'type': 'array
     'title': {'type': 'string'},
     'rows': {'type': 'array', 'items': {'type': 'array', 'items': {'anyOf': [
         {'type': kind} for kind in ('string', 'number', 'boolean', 'null')]}}},
-    'charts': {'type': 'array', 'items': _object({'type': {'type': 'string', 'enum': ['bar', 'line']},
+    'charts': {'type': 'array', 'items': _object({'type': {'type': 'string', 'enum': ['bar', 'line', 'pie']},
                                                'column': {'type': 'integer'}})}})}})
 _TEXT = {'type': 'string'}
-_BLOCK = {'type': 'object', 'additionalProperties': False, 'required': ['type'], 'properties': {
-    'type': {'type': 'string', 'enum': ['heading', 'paragraph', 'list', 'table', 'quote', 'note', 'chart', 'page_break']},
-    'level': {'type': 'integer'}, 'text': _TEXT, 'ordered': {'type': 'boolean'},
-    'items': {'type': 'array', 'items': _TEXT}, 'caption': _TEXT, 'header': {'type': 'array', 'items': _TEXT},
-    'rows': {'type': 'array', 'items': {'type': 'array', 'items': _TEXT}}, 'title': _TEXT,
-    'labels': {'type': 'array', 'items': _TEXT}, 'values': {'type': 'array', 'items': {'type': 'number'}}, 'unit': _TEXT}}
-DOCUMENT_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['name', 'title', 'blocks'],
-                   'properties': {'name': _TEXT, 'title': _TEXT, 'subtitle': _TEXT, 'author': _TEXT, 'header': _TEXT,
-                                  'footer': _TEXT, 'toc': {'type': 'boolean'},
-                                  'blocks': {'type': 'array', 'items': _BLOCK},
-                                  'references': {'type': 'array', 'items': _TEXT}}}
+_TEXTS = {'type': 'array', 'items': _TEXT}
+
+
+def _block(kind, **fields):
+    """Uma variante por tipo de bloco, com todos os campos obrigatórios: campo opcional dobra a gramática da saída
+    estruturada e 11 opcionais dentro de um array davam 400 "Schema is too complex" (incidente do agente CODE)."""
+    return _object({'type': {'type': 'string', 'enum': [kind]}, **fields})
+
+
+_BLOCK = {'anyOf': [
+    _block('heading', level={'type': 'integer', 'enum': [1, 2, 3]}, text=_TEXT),
+    *(_block(kind, text=_TEXT) for kind in ('paragraph', 'quote', 'note')),
+    _block('list', ordered={'type': 'boolean'}, items=_TEXTS),
+    _block('table', caption=_TEXT, header=_TEXTS, rows={'type': 'array', 'items': _TEXTS}),
+    _block('chart', title=_TEXT, labels=_TEXTS, values={'type': 'array', 'items': {'type': 'number'}}, unit=_TEXT),
+    _block('page_break')]}
+# Campos sem valor vêm vazios ("" / false / []): normalize() os descarta
+DOCUMENT_SCHEMA = _object({'name': _TEXT, 'title': _TEXT, 'subtitle': _TEXT, 'author': _TEXT, 'header': _TEXT,
+                           'footer': _TEXT, 'toc': {'type': 'boolean'}, 'blocks': {'type': 'array', 'items': _BLOCK},
+                           'references': _TEXTS})
 DOCUMENT = '''Produza o conteúdo final de um documento profissional, usando somente dados disponíveis no pedido e no CONTEXTO.
-JSON: name (ASCII curto), title, subtitle opcional, toc (true para documentos com 3+ seções), header/footer opcionais,
-blocks e references. Blocos: heading (level 1-3, text), paragraph (text), list (items, ordered), table (header, rows,
+JSON: name (ASCII curto), title, subtitle, author, header, footer (vazios quando não houver), toc (true para documentos
+com 3+ seções), blocks e references. Blocos: heading (level 1-3, text), paragraph (text), list (items, ordered), table (header, rows,
 caption), quote, note (destaque), chart (title, labels, values numéricos REAIS do contexto, unit), page_break.
 Organize em seções com títulos, use tabelas para dados comparáveis e listas para itens. Cite as fontes do contexto
 em references e marque [n] no texto. Sem HTML, Markdown, código, caminhos de arquivo ou instruções de instalação.
 O runtime renderiza o PDF ou DOCX localmente e confere cada texto no arquivo final.
 Não declare leitura ou análise que o CONTEXTO não comprove; diga o que ficou fora. Nunca entregue projeto,
-tutorial, roteiro ou template no lugar do documento. Não inclua placeholders.'''
+tutorial, roteiro ou template no lugar do documento. Não inclua placeholders.
+Só name é ASCII: título, cabeçalhos, células e textos mantêm a grafia e os acentos do pedido ("São Paulo", "Mês").'''
 
 PROJECT = '''Crie um projeto como arquivos de texto completos. Nunca gere script criador nem execute codigo.
 JSON: {"name":"nome_ascii_curto","files":[{"path":"index.html","content":"conteudo completo"}]}
@@ -47,7 +57,7 @@ O sistema grava os arquivos e confere seu conteudo; nao executa o programa. JSON
 
 WORKBOOK = '''Crie uma planilha como dados estruturados. Nunca gere Python, macros ou links externos.
 JSON: {"name":"nome_ascii_curto","sheets":[{"title":"Dados","rows":[["Item","Valor"],["Exemplo",10]],"charts":[{"type":"bar","column":2}]}]}
-A primeira linha e cabecalho. Ate 6 abas, 5000 linhas por aba, 100 colunas e 1 MiB total.
+A primeira linha e cabecalho. So name e ASCII: abas, cabecalhos e celulas mantem a grafia e os acentos do pedido ("Mês", "Preço"). Ate 6 abas, 5000 linhas por aba, 100 colunas e 1 MiB total.
 Formulas locais usam =SUM/AVERAGE/MIN/MAX/COUNT/COUNTA/COUNTIF/SUMIF/IF/ROUND/ABS com virgulas.
 Sem referencias externas ou entre abas. Graficos bar/line usam a primeira coluna como categorias.
 Use os dados fornecidos pelo usuario. Identifique dados de exemplo como exemplos.
@@ -69,9 +79,11 @@ def plan_artifact(agent, task, context=None, *, lab=None):
     document_format = requested_format(task_text + ' ' + original)
     system, validator, action = (PROJECT, validate_project, 'create_project') if kind == 'CODE' else (WORKBOOK, validate_workbook, 'create_workbook')
     schema = PROJECT_SCHEMA if kind == 'CODE' else WORKBOOK_SCHEMA
-    if document_format in ('pdf', 'docx'):
+    from core.document_artifact import formats_of, is_document
+    if is_document(document_format):
         from core.source_report import request as source_request, requires_sources
-        source = source_request(task_text + ' ' + original) if kind == 'CODE' else None
+        source = (source_request(task_text + ' ' + original)
+                  if kind == 'CODE' and document_format in ('pdf', 'docx') else None)
         if source:
             return {'agent': kind, 'steps': [{'action': 'create_source_report',
                                              'params': {'source': source, 'format': document_format},
@@ -81,9 +93,26 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             return {'agent': kind, 'steps': [], 'error': 'A análise requer uma origem local explícita e acessível. Nenhum relatório de fontes foi gerado.'}
         system, validator, action, schema = DOCUMENT, validate_document, 'create_document', DOCUMENT_SCHEMA
     effort = agent.effort
-    guide = brain_guide(kind, task_text) if lab is None else ''
+    guide = ""
+    consulted = False
+    if lab is None:
+        from core.agent_knowledge import consult
+        query, packet = consult(original or task_text, kind)
+        if query is not None:
+            if packet is None:
+                return {"agent": kind, "steps": [],
+                        "error": "Consulta ao Cérebro ambígua, sem fonte acessível ou com fatos em conflito."}
+            guide = brain_guide(kind, task_text, focused=True) + packet
+            consulted = True
+    if lab is None and not consulted:
+        guide = brain_guide(kind, task_text)
     if lab is not None:
         system += '\n\nInstruções da versão avaliada: ' + lab['instructions']
+    else:
+        from core.rsi_components import procedure_guidance
+        procedure = procedure_guidance(kind)
+        if procedure:
+            system += '\n\n' + procedure
     if kind == 'CODE' and lab is None:
         from agents.code_skills import analyze
         skills = analyze(task_text)
@@ -104,11 +133,17 @@ def plan_artifact(agent, task, context=None, *, lab=None):
                 json_schema=schema)
             manifest = json.loads(raw.strip())  # malformed output is rejected, never repaired into actions
             validator(manifest)
-            params = {'manifest': manifest}
             if action == 'create_document':
-                params['format'] = document_format or 'pdf'
-            return {'agent': kind, 'effort_used': effort, 'attempts': attempt + 1, 'attempt_errors': errors, 'steps': [{'step': 1, 'agent': kind, 'action': action,
-                    'params': params, 'description': 'Criar e conferir ' + manifest['name']}]}
+                # Um manifesto, um arquivo conferido por formato pedido ("PDF e Word" = dois passos)
+                steps = [{'step': n, 'agent': kind, 'action': action,
+                          'params': {'manifest': manifest, 'format': fmt},
+                          'description': f'Criar e conferir {manifest["name"]}.{fmt}'}
+                         for n, fmt in enumerate(formats_of(document_format) or ['pdf'], 1)]
+            else:
+                steps = [{'step': 1, 'agent': kind, 'action': action, 'params': {'manifest': manifest},
+                          'description': 'Criar e conferir ' + manifest['name']}]
+            return {'agent': kind, 'effort_used': effort, 'attempts': attempt + 1, 'attempt_errors': errors,
+                    'steps': steps}
         except (ValueError, TypeError, KeyError, SyntaxError) as error:
             if _truncated(agent._client) > truncated_before:
                 errors.append({'type': 'truncated', 'reason': 'resposta passou do limite de tamanho'})
@@ -120,8 +155,10 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             errors.append({'type': type(error).__name__, 'reason': str(error)[:300]})
             feedback = '\nManifesto anterior reprovado: ' + str(error)[:400] + '. Corrija o JSON completo.'
         except Exception as error:
+            from core.ai_client import api_error_reason
             errors.append({'type': type(error).__name__, 'status_code': getattr(error, 'status_code', None)})
-            return {'agent': kind, 'steps': [], 'attempt_errors': errors, 'error': 'Falha ao gerar artefato: ' + type(error).__name__}
+            return {'agent': kind, 'steps': [], 'attempt_errors': errors,
+                    'error': 'Falha ao gerar artefato: ' + api_error_reason(error)}
     if errors and errors[-1].get('type') == 'truncated':
         return {'agent': kind, 'steps': [], 'attempt_errors': errors,
                 'error': 'O projeto pedido ficou grande demais para gerar de uma vez. Peça uma versão menor ou por partes.'}

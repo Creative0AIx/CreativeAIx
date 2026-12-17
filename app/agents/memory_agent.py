@@ -37,7 +37,7 @@ import re
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from memory.workflow_store import (
     CURRENT_VALIDATOR_VERSION,
@@ -296,29 +296,23 @@ class MemoryAgent:
         cutoff = datetime.now() - timedelta(days=SUGGEST_WINDOW_DAYS)
         buckets: dict[str, list[datetime]] = {}
 
-        with open(history_file, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    e = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if not (e.get("success") and e.get("goal_verified") is True and e.get("evidence_level") == 4):
-                    continue
-                try:
-                    started = datetime.fromisoformat(e.get("started_at", ""))
-                except ValueError:
-                    continue
-                if started < cutoff:
-                    continue
+        from core.quality_metrics import _rows, latest_by_id
+        # uma execução regravada (mesmo id) conta uma vez
+        for e in latest_by_id(_rows(Path(history_file))):
+            if not (e.get("success") and e.get("goal_verified") is True and e.get("evidence_level") == 4):
+                continue
+            try:
+                started = datetime.fromisoformat(e.get("started_at", ""))
+            except ValueError:
+                continue
+            if started < cutoff:
+                continue
 
-                # Bucket por topic (palavras-tema)
-                topic = tuple(sorted(_extract_topic_words(e.get("task", ""))))
-                if not topic:
-                    continue
-                buckets.setdefault(topic, []).append(started)
+            # Bucket por topic (palavras-tema)
+            topic = tuple(sorted(_extract_topic_words(e.get("task", ""))))
+            if not topic:
+                continue
+            buckets.setdefault(topic, []).append(started)
 
         suggestions = []
         for topic, dates in buckets.items():

@@ -16,10 +16,11 @@ Signal carrega, `True/False` em "runningChanged" ou None em "quickEntry". A casc
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 from desktop.event_bus import bus
 from desktop.controller import Controller
@@ -45,7 +46,10 @@ def _local_path(url: str) -> str:
     return url2pathname(unquote(parsed.path))
 
 
-class BridgeCore:
+from desktop.integration_bridge import IntegrationBridge
+
+
+class BridgeCore(IntegrationBridge):
     """Logica de Bridge sem Qt. Subclasses implementam `_emit` e chamam `_setup_core()`.
 
     Sem `__init__` de proposito: no Bridge (QObject, BridgeCore) o `QObject.__init__` e cooperativo e
@@ -360,6 +364,55 @@ class BridgeCore:
             self._emit("codingStatus", _to_json(data))
         threading.Thread(target=run, daemon=True, name="coding-status").start()
 
+    # ── Configuracoes > Conexoes: conector remoto (rele), gateway local e clientes MCP desta maquina ──
+    def connectionsStatus(self) -> str:
+        """Só leitura, sem segredo: o rele so mostra a URL publica; o segredo de conexao nunca sai do nucleo."""
+        from core.config import get_config
+        from desktop.mcp_relay import load_settings
+        from scripts import install_mcp_clients as clients
+        cfg = get_config()
+        settings = load_settings()
+        relay = getattr(self, "_mcp_relay", None)
+        relay_on = cfg.get("mcp.relay", False) is True
+        relay_state = {"enabled": relay_on, "configured": settings is not None,
+                       "connected": bool(relay is not None and getattr(relay, "connected", False)),
+                       "url": (settings["url"] + "/mcp") if settings else "",
+                       "next": "" if settings else "Publique o relé: python app/scripts/deploy_relay.py "
+                                                   "(precisa de CLOUDFLARE_API_TOKEN no .env)."}
+        if settings and relay_on and not relay_state["connected"]:
+            relay_state["next"] = "O app ainda não conectou ao relé; confira a internet ou rode deploy_relay.py --check."
+        return _to_json({"relay": relay_state,
+                         "gateway": {"enabled": cfg.get("mcp.gateway", False) is True,
+                                     "running": getattr(self, "_mcp_gateway", None) is not None},
+                         "clients": clients.local_status(),
+                         "directory_mode": cfg.get("mcp.generic_tools", True) is False})
+
+    def connectLocalClient(self, client: str, remove: bool) -> str:
+        """Liga (ou desliga) o Creative AIx como servidor MCP num cliente desta máquina. AUTHORITY: nunca pelo MCP."""
+        from scripts import install_mcp_clients as clients
+        try:
+            return _to_json({"ok": True, "message": clients.apply(client, remove=bool(remove))})
+        except ValueError as error:
+            return _to_json({"ok": False, "error": str(error)})
+
+    # ── Rotinas aprendidas (core/learned_plans.py): a pessoa vê, aprova ou esquece ──
+    def learnedPlans(self) -> str:
+        from core.learned_plans import get_learned
+        return _to_json({"entries": get_learned().entries()})
+
+    def learnedPlanApprove(self, key: str) -> str:
+        """Promoção humana de uma rotina candidata. AUTHORITY: só a pessoa, na interface local."""
+        from core.learned_plans import get_learned
+        try:
+            return _to_json({"ok": True, "status": get_learned().approve(str(key or ""))})
+        except (KeyError, ValueError) as error:
+            return _to_json({"ok": False, "error": str(error).strip("'")})
+
+    def learnedPlanForget(self, key: str) -> str:
+        """Esquece uma rotina (o app volta a planejar com o modelo). AUTHORITY."""
+        from core.learned_plans import get_learned
+        return _to_json({"ok": bool(get_learned().forget(str(key or "")))})
+
     # ── Papeis de parede (core/wallpapers.py): catalogo com credito + importados na camada pessoal ──
     def wallpapersList(self) -> str:
         from core import wallpapers
@@ -583,12 +636,54 @@ class BridgeCore:
                              "goal_verified": task.get("goal_verified", False), "outcome": task.get("outcome"),
                              "evidence_level": task.get("evidence_level"),
                              "steps": [{"step": s.get("step"), "action": s.get("action", ""), "description": clean(s.get("description")),
+                                        "requirements": [{"label": clean(c.get("label")), "state": c["state"],
+                                                          "detail": clean(c.get("detail"))}
+                                                         for c in s.get("requirements", [])
+                                                         if c.get("state") in ("proved", "refuted", "unknown")],
                                         "ok": s["ok"], "complete": s.get("complete"), "outcome": s.get("outcome"), "verified": bool(s.get("verified"))} for s in steps],
                              "evidence": [{"step": e.get("step"), "result": clean(e.get("result")), "verified": e.get("verified")}
                                           for e in task["evidence"]][:40],
                              "error": clean(task.get("error"))})
         except Exception as e:
             return _to_json({"ok": False, "error": f"Registro indisponível: {type(e).__name__}"})
+
+    def artifactPreview(self, artifact_id: str) -> str:
+        """Pré-visualização local de um documento DESTA conversa (PDF: 1ª página em PNG; outros: texto)."""
+        try:
+            from core.document_artifact import preview
+            return _to_json({"ok": True, **preview(str(artifact_id or ""), self._controller.session.id)})
+        except Exception as e:
+            return _to_json({"ok": False, "error": "Pré-visualização indisponível."
+                             if not isinstance(e, ValueError) else str(e)[:200]})
+
+    def interruptedTasks(self) -> str:
+        """Pedidos convencionais interrompidos (o app caiu): o que a retomada faria, sem executar nada."""
+        try:
+            import mcp_server
+            from core.conventional_resume import analyze, command
+            from core.task_ledger import get_ledger
+            ledger = get_ledger()
+            rows = []
+            for task_id in reversed(ledger.task_ids()):
+                if len(rows) >= 10:
+                    break
+                task = ledger.load(task_id)
+                if task.get("state") != "interrupted" or task.get("dry_run"):
+                    continue
+                plan = analyze(ledger, task_id)
+                paused = task.get("file_pause")
+                summary = plan.summary()
+                if paused and plan.resumable:
+                    summary = (f'{paused["completed"]} de {paused["total"]} passos conferidos nesta sequência. '
+                               'Retome na mesma conversa.')
+                if plan.reason.startswith("Esta tarefa já foi retomada"):
+                    continue
+                rows.append({"id": task_id, "goal": mcp_server._clean(str(task.get("goal") or ""))[:200],
+                             "paused": bool(paused), "resumable": plan.resumable, "summary": summary[:300],
+                             "command": command(task_id) if plan.resumable else ""})
+            return _to_json({"ok": True, "items": rows})
+        except Exception as e:
+            return _to_json({"ok": False, "items": [], "error": f"Registro indisponível: {type(e).__name__}"})
 
     # ── AI Research Lab (core/lab.py) ──
     LAB_BUDGET_MAX = 5.0          # maior limite de custo estimado que a pessoa pode indicar
@@ -942,8 +1037,8 @@ class BridgeCore:
     def creatorDiscard(self, pid: str) -> None:
         try:
             self._creator().discard(pid)
-        except Exception:
-            pass
+        except Exception:                      # contrato devolve null: a falha fica no log, não some
+            logging.getLogger("bridge").warning("Descarte da proposta %s falhou", pid, exc_info=True)
 
     def suggestionsList(self) -> str:
         return self._brain_call(lambda: {"items": self._brain().suggestions.pending()})
@@ -1058,6 +1153,7 @@ class BridgeCore:
         m = {
             "phase":              self._on_phase,
             "plan_ready":         lambda p: self._emit("planReady", _to_json(p)),
+            "plan_patched":       lambda p: self._emit("planPatched", _to_json(p)),
             "cognitive_activity": lambda p: self._emit("cognitiveActivity", _to_json(p)),
             "step_start":         lambda p: self._emit("stepStart", _to_json(p)),
             "step_done":          lambda p: self._emit("stepDone", _to_json(p)),
@@ -1179,8 +1275,20 @@ class BridgeCore:
             self._on_execution_finished({"success": False, "status": "rejected"})
 
     def executeTask(self, task: str, dry_run: bool, generate_report: bool) -> None:
-        self._controller.execute_task(task, dry_run=dry_run,
-                                      generate_report=generate_report)
+        # Configurações > Conversa: com o Claude (ou o Codex) como cérebro, todo pedido digitado vai à CLI da pessoa,
+        # como o /claude sem pasta; o app não chama modelo pela API.
+        from core.user_settings import chat_tool
+        self._controller.execute_task(task, dry_run=dry_run, generate_report=generate_report, tool=chat_tool())
+
+    def executeWithTool(self, task: str, tool: str, folder: str, dry_run: bool, generate_report: bool) -> None:
+        """/claude ou /codex: o pedido vai como foi digitado; ferramenta e pasta seguem à parte."""
+        tool = (tool or "").lower().strip()
+        if tool not in ("claude", "codex"):
+            from desktop.event_bus import bus
+            bus.emit("error", {"msg": "Ferramenta desconhecida."})
+            return
+        self._controller.execute_task(task, dry_run=dry_run, generate_report=generate_report,
+                                      tool=tool, folder=(folder or "").strip())
 
     def _voice_ctl(self):
         if self._voice is None:
@@ -1211,6 +1319,9 @@ class BridgeCore:
     def newSession(self) -> None:
         self._controller.new_session()
 
+    def pauseFileTask(self) -> bool:
+        return self._controller.request_file_pause()
+
     def forceStop(self) -> None:
         self._controller.force_stop()
 
@@ -1233,4 +1344,32 @@ class BridgeCore:
         return _to_json({
             "items": items[:200],
             "stats": history_store.stats(items),
+            "profiles": _model_profiles(items),
         })
+
+    def replayExecution(self, entry_id: str) -> str:
+        """Replay cognitivo de uma execução do histórico: decisões do host refeitas sem efeito, e intervenções."""
+        from core.cognitive_replay import interventions, replay
+        entry = next((e for e in history_store.list_all(limit=None) if e.get("id") == entry_id), None)
+        if entry is None:
+            return _to_json({"ok": False, "error": "Execução não encontrada no histórico."})
+        try:
+            from core.failure_origin import origin
+            return _to_json({"ok": True, "replay": replay(entry), "interventions": interventions(entry),
+                             "origin": origin(entry)})
+        except Exception as error:                   # replay é leitura: falha vira mensagem, nunca ação
+            return _to_json({"ok": False, "error": f"Replay indisponível ({type(error).__name__})."})
+
+    def replayFidelity(self) -> str:
+        """Replay sem mudança contra o histórico inteiro: quantas rotas gravadas ele reproduz."""
+        from core.cognitive_replay import fidelity
+        return _to_json(fidelity(history_store.list_all(limit=None)))
+
+
+def _model_profiles(items):
+    """Custo por pedido verificado e tempo por modelo, medidos no histórico (painel Desempenho)."""
+    try:
+        from core.model_profiles import profiles
+        return profiles(items)
+    except Exception:
+        return []

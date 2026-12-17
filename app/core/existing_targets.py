@@ -18,11 +18,15 @@ from pathlib import Path
 from typing import Optional
 
 from core.lexicon import norm
-from core.paths import EXECUTABLE_EXT, OPEN_REFUSED_EXT, _ALIASES, is_open_folder_request, known_folder
+from core.paths import EXECUTABLE_EXT, OPEN_REFUSED_EXT, launch_extension, _ALIASES, is_open_folder_request, known_folder
 
 _OPEN = re.compile(r"\b(?:abr\w*|abre|mostr\w*|ver|veja|exib\w*|acess\w*|entr\w*|rod\w*|execut\w*|traz\w*|traga|"
                    r"volt\w*|clic\w*|cliqu\w*)\b")
 _COMPOUND = re.compile(r"\b(?:e depois|e tambem|depois disso|em seguida)\b")
+# Pedido de criar ("crie um site que abre direto no navegador em C:\...\novo"): o "abre" descreve o resultado, não
+# pede para abrir algo que existe. Antes a pasta nova virava "Não encontrei a pasta" em loop (teste de 15/12/2026).
+_CREATE = re.compile(r"\b(?:cri[aeo]\w*|fa[cz]a|faz(?:er)?|ger[ae]\w*|mont[ae]\w*|desenvolv\w*|constru\w*|elabor\w*|"
+                     r"produz\w*|escrev\w*|program\w*)\b")
 _PROJECT_FOLDER = re.compile(r"\bpasta\s+(?:d[oa]s?\s+)?(?:arquivos\s+)?(?:d[oa]\s+|desse\s+|deste\s+)?(?:projeto|site)\b|"
                              r"\bpasta\s+(?:que\s+)?(?:voce\s+)?(?:criou|gerou|fez)\b")
 _DIRECT_FOLDER = re.compile(r"""^\s*(?:por favor[:,]?\s+)?(?:abra|abre|abrir|mostre|acessar|acesse)\s+
@@ -126,7 +130,13 @@ def _folder_for(task: str, project: Optional[str]) -> tuple:
     folder = _cited_folder(task)
     if folder:
         return folder, None
-    return None, f"Não encontrei a pasta {raw.strip()}. Confere o caminho para eu abrir a certa?"
+    return None, f"Não encontrei a pasta {_shown(raw)}. Confere o caminho para eu abrir a certa?"
+
+
+def _shown(raw: str) -> str:
+    """O caminho para a pergunta, sem o resto da frase que o extrator levou junto ("C:\\x\\site (index.html,
+    ...). Confere o caminho..." repetia a pergunta inteira dentro dela mesma)."""
+    return re.split(r"\s+\((?![0-9]+\))|[;,]\s|\.\s|\s+-\s", raw.strip(), maxsplit=1)[0].rstrip(" .")
 
 
 def _project_folder(session) -> Optional[str]:
@@ -230,7 +240,11 @@ def _by_time(parent: str, hour: int, minute: Optional[int]) -> tuple:
 def existing_plan(task: str, session=None) -> Optional[dict]:
     """Plano direto para abrir algo que existe, uma pergunta com opcoes reais, ou None (segue o fluxo normal)."""
     n = norm(task or "")
-    if not _OPEN.search(n) or _COMPOUND.search(n):
+    opened = _OPEN.search(n)
+    if not opened or _COMPOUND.search(n):
+        return None
+    created = _CREATE.search(n)
+    if created and created.start() < opened.start():      # "crie ... que abre": criar; "abra o site que criou": abrir
         return None
     project = _project_folder(session)
 
@@ -339,7 +353,7 @@ def existing_steps(existing: dict) -> list:
     action = existing.get("action")
     if action == "open_path":
         path = str(existing.get("path") or "")
-        if not os.path.exists(path) or os.path.splitext(path)[1].lower() in OPEN_REFUSED_EXT:
+        if not os.path.exists(path) or launch_extension(path) in OPEN_REFUSED_EXT:
             return []
         return [{"step": 1, "action": "open_path", "params": {"path": path},
                  "description": f"Abrir {os.path.basename(path) or path}", "agent": "DESKTOP"}]
@@ -347,7 +361,7 @@ def existing_steps(existing: dict) -> list:
         path = str(existing.get("path") or "")
         if not os.path.isdir(path) and not os.path.isfile(path):
             return []
-        if os.path.splitext(path)[1].lower() in EXECUTABLE_EXT:
+        if launch_extension(path) in EXECUTABLE_EXT:
             return []
         return [{"step": 1, "action": "open_in_editor", "params": {"path": path},
                  "description": f"Abrir {os.path.basename(path.rstrip(os.sep)) or path} no VS Code", "agent": "DESKTOP"}]

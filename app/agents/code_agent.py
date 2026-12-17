@@ -29,20 +29,10 @@ import re
 from typing import Optional
 
 from agents.base_agent import BaseAgent
-from agents.code_skills import analyze
 from agents.code_prompts import build_system_prompt, build_user_message
 from agents.code_validators import validate_all
-from agents.code_planner import make_plan, format_plan_for_generator
 from core.config import get_config
 from core.json_validator import safe_parse
-
-
-# Tipos de projeto que SE BENEFICIAM do planner (multi-arquivo).
-# Para static_site / python_script simples, o planner so adiciona latencia.
-_PLANNER_TARGETS = {
-    "python_cli", "rest_api", "fullstack_web", "python_gui",
-    "python_game", "python_data", "python_bot", "interactive_site",
-}
 
 
 USERNAME = getpass.getuser()
@@ -98,7 +88,10 @@ _CREATE = (r"\b(?:cri\w*|fa[cz]\w*|fizer|ger[ae]\w*|mont\w*|desenvolv\w*|constru
            r"implement\w*|novo|nova|preciso de um|quero um|landing)\b")
 _CHANGE = (_CREATE[:-3] + r"|alter\w*|mud\w*|adicion\w*|acrescent\w*|corrig\w*|consert\w*|troc\w*|remov\w*|tir\w*|"
            r"ajust\w*|melhor\w*|coloc\w*|bot\w*|inclu\w*|atualiz\w*|edit\w*|refator\w*|substitu\w*|deix\w*|"
-           r"aument\w*|diminu\w*|traduz\w*|aplic\w*|insir\w*|pon\w*)\b")
+           r"aument\w*|diminu\w*|traduz\w*|aplic\w*|insir\w*|pon\w*|"
+           # Continuação e acabamento ("continuar criando o site" virou "continuar e aprimorar o site" e era recusado)
+           r"continu\w*|aprimor\w*|termin\w*|finaliz\w*|complet\w*|expand\w*|evolu\w*|refin\w*|otimiz\w*|"
+           r"estiliz\w*|redesenh\w*|reescrev\w*|refa[cz]\w*|incremen\w*|enriquec\w*|polir|pul[ae]\w*)\b")
 NOT_A_CODE_CHANGE = ("Não criei nem alterei nada: o agente de código só cria ou altera projetos. Para ver o resultado, "
                      "peça para abrir o site no navegador ou a pasta do projeto.")
 
@@ -119,7 +112,8 @@ class CodeAgent(BaseAgent):
     def plan(self, task, context=None):
         from core.document_artifact import requested_format
         said = f"{self._extract_original_task(task) or ''} {self._extract_task_text(task)}"
-        if requested_format(said) in ('pdf', 'docx'):
+        from core.document_artifact import is_document
+        if is_document(requested_format(said)):
             from agents.artifact_planner import plan_artifact
             return plan_artifact(self, task, context)
         params = task.get('params', {}) if isinstance(task, dict) else {}
@@ -437,3 +431,8 @@ def _looks_like_inline_program(code: str) -> tuple[bool, str]:
         m = _re.search(r"detectei ([A-Z][\w/.]+ ?[\w/.]*)", motivo)
     label = m.group(1) if m else "inline"
     return True, label
+
+def verify_inventory_markdown(spec, path):
+    """Verify the exact ordered list in the rendered inventory."""
+    from core.document_formats import read_md
+    return read_md(path).splitlines() == ["# Inventário", "", *("- " + name for name in spec.names)]

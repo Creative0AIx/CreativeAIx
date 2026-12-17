@@ -30,7 +30,8 @@ import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 
-WORKFLOWS_DIR = Path(__file__).resolve().parent / "workflows"
+from core.runtime_paths import state_path
+WORKFLOWS_DIR = state_path('memory/workflows', Path(__file__).resolve().parent / "workflows")
 QUARANTINE_DIR = WORKFLOWS_DIR / ".corrupted"
 
 # v6: formato de rota. Arquivos com versao menor sao ignorados no lookup
@@ -225,13 +226,6 @@ def _record_outcome(task_description: str, subtasks: list, success: bool) -> dic
     _write_atomic(path, entry)
     _evict_if_needed()
     return entry
-
-
-def save_workflow(task_description, subtasks, agent=None, success=True):
-    """Compat v5: agora grava a rota das subtasks (agent e ignorado)."""
-    if not isinstance(subtasks, list) or not subtasks or not isinstance(subtasks[0], dict):
-        return {}
-    return record_outcome(task_description, subtasks, success)
 
 
 def _similarity(task_tags: set, task_topic: set, task_tokens: set, wf: dict) -> float:

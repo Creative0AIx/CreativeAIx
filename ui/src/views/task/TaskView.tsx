@@ -10,33 +10,56 @@ const Prose = lazy(() => import("../../components/Prose").then((m) => ({ default
 import { phaseIndex, usageLine, type Step, type TaskState, type Turn } from "../../lib/taskStore";
 import { ICONS } from "../../lib/icons.gen";
 import { Composer, type ComposerOptions } from "./Composer";
+import { TaskInsights } from "./TaskInsights";
+import { CopyButton } from "../../components/CopyButton";
+import { MessageDraftActions, type DraftMode } from "../../components/MessageDraftActions";
 
 // Panorama do harness ao vivo (Lab): carrega so quando aberto, fora do pacote principal da conversa
 const LivePanorama = lazy(() => import("../lab/HarnessPanorama").then((m) => ({ default: m.LivePanorama })));
 const PANORAMA_KEY = "creative-aix.live-panorama";
 
-/** A conversa com o panorama do harness ao lado (abre e fecha pelo botao; a escolha fica salva). */
+/** A conversa com um painel ao lado: Desempenho (tempo, custo, contexto) ou o Panorama do harness ao vivo.
+ *  Abre e fecha pelos botoes; a escolha fica salva. */
+type Aside = "" | "desempenho" | "panorama";
+
 function WithPanorama({ children }: { children: React.ReactNode }) {
-  const [open, setOpen] = useState(() => {
-    try { return localStorage.getItem(PANORAMA_KEY) === "1"; } catch { return false; }
+  const s = useTask();
+  const [aside, setAside] = useState<Aside>(() => {
+    try {
+      const v = localStorage.getItem(PANORAMA_KEY);
+      return v === "1" || v === "panorama" ? "panorama" : v === "desempenho" ? "desempenho" : "";
+    } catch { return ""; }
   });
-  const toggle = () => setOpen((v) => {
-    try { localStorage.setItem(PANORAMA_KEY, v ? "0" : "1"); } catch { /* sem armazenamento: so nesta sessao */ }
-    return !v;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {                                   // relogio so enquanto o painel de desempenho mede um pedido
+    if (aside !== "desempenho" || !s.busy) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [aside, s.busy]);
+  const toggle = (which: Exclude<Aside, "">) => setAside((v) => {
+    const next = v === which ? "" : which;
+    try { localStorage.setItem(PANORAMA_KEY, next || "0"); } catch { /* sem armazenamento: so nesta sessao */ }
+    return next;
   });
   return (
     <div className="task-split">
       <div className="task-split-main">
-        <button type="button" className="task-panorama-toggle" aria-pressed={open} onClick={toggle}
-          title={open ? "Fechar o panorama do harness" : "Ver o harness trabalhando ao vivo"}>
-          <Icon name="layers" size={14} /> <span>Panorama</span>
-        </button>
+        <div className="task-aside-tabs">
+          <button type="button" className="task-panorama-toggle" aria-pressed={aside === "desempenho"} onClick={() => toggle("desempenho")}
+            title={aside === "desempenho" ? "Fechar o desempenho" : "Ver tempo, custo, modelo e contexto do pedido"}>
+            <Icon name="chart" size={14} /> <span>Desempenho</span>
+          </button>
+          <button type="button" className="task-panorama-toggle" aria-pressed={aside === "panorama"} onClick={() => toggle("panorama")}
+            title={aside === "panorama" ? "Fechar o panorama do harness" : "Ver o harness trabalhando ao vivo"}>
+            <Icon name="layers" size={14} /> <span>Panorama</span>
+          </button>
+        </div>
         {children}
       </div>
-      {open && (
-        <aside className="task-split-aside" aria-label="Panorama do harness ao vivo">
+      {aside && (
+        <aside className="task-split-aside" aria-label={aside === "panorama" ? "Panorama do harness ao vivo" : "Desempenho e contexto"}>
           <Suspense fallback={<div className="h-full w-full animate-pulse rounded-[14px] bg-chip" />}>
-            <LivePanorama />
+            {aside === "panorama" ? <LivePanorama /> : <TaskInsights s={s} now={now} />}
           </Suspense>
         </aside>
       )}
@@ -57,7 +80,8 @@ const SUGGESTIONS: Array<{ icon: IconName; text: string }> = [
 export function startTask(raw: string, opts: ComposerOptions, heard?: string) {
   const text = raw.trim();
   dispatchTask({ type: "start", text, heard, dryRun: opts.dryRun, now: Date.now() });
-  void core().call("executeTask", text, opts.dryRun, opts.report);
+  if (opts.tool) void core().call("executeWithTool", text, opts.tool, opts.folder || "", opts.dryRun, opts.report);
+  else void core().call("executeTask", text, opts.dryRun, opts.report);
 }
 
 interface DevMode {
@@ -76,9 +100,22 @@ const iconOr = (name: unknown, fallback: IconName): IconName => (typeof name ===
 export function TaskView({ dev }: { dev?: DevMode } = {}) {
   const s = useTask();
   const [prefill, setPrefill] = useState<{ text: string; at: number } | null>(null);
+  const [draftNotice, setDraftNotice] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   const idle = s.status === "idle";
   const hasConversation = s.turns.length > 0;
+  const prepareDraft = (text: string, mode: DraftMode) => {
+    if (s.busy) return;
+    setPrefill({ text, at: Date.now() });
+    setDraftNotice(mode === "edit"
+      ? "Edite o texto abaixo e envie para criar um novo pedido. O histórico e os efeitos anteriores serão preservados."
+      : "Pedido carregado como rascunho. Confira antes de enviar: operações anteriores não serão desfeitas nem repetidas automaticamente.");
+  };
+  const submitDraft = (text: string, options: ComposerOptions) => {
+    setPrefill(null);
+    setDraftNotice("");
+    return startTask(text, options);
+  };
 
   // Acompanha a resposta enquanto ela e escrita (streamText cresce a cada trecho)
   useEffect(() => {
@@ -101,7 +138,7 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
             </p>
           </div>
           <div>
-            <Composer home running={false} onSubmit={(t, o) => startTask(t, o)} autoFocus prefill={prefill} placeholder="Escreva um pedido ou digite / para selecionar um agente" />
+            <Composer home running={false} onSubmit={submitDraft} autoFocus prefill={prefill} placeholder="Escreva um pedido ou digite / para selecionar um agente" />
           </div>
           <div className="chat-examples mt-5 flex flex-wrap justify-center gap-2">
             {[
@@ -150,19 +187,21 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
       <div className="flex-1 overflow-y-auto px-6">
         <div className="mx-auto flex max-w-[760px] flex-col gap-7 pb-10 pt-14">
           {s.turns.map((t, i) => (
-            <TurnView key={i} turn={t} />
+            <TurnView key={i} turn={t} busy={s.busy} onDraft={prepareDraft} />
           ))}
-          {!idle && <Current s={s} />}
+          {!idle && <Current s={s} onDraft={prepareDraft} />}
           <div ref={bottom} />
         </div>
       </div>
       <div className="relative px-6 pb-5 pt-2">
         <div className="mx-auto max-w-[760px]">
+          {draftNotice && <p role="status" className="mb-2 text-xs text-fg-muted">{draftNotice}</p>}
           <Composer
             running={s.busy}
             placeholder={s.status === "clarify" ? "Responda à pergunta..." : "Peça mais alguma coisa..."}
-            onSubmit={(t, o) => startTask(t, o)}
+            onSubmit={submitDraft}
             autoFocus
+            prefill={prefill}
           />
         </div>
       </div>
@@ -207,16 +246,20 @@ function BrandDot() {
 /** Resposta do assistente em Markdown (listas, codigo, tabelas); links abrem fora pelo host. */
 function Answer({ markdown }: { markdown: string }) {
   return (
+    <div className="min-w-0">
     <Suspense fallback={<p className="select-text whitespace-pre-wrap">{markdown}</p>}>
       <Prose markdown={markdown} className="prose-chat" onLink={(href) => void openExternal(href)} />
     </Suspense>
+    <div className="mt-2 flex justify-end"><CopyButton text={markdown} label="Copiar resposta" /></div>
+    </div>
   );
 }
 
-function TurnView({ turn }: { turn: Turn }) {
+function TurnView({ turn, busy, onDraft }: { turn: Turn; busy: boolean; onDraft: (text: string, mode: DraftMode) => void }) {
   return (
     <div className="flex flex-col gap-3">
       <UserBubble text={turn.said} sub={turn.resolved ? `Entendi: ${turn.resolved}` : undefined} />
+      <MessageDraftActions text={turn.said} disabled={busy} onDraft={onDraft} />
       {turn.summary && (
         <Assistant status={TURN_STATUS[turn.status] ?? "ok"}>
           <Answer markdown={turn.summary} />
@@ -227,7 +270,7 @@ function TurnView({ turn }: { turn: Turn }) {
   );
 }
 
-function Current({ s }: { s: TaskState }) {
+function Current({ s, onDraft }: { s: TaskState; onDraft: (text: string, mode: DraftMode) => void }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     if (!s.busy) return;
@@ -242,6 +285,7 @@ function Current({ s }: { s: TaskState }) {
         text={s.task}
         sub={[s.heardText && `Ouvi: “${s.heardText}”`, s.resolvedText && `Entendi: ${s.resolvedText}`].filter(Boolean).join(" · ") || undefined}
       />
+      <MessageDraftActions text={s.task} disabled={s.busy} onDraft={onDraft} />
       <Assistant>
         <div className="flex flex-col gap-3">
           <PhaseStepper index={phaseIndex(s)} busy={s.busy} msg={s.phaseMsg} dryRun={s.dryRun} />
@@ -409,13 +453,41 @@ function Outcome({ s }: { s: TaskState }) {
   );
 }
 
+interface Preview {
+  ok: boolean;
+  kind?: "image" | "text";
+  data?: string;
+  pages?: number;
+  text?: string;
+  clipped?: boolean;
+  error?: string;
+}
+
 function DocumentCard({ document }: { document: { artifact_id: string; name: string; mime: string; size: number } }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const togglePreview = async () => {
+    if (preview) {
+      setPreview(null);
+      return;
+    }
+    setBusy(true);
+    try {
+      const raw = await core().call("artifactPreview", document.artifact_id);
+      const p = (typeof raw === "string" ? JSON.parse(raw) : raw) as Preview;
+      setPreview(p?.ok ? p : { ok: false, error: p?.error || "Pré-visualização indisponível." });
+    } catch {
+      setPreview({ ok: false, error: "Pré-visualização indisponível." });
+    } finally {
+      setBusy(false);
+    }
+  };
   useEffect(() => {
     let active = true;
     setAvailable(null);
+    setPreview(null);
     void core().call("checkArtifact", document.artifact_id).then(
       (valid) => { if (active) setAvailable(valid); },
       () => { if (active) setAvailable(false); });
@@ -442,7 +514,22 @@ function DocumentCard({ document }: { document: { artifact_id: string; name: str
     <div className="mt-2 flex gap-3">
       <button type="button" aria-label={"Abrir " + document.name} disabled={busy || available !== true} onClick={() => void act("openArtifact")}>Abrir</button>
       <button type="button" aria-label={"Salvar cópia de " + document.name} disabled={busy || available !== true} onClick={() => void act("saveArtifact")}>Salvar cópia</button>
+      <button type="button" aria-expanded={preview !== null} aria-label={"Pré-visualizar " + document.name}
+        disabled={busy || available !== true} onClick={() => void togglePreview()}>
+        {preview ? "Fechar prévia" : "Pré-visualizar"}
+      </button>
     </div>
+    {preview && !preview.ok && <p role="status" className="mt-2 text-fg-muted">{preview.error}</p>}
+    {preview?.ok && preview.kind === "image" && /^[A-Za-z0-9+/=]+$/.test(preview.data ?? "") && (
+      <img className="mt-2 max-h-[480px] w-full rounded-r2 border border-edge bg-white object-contain object-top"
+        alt={`Primeira página de ${document.name}${preview.pages ? ` (de ${preview.pages})` : ""}`}
+        src={`data:image/png;base64,${preview.data}`} />
+    )}
+    {preview?.ok && preview.kind === "text" && (
+      <pre className="mt-2 max-h-[320px] overflow-auto whitespace-pre-wrap rounded-r2 border border-edge p-2 text-xs text-fg-muted">
+        {preview.text}{preview.clipped ? "\n…" : ""}
+      </pre>
+    )}
     {error && <p role="status">{error}</p>}
     {available === false && <p role="status">Documento indisponível nesta conversa.</p>}
   </div>;

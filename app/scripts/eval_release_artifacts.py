@@ -4,9 +4,7 @@ Explicit --allow-live is required because calls incur provider cost. Fixed fixtu
 three trials by default. These results do not measure general assistant capability.
 """
 import argparse
-import hashlib
 import json
-import os
 import sys
 import tempfile
 import time
@@ -62,7 +60,7 @@ def main():
                 if not plan.get('steps'):
                     row['error'] = plan.get('error', 'sem passos')
                 else:
-                    with tempfile.TemporaryDirectory(prefix='ai-farm-eval-') as tmp:
+                    with tempfile.TemporaryDirectory(prefix='creative-aix-eval-') as tmp:
                         manifest = plan['steps'][0]['params']['manifest']
                         if kind == 'CODE':
                             result = build_project(manifest, tmp)

@@ -2,7 +2,7 @@
 Ampliacao 4x por IA (Real-ESRGAN x4plus, exportacao ONNX oficial da Qualcomm AI Hub, licenca BSD-3)
 para os papeis de parede. Roda no computador (onnxruntime, CPU); nada sai da maquina.
 
-O modelo fica FORA do repositorio, em %LOCALAPPDATA%/AI Farm Agent/models/real-esrgan/ (67 MB). Sem ele,
+O modelo fica FORA do repositorio, em %LOCALAPPDATA%/Creative AIx/models/real-esrgan/ (67 MB). Sem ele,
 available() = False e core/wallpapers.py usa a ampliacao pictorica (core/painterly.py).
 
 A rede recebe blocos fixos de 128x128 (0..1, NCHW) e devolve 512x512. A imagem e cortada em blocos
@@ -23,7 +23,8 @@ OVERLAP = 8            # sobreposicao por lado (px de entrada): menos blocos, co
 
 
 def model_path() -> Optional[Path]:
-    base = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "AI Farm Agent" / "models" / "real-esrgan" / "model"
+    from core.product_paths import local_home
+    base = local_home() / "models" / "real-esrgan" / "model"
     found = sorted(base.rglob("real_esrgan_x4plus.onnx")) if base.is_dir() else []
     return found[0] if found else None
 

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main, desenvolvimento, "feat/**"]
   pull_request:
 
 permissions:
@@ -18,10 +18,13 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: app/requirements-windows-py311.lock.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Install reviewed Windows environment
         run: python -m pip install -r app/requirements-windows-py311.lock.txt
-      - name: Release code gate (no model calls or personal desktop actions)
-        run: python app/scripts/check_release.py --code-only
+      - name: Require MAIN_READY (no model calls or personal desktop actions)
+        run: python app/scripts/check_release.py
       - name: Audit installed dependencies
         run: |
           python -m pip install pip-audit==2.10.1
@@ -73,3 +76,14 @@ jobs:
         run: npm run build:check
       - name: Build frontend
         run: npx vite build
+
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test relay
+        working-directory: relay
+        run: npm test

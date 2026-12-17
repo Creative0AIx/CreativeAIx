@@ -17,14 +17,14 @@ contagens historicas. O manifesto versionado registra origem, motivo e substitut
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from typing import Optional
 
 MATCH = 0.3
 REFS = "30 Tarefas de referencia"
-ARCHIVE = Path(__file__).resolve().parent.parent / "memory" / "vault_arquivo" / "hipoteses"
+from core.runtime_paths import state_path
+ARCHIVE = state_path("memory/vault_arquivo/hipoteses", Path(__file__).resolve().parent.parent / "memory" / "vault_arquivo" / "hipoteses")
 HISTORY = Path(__file__).resolve().parent.parent / "desktop" / "data" / "history.jsonl"
 
 
@@ -107,11 +107,8 @@ def verify_all(vault: Path, history: Path = HISTORY, apply: bool = False, archiv
     from core.vault_curation import retired_reference_paths
     excluded = retired_reference_paths(vault)
     runs = []
-    for line in history.read_text(encoding="utf-8").splitlines() if history.is_file() else []:
-        try:
-            r = json.loads(line)
-        except ValueError:
-            continue
+    from core.quality_metrics import _rows, latest_by_id
+    for r in latest_by_id(_rows(history)):      # execução regravada (mesmo id) conta uma vez
         if r.get("dry_run") or not r.get("subtasks"):
             continue
         toks, agents = _run_key(r)

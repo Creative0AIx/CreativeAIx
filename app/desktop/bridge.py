@@ -24,6 +24,7 @@ class Bridge(QObject, BridgeCore):
     # ── sinais 1-pra-1 com os eventos do EventBus ────────────────────
     phaseChanged       = Signal(str)
     planReady          = Signal(str)
+    planPatched        = Signal(str)   # GraphPatch aplicado no meio da execução ({reason, ops, run_id})
     stepStart          = Signal(str)
     stepDone           = Signal(str)
     apiUsage           = Signal(str)
@@ -175,6 +176,58 @@ class Bridge(QObject, BridgeCore):
     def attachFiles(self, payload: str) -> str:
         return BridgeCore.attachFiles(self, payload)
 
+    @Slot(result=str)
+    def mcpClients(self) -> str:
+        return BridgeCore.mcpClients(self)
+
+    @Slot(str, result=str)
+    def rsiCreateTypedCandidate(self, payload: str) -> str:
+        return BridgeCore.rsiCreateTypedCandidate(self, payload)
+
+    @Slot(result=str)
+    def mcpConnectionTemplates(self) -> str:
+        return BridgeCore.mcpConnectionTemplates(self)
+
+    @Slot(str, result=str)
+    def mcpClientRegister(self, payload: str) -> str:
+        return BridgeCore.mcpClientRegister(self, payload)
+
+    @Slot(str, result=str)
+    def mcpClientConnect(self, server_id: str) -> str:
+        return BridgeCore.mcpClientConnect(self, server_id)
+
+    @Slot(str, result=str)
+    def mcpClientHealth(self, server_id: str) -> str:
+        return BridgeCore.mcpClientHealth(self, server_id)
+
+    @Slot(str, result=str)
+    def mcpClientTools(self, server_id: str) -> str:
+        return BridgeCore.mcpClientTools(self, server_id)
+
+    @Slot(str, result=str)
+    def mcpClientCall(self, payload: str) -> str:
+        return BridgeCore.mcpClientCall(self, payload)
+
+    @Slot(str, result=str)
+    def mcpClientRevoke(self, server_id: str) -> str:
+        return BridgeCore.mcpClientRevoke(self, server_id)
+
+    @Slot(str, result=str)
+    def mcpClientDisconnect(self, server_id: str) -> str:
+        return BridgeCore.mcpClientDisconnect(self, server_id)
+
+    @Slot(result=str)
+    def fileEgressStatus(self) -> str:
+        return BridgeCore.fileEgressStatus(self)
+
+    @Slot(str, bool, result=str)
+    def fileEgressSet(self, path: str, approved: bool) -> str:
+        return BridgeCore.fileEgressSet(self, path, approved)
+
+    @Slot(result=str)
+    def fileEgressRevokeAll(self) -> str:
+        return BridgeCore.fileEgressRevokeAll(self)
+
     @Slot(bool, str)
     def approvePlan(self, ok: bool, token: str) -> None:
         BridgeCore.approvePlan(self, ok, token)
@@ -260,6 +313,26 @@ class Bridge(QObject, BridgeCore):
         BridgeCore.codingAgentsCheck(self)
 
     @Slot(result=str)
+    def connectionsStatus(self) -> str:
+        return BridgeCore.connectionsStatus(self)
+
+    @Slot(str, bool, result=str)
+    def connectLocalClient(self, client: str, remove: bool) -> str:
+        return BridgeCore.connectLocalClient(self, client, remove)
+
+    @Slot(result=str)
+    def learnedPlans(self) -> str:
+        return BridgeCore.learnedPlans(self)
+
+    @Slot(str, result=str)
+    def learnedPlanApprove(self, key: str) -> str:
+        return BridgeCore.learnedPlanApprove(self, key)
+
+    @Slot(str, result=str)
+    def learnedPlanForget(self, key: str) -> str:
+        return BridgeCore.learnedPlanForget(self, key)
+
+    @Slot(result=str)
     def wallpapersList(self) -> str:
         return BridgeCore.wallpapersList(self)
 
@@ -338,6 +411,14 @@ class Bridge(QObject, BridgeCore):
     @Slot(str, result=str)
     def historyDetail(self, task_id: str) -> str:
         return BridgeCore.historyDetail(self, task_id)
+
+    @Slot(result=str)
+    def interruptedTasks(self) -> str:
+        return BridgeCore.interruptedTasks(self)
+
+    @Slot(str, result=str)
+    def artifactPreview(self, artifact_id: str) -> str:
+        return BridgeCore.artifactPreview(self, artifact_id)
 
     @Slot(str, result=str)
     def labVersions(self, agent: str) -> str:
@@ -535,6 +616,10 @@ class Bridge(QObject, BridgeCore):
     def executeTask(self, task: str, dry_run: bool, generate_report: bool) -> None:
         BridgeCore.executeTask(self, task, dry_run, generate_report)
 
+    @Slot(str, str, str, bool, bool)
+    def executeWithTool(self, task: str, tool: str, folder: str, dry_run: bool, generate_report: bool) -> None:
+        BridgeCore.executeWithTool(self, task, tool, folder, dry_run, generate_report)
+
     @Slot()
     def voiceRecordToggle(self) -> None:
         BridgeCore.voiceRecordToggle(self)
@@ -551,6 +636,10 @@ class Bridge(QObject, BridgeCore):
     def newSession(self) -> None:
         BridgeCore.newSession(self)
 
+    @Slot(result=bool)
+    def pauseFileTask(self) -> bool:
+        return BridgeCore.pauseFileTask(self)
+
     @Slot()
     def forceStop(self) -> None:
         BridgeCore.forceStop(self)
@@ -562,6 +651,14 @@ class Bridge(QObject, BridgeCore):
     @Slot(str, result=str)
     def openConversation(self, sid: str) -> str:
         return BridgeCore.openConversation(self, sid)
+
+    @Slot(str, result=str)
+    def replayExecution(self, entry_id: str) -> str:
+        return BridgeCore.replayExecution(self, entry_id)
+
+    @Slot(result=str)
+    def replayFidelity(self) -> str:
+        return BridgeCore.replayFidelity(self)
 
     @Slot(result=str)
     def loadHistory(self) -> str:
