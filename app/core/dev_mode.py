@@ -218,6 +218,8 @@ class DevMode:
     def propose(self, request: str, tool: str, on_progress: Optional[Callable[[str], None]] = None) -> dict:
         say = on_progress or (lambda _m: None)
         request = (request or "").strip()
+        if not self.runner:
+            return {"ok": False, "error": "Agentes externos removidos."}
         if tool not in TOOLS:
             raise ValueError("escolha Claude Code ou Codex")
         if len(request) < 8:
@@ -234,8 +236,6 @@ class DevMode:
         data["proposals"].insert(0, record)
         self._save(data)
         runner = self.runner
-        if runner is None:
-            from core.coding_agents import run as runner
         res = runner(tool, PROMPT + request, str(worktree / "ui"), on_progress=say)
         changed = _changed_paths(worktree)
         violations = [v for v in (path_violation(p) for p in changed) if v]

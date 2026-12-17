@@ -191,27 +191,6 @@ const FIELDS: Record<Agent, Field> = {
     }
     return glow(Math.hypot(px + 0.05, py - 0.05), 0.1, 0.1);
   },
-
-  EXTCODE: (px, py) => {
-    // Terminal: janela, prompt e cursor brilhando, linhas de saida e varredura de tela
-    const d = box(px, py, 0, 0.02, 0.42, 0.3, 0.03);
-    if (d > 0) return glow(d, 0.01, 0.35);
-    if (d > -0.008) return 0.85;
-    if (py < -0.22) {
-      for (let k = 0; k < 3; k++) if (Math.hypot(px + 0.36 - k * 0.05, py + 0.25) < 0.014) return 0.95;
-      return 0.32;
-    }
-    if (py > -0.22 && py < -0.214) return 0.6;
-    const scan = Math.floor((py + 0.5) * ROWS) % 2 === 0 ? 0.06 : 0;
-    const chevron = Math.min(segment(px, py, -0.32, -0.13, -0.24, -0.08), segment(px, py, -0.24, -0.08, -0.32, -0.03));
-    if (chevron < 0.016) return 1;
-    if (py > -0.11 && py < -0.06 && px > -0.2 && px < 0.12) return 0.82;                       // comando
-    if (py > 0.13 && py < 0.2 && px > -0.32 && px < -0.25) return 1;                            // cursor
-    for (const [y0, w] of [[0.0, 0.5], [0.05, 0.36], [0.1, 0.44]] as const) {
-      if (py > y0 - 0.012 && py < y0 + 0.012 && px > -0.32 && px < -0.32 + w) return 0.48;
-    }
-    return 0.14 + scan + glow(Math.hypot(px + 0.2, py - 0.05), 0.06, 0.12);
-  },
 };
 
 /** Grao do papel: pontos claros esparsos no fundo inteiro */

@@ -1,13 +1,10 @@
-// Seletor de modelo da conversa, ao lado do envio: o Claude ou o Codex da assinatura da pessoa (sem API no app)
-// ou qualquer modelo dos provedores configurados (Configurações > Modelos e chaves). Grava em settings.json:
-// chat_brain e, para modelos de API, models.strong (o que planeja e conversa).
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "../../components/ui";
 import { cn } from "../../lib/cn";
 import { core } from "../../lib/host";
 
-type Brain = "app" | "claude" | "codex";
+type Brain = "app";
 interface Provider { name: string; label: string; configured: boolean; example: string }
 interface Catalog { catalog: Provider[]; models: { strong: { chosen: string; default: string } } }
 
@@ -70,7 +67,7 @@ export function ModelPicker({ disabled }: { disabled?: boolean }) {
       .catch((e: Error) => setError(e.message));
   };
 
-  const label = brain === "claude" ? "Claude" : brain === "codex" ? "Codex" : shortModel(strong) || "Modelo";
+  const label = shortModel(strong) || "Modelo";
   const item = "flex h-8 cursor-default items-center gap-2 rounded-r2 px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-row-hover";
   const check = (on: boolean) => <Icon name="check" size={13} className={cn("shrink-0", on ? "text-accent-ink" : "opacity-0")} />;
   const models = (p: Provider): string[] => {
@@ -93,9 +90,6 @@ export function ModelPicker({ disabled }: { disabled?: boolean }) {
       <Menu.Portal>
         <Menu.Content sideOffset={6} align="end" collisionPadding={12}
           className="animate-enter z-50 max-h-[min(70vh,520px)] w-72 overflow-y-auto rounded-r3 border border-edge bg-glass-hi p-1 shadow-[0_12px_32px_var(--shadow)] backdrop-blur-2xl">
-          <Menu.Label className="px-2.5 pb-1 pt-1.5 text-[11px] uppercase tracking-[0.08em] text-fg-subtle">Sua assinatura · sem API</Menu.Label>
-          <Menu.Item className={item} onSelect={() => choose("claude")}>{check(brain === "claude")} Claude <span className="ml-auto text-xs text-fg-subtle">conversa e planos</span></Menu.Item>
-          <Menu.Item className={item} onSelect={() => choose("codex")}>{check(brain === "codex")} Codex <span className="ml-auto text-xs text-fg-subtle">conta ChatGPT</span></Menu.Item>
           {providers.map((p) => (
             <Menu.Group key={p.name}>
               <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />

@@ -121,14 +121,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         from core.brain import get_brain
         self._brain = get_brain()
         self.maestro = Maestro(memory=self.memory)
-        from agents.extcode_agent import ExtCodeAgent
         self.agents = {
             "DATA": DataAgent(),
             "WEB": WebAgent(),
             "CODE": CodeAgent(),
             "DESKTOP": DesktopAgent(),
             "FILE": FileAgent(),
-            "EXTCODE": ExtCodeAgent(),
         }
         self.engine = AutomationEngine()
         self.capture = ScreenCapture()
@@ -200,9 +198,9 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                      generate_report: bool = True, *, source: str = "text", heard: str = "",
                      session_id: Optional[str] = None, external_plan: Optional[dict] = None,
                      tool: str = "", folder: str = "") -> bool:
-        """Dispara execucao em thread separada.
-        tool ("claude"/"codex", do /claude ou /codex da caixa): com pasta, a CLI trabalha no projeto; sem pasta, a CLI
-        planeja com os agentes do app (core/brain_planner.py). Nos dois casos o app não chama modelo."""
+        """Dispara a execução nativa ou um plano MCP aprovado."""
+        if tool:
+            return False
         task = (task or "").strip()
         if not task:
             bus.emit("error", {"msg": "Tarefa vazia."})
@@ -241,13 +239,11 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             # Plano externo (Claude pelo MCP, core/external_plan.py): o cérebro é o cliente; o app valida e executa
             # sem chamar modelo nenhum nesta thread (uma chamada escondida falha em vez de gastar API).
             self._tls.external_plan = external_plan
-            self._tls.tool_request = {"tool": tool, "folder": folder or ""} if tool else None
             block_models(external_plan is not None or bool(tool))
             try:
                 self._run(task, dry_run, generate_report, run_id)
             finally:
                 self._tls.external_plan = None
-                self._tls.tool_request = None
                 block_models(False)
 
         threading.Thread(target=run, daemon=True).start()
@@ -537,7 +533,9 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 entry["artifacts"]["url"] = extracted.get("url")
         # O que ficou aberto vira contexto do proximo pedido
         from core.observer import observe
-        if agent_name == "CODE" and extracted.get("documents"):
+        if not sub_ok:
+            seen = None
+        elif agent_name == "CODE" and extracted.get("documents"):
             self.session.remember_files(extracted.get("files", []))
             seen = None
         else:
@@ -698,54 +696,6 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     return
         threading.Thread(target=watch, daemon=True, name="task-watchdog").start()
 
-    def _tool_plan(self, req: dict, task: str, entry: dict, turn: dict) -> Optional[dict]:
-        """Plano do /claude ou /codex. None = já respondeu (conversa, pergunta ou erro) e a execução termina."""
-        from core.coding_agents import NAMES
-        tool, folder = req.get("tool", ""), req.get("folder", "")
-        name = NAMES.get(tool, tool)
-
-        def finish(text: str, ok: bool) -> None:
-            if ok:
-                self._emit("answer", {"msg": text, "run_id": self._tls.run_id})
-                entry["answer"] = text[:ANSWER_KEEP]          # quem pediu pelo MCP lê a resposta em task_result
-            else:
-                self._emit("error", {"msg": text})
-                entry["error"] = text[:300]
-            turn["kind"], turn["summary"] = "question", text
-            entry["success"] = ok
-
-        if folder:
-            from agents.extcode_agent import tool_plan
-            plan = tool_plan(tool, folder, task)
-            if plan.get("question"):
-                finish(plan["question"], False)
-                return None
-            return plan
-        from core import brain_planner
-        from core.external_plan import ExternalPlanError, build
-        self._emit("phase", {"phase": "maestro", "msg": f"{name} está planejando...", "run_id": self._tls.run_id})
-        context = "\n".join(f"Pessoa: {t.said[:300]}\nApp: {(t.reply or t.summary)[:300]}"
-                            for t in self.session.turns[-4:])
-        try:
-            brain = brain_planner.plan(tool, task, context=context,
-                                       on_progress=lambda m: self._log("INFO", "EXTCODE", m),
-                                       should_stop=self._cancel_event.is_set)
-        except brain_planner.BrainError as error:
-            finish(f"{name}: {error}", False)
-            return None
-        entry["brain"] = {"tool": tool, "elapsed_s": brain.get("elapsed_s")}
-        if not brain["subtasks"]:
-            finish(brain["reply"] or "Não há nada a executar.", True)
-            return None
-        try:
-            plan = build(task, brain["summary"] or brain["reply"], brain["subtasks"])
-        except ExternalPlanError as error:
-            finish(f"O plano do {name} foi recusado: {error}", False)
-            return None
-        plan["fast_path"] = tool
-        turn["brain_reply"] = brain.get("done") or ""      # no passado: só sai se a execução der certo
-        return plan
-
     def _run_inner(self, task: str, dry_run: bool, gen_report: bool,
                    run_id: int = 0, *, run) -> None:
         all_success = True
@@ -775,8 +725,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         turn = {"kind": "new", "agents": [], "summary": "", "recorded": False, "content": ""}
         turn["voice"] = voice_source
         external_plan = getattr(self._tls, "external_plan", None)
-        tool_request = getattr(self._tls, "tool_request", None)
-        turn["external"] = external_plan is not None or tool_request is not None
+        turn["external"] = external_plan is not None
         entry["session_id"] = self.session.id
         # Onde o tempo foi (ms por fase): base para medir latencia (scripts/latency_report.py)
         timing = {"resolve": 0, "maestro": 0, "agent_plan": 0, "steps": 0}
@@ -831,12 +780,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 self._ledger_call(ledger.note, task_id, "resumes", source=resume.task_id,
                                   done=sorted(resume.done), rerun=sorted(resume.rerun))
                 self._log("INFO", "MAESTRO", f"Retomando {resume.task_id}: {resume.summary()}")
-            if tool_request is not None and external_plan is None:
-                # /claude ou /codex: plano montado pela CLI (sem pasta) ou direto para ela (com pasta)
-                external_plan = self._tool_plan(tool_request, task, entry, turn)
-                if external_plan is None:
-                    return
-            if external_plan is not None or document_request or read_request or artifact_format or resume:
+            from core.chat_targets import resolve_native
+            native = None if external_plan is not None or resume else resolve_native(said, self.session, run.file_roots)
+            if native and not (document_request or read_request or artifact_format):
+                res = native
+                artifact_format = None
+            elif external_plan is not None or document_request or read_request or artifact_format or resume:
                 res = {"kind": "new", "target": "", "task": said}
             else:
                 res = from_hint(said, self.session, self._voice_hints.pop(said.strip(), None)) \
@@ -874,23 +823,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             # Continuar no que esta aberto ("clica em X", "pausa o video", "volta"): o alvo ja
             # diz qual agente age; vai direto, sem a chamada do Maestro (~2,5 s por pedido)
             from agents.maestro import continue_plan, vault_plan
-            from agents.extcode_agent import extcode_plan
             from core.existing_targets import existing_plan
-            # Abrir o que ja existe (pasta ou site do projeto, subpasta, janela) nao passa pelo modelo:
-            # cair num agente que so cria era o que fazia o agente de codigo criar um projeto novo.
-            # "com o Claude" / "pelo Codex": o agente externo, na pasta citada ou no projeto da conversa
-            # Acao no computador pedida "com o Claude Code / Codex" (ou pelo seletor do topo): os agentes de
-            # codigo trabalham numa pasta de projeto; abrir programa ou site segue pelos agentes do computador
-            ext_plan = extcode_plan(task, self.session)
             route_task = task
-            if ext_plan and ext_plan.get("reroute"):
-                self._log("INFO", "EXTCODE", ext_plan["note"])
-                route_task, ext_plan = ext_plan["reroute"], None
-                self._emit("resolved", {"said": said, "task": route_task, "kind": kind, "target": target or ""})
             # Planos aprendidos: pedido novo, sem depender da conversa, cujo molde ja deu certo varias vezes com o
             # mesmo plano -> executa o plano sem chamar o Maestro (core/learned_plans.py). Validado como um do modelo.
             from core.learned_plans import get_learned
-            learnable = kind == "new" and res.get("via") != "pending" and not dry_run and resume is None
+            learnable = kind == "new" and res.get("via") not in ("pending", "folder", "new_site") and not dry_run and resume is None
             from core.inventory_plan import parse as inventory_request
             inventory = inventory_request(said) if external_plan is None else None
             undo_plan = None
@@ -919,8 +857,15 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 entry['rsi_workflow'] = selected_workflow['workflow_id']
                 preferred_workflow_plan = learned_workflow['plan']
             rsi_route = route_plan(route_task) if kind == 'new' and not target else None
-            plan = external_plan or resume_plan or undo_plan or (inventory.plan(said) if inventory else None) or (resumable_reads.plan(read_request[1]) if read_request else None) \
-                or (document_workbook.plan() if document_request else None) or ext_plan or artifact_plan \
+            native_plan = None
+            if res.get("via") in ("site", "new_site"):
+                native_plan = {"analysis": "Editar o site desta conversa" if target else "Criar o site", "fast_path": "site",
+                               "subtasks": [{"agent": "CODE", "task": task, "original_task": said, "params": {}}]}
+            elif res.get("via") == "folder":
+                from agents.maestro import fast_file_plan
+                native_plan = fast_file_plan(task)
+            plan = external_plan or native_plan or resume_plan or undo_plan or (inventory.plan(said) if inventory else None) or (resumable_reads.plan(read_request[1]) if read_request else None) \
+                or (document_workbook.plan() if document_request else None) or artifact_plan \
                 or preferred_workflow_plan or vault_plan(route_task) or rsi_route or existing_plan(route_task, self.session) \
                 or continue_plan(route_task, kind, target, self.session) \
                 or (learned_workflow['plan'] if learned_workflow is not None else None) \
@@ -980,10 +925,6 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     entry["resolved"] = route_task
                     # Abrir arquivo/pasta pelo caminho exato: plano pronto, conferido pelo escopo de leitura
                     plan = chat.plan or vault_plan(route_task) or existing_plan(route_task, self.session)
-                    from core.coding_agents import tool_in
-                    if not plan and tool_in(said):
-                        handed = extcode_plan(route_task, self.session)
-                        plan = handed if handed and not handed.get("reroute") else None
             if not plan:
                 from core.panorama import activity
                 activity("planning", agent="MAESTRO", status="started")
@@ -1410,6 +1351,11 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
 
                     self._audit_step(agent_name, action, params, result, start_time, entry)
 
+                    if not dry_run and action == "open_path" and result.get("verified") is True:
+                        opened = params.get("path", "")
+                        if opened.lower().endswith((".html", ".htm")):
+                            from pathlib import Path
+                            self.session.remember_code(str(Path(opened).parent), [opened])
                     sub_results.append(result.get("result", ""))
                     if action == "read_file" and result.get("verified") is True and isinstance(result.get("result"), str):
                         verified_text.append(result["result"])

@@ -2544,7 +2544,7 @@ def test_window_mode():
     fg = (Path(wm.__file__).parent / "foreground.py").read_text(encoding="utf-8")
     check("compara o processo da janela com o do app",
           "pid.value in mine" in fg and "{os.getpid()}" in fg and wm.foreign_foreground.__module__ == "desktop.foreground")
-    check("minimiza sem ativar outra janela (SW_SHOWMINNOACTIVE)", "SW_SHOWMINNOACTIVE = 7" in src)
+    check("mini chat preserva a janela principal", "SW_SHOWMINNOACTIVE" not in src and "showMinimized" not in src)
 
     ui = Path(wm.__file__).resolve().parents[2] / "ui" / "src"
     host = (Path(wm.__file__).parent / "web_host.py").read_text(encoding="utf-8")

@@ -125,7 +125,14 @@ class CodeAgent(BaseAgent):
         if not _asks_to(_CHANGE if editing else _CREATE, said):
             return {"steps": [], "agent": "CODE", "error": NOT_A_CODE_CHANGE}
         if editing:
-            return self.plan_edit(target['folder'], self._extract_task_text(task))
+            from core.chat_targets import identity
+            if "identity" in target and (not target["identity"] or identity(target["folder"]) != target["identity"]):
+                return {"steps": [], "agent": "CODE", "error": "A pasta mudou. Confirme o projeto antes de editar."}
+            plan = self.plan_edit(target['folder'], self._extract_task_text(task))
+            for step in plan.get("steps", []):
+                if target.get("identity"):
+                    step["params"]["folder_identity"] = target["identity"]
+            return plan
         from agents.artifact_planner import plan_artifact
         return plan_artifact(self, task, context)
 
@@ -226,6 +233,10 @@ class CodeAgent(BaseAgent):
         proj = read_project(folder)
         if not proj["files"]:
             return {"steps": [], "agent": "CODE", "error": f"Nenhum arquivo de texto em {folder}"}
+        from core.file_egress import track
+        import os
+        for rel, digest in proj["hashes"].items():
+            track(os.path.join(folder, rel), content_digest=digest)
         traces = [Architect().trace(True, f"editar {len(proj['files'])} arquivo(s) de {folder}")]
         body = "\n\n".join(f"=== {rel} ===\n{txt}" for rel, txt in proj["files"].items())
         if proj["skipped"]:

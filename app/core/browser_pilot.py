@@ -360,6 +360,8 @@ class BrowserPilot:
         if not _is_front(win.handle):
             return 'bloqueado: foco mudou desde a observacao', act
         before = B._signature(win)
+        if getattr(snap, "url", "") and snap.url != before[1]:
+            raise NeedsConfirmation("A aba mudou desde a observação. Observe novamente antes de agir.")
 
         def same_page():
             return _is_front(win.handle) and B._signature(win) == before
@@ -394,7 +396,7 @@ class BrowserPilot:
             if not changed:
                 if sensitive:
                     raise UncertainEffect("O clique foi tentado e a página não confirmou o resultado.")
-                return "clicado (URL/título iguais)", label
+                raise UncertainEffect("Clique enviado. A página não confirmou o efeito. Não repeti o clique.")
             return "página mudou" + _title_check(el.name, win), label
 
         if act == "type":

@@ -497,7 +497,7 @@ class AutomationEngine(FileActions, WebActions):
             "create_folder":self._create_folder,"delete_file":self._delete_file,
             "read_file":self._read_file,"write_file":self._write_file,"find_files":self._find_files,
             "open_app":self._app_search,"close_app":self._close_app,"focus_window":self._focus_window,
-            "open_in_editor":self._open_in_editor,"ext_code_task":self._ext_code_task,
+            "open_in_editor":self._open_in_editor,
             "run_command":self._run_command,"type_text":self._type_text,"hotkey":self._hotkey,
             "click":self._click,"screenshot":self._screenshot,"wait":self._wait,
             "vision_click":lambda p: self._vision_click(p, structured=True),"vision_type":self._vision_type,
@@ -545,7 +545,7 @@ class AutomationEngine(FileActions, WebActions):
         front = _effect_window() if action == "hotkey" else (0, "")
         # Cliques por coordenada são autorizados depois de localizar o alvo.
         risk = None if action in ("click", "vision_click", "uia_click") else step_risk(action, params, window_title=front[1])
-        foreground = front if risk and action == "hotkey" else None
+        foreground = front if action == "hotkey" else None
         label = str(params.get("description") or params.get("element") or "")
         if action == "hotkey" and risk:
             from core.action_risk import norm_keys
@@ -949,6 +949,8 @@ class AutomationEngine(FileActions, WebActions):
             if not before[0] or before[0] != getattr(self, "_target_hwnd", None) or _point_window(x, y) != before[0]:
                 return EFFECT_STOP + "Janela alvo não confirmada antes do clique."
             point_before = _uia_point_state(x, y)
+            if point_before is None:
+                return EFFECT_STOP + "Controle não identificado. Observe a janela novamente."
             ask = self._effect_at_point(x, y, description=desc)
             if ask:
                 return EFFECT_STOP + ask
@@ -977,6 +979,9 @@ class AutomationEngine(FileActions, WebActions):
             return "❌ UIA do navegador indisponível"
         r = browser_uia.click(desc, authorize=lambda name, identity: self._authorize_resolved_click(
             "browser_click", desc, name, identity))
+        if r.get("ok") and not r.get("destination_verified"):
+            return {"success": False, "status": "uncertain", "effect_started": True,
+                    "result": "Clique enviado. Destino não confirmado. Não repeti o clique."}
         if r.get("ok"):
             result = f"✅ Link '{r.get('name','')[:60]}' → {r.get('url','')[:90]} [UIA {r.get('method','')}]"
             return {"success": True, "verified": r.get("destination_verified") is True, "result": result}
@@ -997,7 +1002,8 @@ class AutomationEngine(FileActions, WebActions):
             return res
         if res.startswith("👁️") and win is not None:
             if browser_uia.wait_change(win, before):
-                return f"{res} → página mudou (visão; UIA: {r.get('error','')[:60]})"
+                return {"success": False, "status": "uncertain", "effect_started": True,
+                        "result": "A página mudou após o clique, mas o destino não foi confirmado. Não repeti a ação."}
             return {"success": False, "status": "uncertain", "effect_started": True,
                     "result": f"⚠️ Clique por visão sem mudança observada: {desc[:60]}"}
         return res
@@ -1216,6 +1222,23 @@ class AutomationEngine(FileActions, WebActions):
             return f"⛔ Não abro executáveis/scripts por aqui: {os.path.basename(path)}"
         if self.dry_run: return f"[SIM] Abrir {path}"
         os.startfile(path)
+        if path.lower().endswith((".htm", ".html")):
+            from core import browser_uia
+            from urllib.request import url2pathname
+            from urllib.parse import urlsplit
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                win = browser_uia.browser_window()
+                url = browser_uia.current_url(win) if win else ""
+                parsed = urlsplit(url)
+                if (parsed.scheme == "file" and not parsed.netloc and _is_front(win.handle)
+                        and os.path.normcase(url2pathname(parsed.path)) == os.path.normcase(path)
+                        and browser_uia.current_url(win) == url):
+                    return {"success": True, "verified": True, "result": f"Site aberto em {path}",
+                            "evidence": {"url": url, "hwnd": win.handle}}
+                time.sleep(.15)
+            return {"success": False, "status": "uncertain", "effect_started": True,
+                    "result": "Abertura solicitada. Não confirmei o arquivo na aba ativa e não repeti a ação."}
         time.sleep(1)
         return f"📂 {path}"
 
@@ -1238,13 +1261,6 @@ class AutomationEngine(FileActions, WebActions):
         subprocess.Popen([exe, path], close_fds=True)
         time.sleep(1.5)
         return f"🧩 {os.path.basename(path.rstrip(os.sep)) or path} aberto no VS Code"
-
-    def _ext_code_task(self, p):
-        """Claude Code ou Codex trabalhando na pasta escolhida pela pessoa (core/coding_agents.py). O progresso
-        vai linha a linha para a tela e o registro; Parar e o atalho matam o processo (Job Object)."""
-        from core.coding_agents import run
-        return run(p.get("tool", ""), p.get("prompt", ""), p.get("folder", ""),
-                   on_progress=getattr(self, "on_progress", None), should_stop=getattr(self, "should_stop", None))
 
     def _vision_type(self, p, *, hwnd=None):
         desc, text = p.get("description",""), p.get("text","")
@@ -1331,14 +1347,16 @@ class AutomationEngine(FileActions, WebActions):
             from core.clipboard import paste_text
             paste_text(text)
         except Exception:
-            refused = keyboard_fallback(text)
-            if refused:
-                return refused
+            return {"success": False, "status": "uncertain", "effect_started": True,
+                    "result": "Colagem tentada. Texto não confirmado. Não repeti a digitação."}
         return f"Digitado: {text[:60]}"
 
     def _hotkey(self, p):
         keys = p.get("keys",[])
         if isinstance(keys,str): keys = [k.strip() for k in keys.split("+")] if "+" in keys else [keys]
+        expected = getattr(self, "_target_hwnd", None) or self._vision_request_window()
+        if not expected or not _is_front(expected):
+            return EFFECT_STOP + "Janela do atalho não confirmada."
         try: pyautogui.hotkey(*keys); return f"⌨️ {'+'.join(keys)}"
         except Exception as e: return f"❌ {e}"
 
@@ -1355,14 +1373,19 @@ class AutomationEngine(FileActions, WebActions):
         if ask:
             return EFFECT_STOP + ask
         try:
+            expected = getattr(self, "_target_hwnd", None) or self._vision_request_window()
+            if point_before is None or not expected or before[0] != expected or _point_window(x, y) != expected:
+                return EFFECT_STOP + "Alvo do clique não confirmado."
             human_move(x,y)
             stop = getattr(self, "should_stop", None)
-            if (_effect_window() != before or (callable(stop) and stop())
+            if (_effect_window() != before or _point_window(x, y) != expected or (callable(stop) and stop())
                     or (point_before is not None and _uia_point_state(x, y) != point_before)):
                 return EFFECT_STOP + "A janela mudou ou a execução foi cancelada."
             pyautogui.click()
-            return f"({x},{y})"
-        except: return "❌ FailSafe"
+            return {"success": True, "effect_started": True, "result": "Clique enviado."}
+        except Exception:
+            return {"success": False, "status": "uncertain", "effect_started": True,
+                    "result": "Clique interrompido. Efeito não confirmado. Não repeti a ação."}
 
     def _screenshot(self, p):
         """Captura a tela inteira na Area de Trabalho real do Windows (mesmo redirecionada ao OneDrive).

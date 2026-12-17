@@ -86,7 +86,7 @@ class AdaptiveSteps(unittest.TestCase):
                     patch.object(engine, "_vision_click") as fallback:
                 adapter.side_effect = [
                     {"success": False, "ok": False, "error": "não localizado", "effect_started": False},
-                    {"success": True, "ok": True},
+                    {"success": True, "ok": True, "destination_verified": True},
                     {"success": False, "ok": False, "error": "resultado incerto", "effect_started": True},
                 ]
                 handler = getattr(engine, f"_{action}_click")
@@ -97,7 +97,7 @@ class AdaptiveSteps(unittest.TestCase):
                 runtime = StepRuntime(5, None, self.cancel)
                 self.assertTrue(runtime.run(execute, retry=True)["success"])
                 self.assertEqual(runtime.retries, 1)
-                self.assertEqual(runtime.recovered, 0)  # clique aceito sem pós-condição verificada
+                self.assertEqual(runtime.recovered, int(action == "browser"))
                 uncertain = runtime.run(execute, retry=True)
                 self.assertEqual(uncertain["status"], "uncertain")
                 self.assertEqual(adapter.call_count, 3)
@@ -118,12 +118,15 @@ class AdaptiveSteps(unittest.TestCase):
 
         initial = "https://test.invalid/start"
         target = "https://test.invalid/result"
+        from core.target_state import TargetState, ElementId
+        state = TargetState("uia", 42, 7, initial, element=ElementId((1,), "link", "Abrir resultado"))
         window = Mock(handle=7)
         element = Mock()
         link = browser.Link("Abrir resultado", target, (0, 0, 10, 10), elem=element)
         for observed, changed, verified in ((target, True, True), (initial, True, False), ("", False, False)):
             with self.subTest(observed=observed), patch.object(browser, "browser_window", return_value=window), \
-                    patch.object(browser, "current_url", side_effect=[initial, *([observed] if changed else [])]), \
+                    patch("core.target_state.from_uia", return_value=state), \
+                    patch.object(browser, "current_url", side_effect=[initial, initial, initial, *([observed] if changed else [])]), \
                     patch.object(browser, "page_title", return_value="Fixture"), \
                     patch.object(browser, "_signature", return_value=("Fixture", initial)), \
                     patch.object(browser, "links", return_value=([], ())), \

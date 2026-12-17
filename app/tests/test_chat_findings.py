@@ -296,6 +296,21 @@ class ControllerFindingsTests(unittest.TestCase):
             c._run(said, False, False, 1)
         return append.call_args[0][0]
 
+    def test_site_followup_reaches_native_editor(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
+            page = Path(folder) / "index.html"
+            page.write_text("<header>Excel</header>")
+            c = self.controller()
+            c.session.remember_code(folder, [str(page)])
+            c.chat = Mock()
+            editor = Mock(plan=Mock(return_value={"error": "parada antes do modelo"}))
+            c.agents["CODE"] = editor
+            entry = self.run_task(c, "agora melhore o cabeçalho do site")
+            self.assertTrue(editor.plan.called, entry.get("error"))
+            self.assertEqual(editor.plan.call_args.args[0]["params"]["continue"]["artifact"], str(page))
+            c.chat.respond.assert_not_called()
+            c.maestro.analyze.assert_not_called()
+
     def test_agent_plan_failure_reason_reaches_the_reply(self):
         # F7: a resposta dizia "algo deu errado" sem o motivo
         from agents.chat_agent import ChatResult
@@ -363,33 +378,6 @@ class ControllerFindingsTests(unittest.TestCase):
         self.run_task(c, "valeu!")
         c._tls.voice = False
         c.chat.respond.assert_not_called()
-
-
-class CodingAgentDiscoveryTests(Tmp):
-    def test_finds_claude_code_bundled_with_the_msix_claude_app(self):
-        from core import coding_agents
-        exe = self.root / "Claude-Data" / "claude_abc" / "claude-code" / "2.1.330" / "hash" / "claude.exe"
-        old = self.root / "Claude-Data" / "claude_abc" / "claude-code" / "2.1.9" / "hash" / "claude.exe"
-        for p in (exe, old):
-            p.parent.mkdir(parents=True)
-            p.write_bytes(b"MZ")
-        with patch.dict(os.environ, {"LOCALAPPDATA": str(self.root), "APPDATA": str(self.root / "roaming")}), \
-                patch("core.coding_agents.shutil.which", return_value=None):
-            self.assertEqual(coding_agents.executable("claude", {}), [str(exe)])
-        cmd = coding_agents.login_command("claude", [str(exe)])
-        self.assertTrue(cmd.startswith('& "') and cmd.endswith('claude.exe" auth login'))
-        self.assertIn(coding_agents.login_command("codex", [r"C:\Program Files\x\codex.exe"]),
-                      coding_agents.login_help("codex", [r"C:\Program Files\x\codex.exe"]))
-
-    def test_finds_codex_inside_the_msix_package_through_the_registry(self):
-        from core import coding_agents
-        cli = self.root / "OpenAI.Codex_26.1117.4957.0_x64__2p2" / "app" / "resources" / "codex.exe"
-        cli.parent.mkdir(parents=True)
-        cli.write_bytes(b"MZ")
-        with patch("core.coding_agents._msix_roots", return_value=[str(cli.parents[2])]), \
-                patch.dict(os.environ, {"LOCALAPPDATA": str(self.root / "none")}), \
-                patch("core.coding_agents.shutil.which", return_value=None):
-            self.assertEqual(coding_agents.executable("codex", {}), [str(cli)])
 
 
 class ClaudeDesktopConnectorTests(Tmp):

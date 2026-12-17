@@ -131,8 +131,6 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
     directory_mode: false,
     clients: [
       { client: "claude-desktop", name: "Claude Desktop", installed: true, connected: false, how: "Reinicie o Claude Desktop depois de ligar." },
-      { client: "claude-code", name: "Claude Code", installed: true, connected: true, how: "claude mcp add --scope user creative-aix -- python mcp_server.py --gateway" },
-      { client: "codex", name: "Codex", installed: true, connected: false, how: "Abra uma sessão nova do Codex depois de ligar." },
     ],
   }),
   connectLocalClient: () => ({ ok: true, message: "Configurado (reinicie o cliente)." }),

@@ -63,19 +63,6 @@ class FolderSuffixIncident(unittest.TestCase):
         self.assertTrue(plan.get("needs_clarification"))
         self.assertIn("Nova pasta (3)", plan["question"])
 
-    def test_codex_never_writes_in_a_sibling_folder(self):
-        from unittest.mock import patch
-        from agents.extcode_agent import extcode_plan
-        session = SimpleNamespace(code={"folder": self.old}, folder=None, turns=[])
-        # No gate a pasta temporaria fica dentro do app, que a politica (folder_error) recusa de proposito; aqui
-        # o que se testa e a escolha da pasta, nao essa regra.
-        self.enterContext(patch("agents.extcode_agent.folder_error", return_value=""))
-        plan = extcode_plan(f"Faça um site sobre Fórmula 1 com o Codex na pasta {self.new_slash}", session)
-        self.assertEqual(os.path.normpath(plan["subtasks"][0]["params"]["folder"]), os.path.normpath(self.new))
-        missing = os.path.join(self.root, "Nova pasta (3)").replace(os.sep, "/")
-        asked = extcode_plan(f"Faça um site sobre Fórmula 1 com o Codex na pasta {missing}", session)
-        self.assertTrue(asked.get("needs_clarification"))
-        self.assertFalse(asked.get("subtasks"))
 
 class CreateIsNotOpenTests(unittest.TestCase):
     """Chat real (15/12/2026): "crie um site ... em C:\\...\\Desktop\\site-novo (index.html...; abre direto no

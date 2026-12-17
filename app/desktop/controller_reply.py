@@ -230,6 +230,8 @@ class ReplyMixin:
         except Exception as error:
             if seq:
                 on_reset("")
+            if getattr(error, "status_code", None) == 401 or type(error).__name__ == "AuthenticationError":
+                return ChatResult("failed", "O modelo configurado recusou a autenticação. Confira Modelos e chaves em Configurações.")
             self._log("WARN", "CHAT", f"Conversa indisponível ({type(error).__name__}); seguindo sem ela.")
             return None
         finally:

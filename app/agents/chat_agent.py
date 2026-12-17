@@ -73,7 +73,7 @@ def _mcp_tool():
         return None
 
 
-SYSTEM = """Você é o assistente do Creative AIx, um app de desktop no Windows que conversa com a pessoa e opera o computador dela por meio de agentes (Web, Desktop, Código, Dados, Arquivos e, quando ela pede pelo nome, Claude Code ou Codex).
+SYSTEM = """Você é o assistente do Creative AIx, um app de desktop no Windows que conversa com a pessoa e opera o computador dela por meio de agentes (Web, Desktop, Código, Dados e Arquivos).
 
 Como conversar
 - Responda em português do Brasil, como um assistente profissional e experiente: use todo o seu conhecimento, raciocine sobre o caso concreto da pessoa e entregue a melhor resposta possível, não a mais curta.
@@ -93,8 +93,8 @@ Ferramentas de leitura (só leem; nunca alteram nada)
 
 Agir no computador
 - Para abrir um arquivo ou uma pasta cujo caminho você já sabe (um relatório, o README, a pasta do projeto), use abrir_no_computador com o caminho exato; editor=true abre no VS Code.
-- Para qualquer coisa que MUDE o computador ou opere programas e sites — abrir programa ou site, navegar ou preencher páginas, criar/editar/mover/apagar arquivos, gerar documento (PDF, Word, PowerPoint, planilha), criar site ou script, escrever num app, mandar mensagem, usar o Claude Code ou o Codex — chame executar_no_computador com o pedido completo e autossuficiente em português (inclua caminhos e detalhes que vieram da conversa). Pesquisa para responder uma pergunta é com web_search, aqui mesmo. Não diga que fez algo que não fez.
-- Não acrescente efeitos que a pessoa não pediu (enviar, publicar, comprar, pagar, excluir). Não use o Claude Code nem o Codex se a pessoa não os citou.
+- Para qualquer coisa que MUDE o computador ou opere programas e sites — abrir programa ou site, navegar ou preencher páginas, criar/editar/mover/apagar arquivos, gerar documento (PDF, Word, PowerPoint, planilha), criar site ou script, escrever num app, mandar mensagem — chame executar_no_computador com o pedido completo e autossuficiente em português (inclua caminhos e detalhes que vieram da conversa). Pesquisa para responder uma pergunta é com web_search, aqui mesmo. Não diga que fez algo que não fez.
+- Não acrescente efeitos que a pessoa não pediu (enviar, publicar, comprar, pagar, excluir).
 - Se a pessoa só quer entender, ler, revisar ou analisar, responda você mesmo com as ferramentas de leitura: não chame executar_no_computador.
 
 Segurança
@@ -155,7 +155,7 @@ TOOLS = [
          "editor": {"type": "boolean", "description": "true = abrir no VS Code"}}}},
     {"name": ACT, "eager_input_streaming": True,
      "description": "Passa um pedido de AÇÃO para os agentes do app executarem (abrir apps/sites, pesquisar na web, "
-                    "criar ou alterar arquivos, planilhas, sites, mensagens, Claude Code/Codex quando citados). "
+                    "criar ou alterar arquivos, planilhas, sites, mensagens). "
                     "O pedido passa pelas políticas de segurança e efeitos sensíveis pedem confirmação da pessoa. "
                     "Use só quando a pessoa quer que algo seja FEITO; depois disso a conversa encerra este turno.",
      "input_schema": {"type": "object", "additionalProperties": False, "required": ["pedido"], "properties": {

@@ -192,9 +192,18 @@ class FileActions:
                 "evidence": {"verifier": "filesystem", "destination": d}}
 
     def _create_folder(self, p):
-        path = expand(p.get("path","")); os.makedirs(path,exist_ok=True)
-        return {"success": os.path.isdir(path), "verified": os.path.isdir(path), "result": f"📁 {path}",
-                "evidence": {"verifier": "filesystem", "directory": path}}
+        from core.chat_targets import local_path
+        target = local_path(p.get("path", ""))
+        if not target:
+            return {"success": False, "effect_started": False, "result": "Informe um caminho local absoluto seguro."}
+        expected = target.resolve()
+        target.mkdir(parents=True, exist_ok=True)
+        if local_path(str(target)) != target or not target.is_dir() or target.resolve(strict=True) != expected:
+            return {"success": False, "status": "uncertain", "effect_started": True,
+                    "result": "Criação solicitada, destino não confirmado. Não repeti a operação."}
+        return {"success": True, "verified": True, "result": f"Pasta confirmada em {target}",
+                "evidence": {"verifier": "filesystem", "directory": str(target)}}
+
 
     def _delete_file(self, p):
         path = expand(p.get("path",""))
@@ -240,6 +249,9 @@ class FileActions:
         if self.dry_run:
             return f"[SIM] Editaria {len(files)} arquivo(s) em {folder}: " + \
                    ", ".join(f.get("path", "") for f in files)[:200]
+        from core.chat_targets import identity
+        if "folder_identity" in p and identity(folder) != p["folder_identity"]:
+            return {"success": False, "effect_started": False, "result": "A pasta mudou. Confirme o projeto."}
         r = apply_edit(folder, files, expected_hashes=p.get('expected_hashes'))
         if not r["ok"]:
             return f"❌ {r['error']}"

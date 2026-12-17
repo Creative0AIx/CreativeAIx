@@ -60,7 +60,7 @@ const HTABS: Array<{ id: HTab; label: string; icon: "settings" | "info" | "pen" 
 
 const SECTION_NOTES: Record<HTab, [string, string]> = {
   geral: ["Instruções, execução, interface e atalhos.", "Preferências do aplicativo"],
-  conversa: ["Escolha quem pensa: os modelos do app, o Claude ou o Codex.", "Cérebro da conversa"],
+  conversa: ["Agentes nativos e integrações opcionais.", "Conversa"],
   modelos: ["Provedores, chaves e modelo de cada tarefa.", "Modelos e chaves"],
   conexoes: ["Claude, ChatGPT, apps locais e servidores MCP.", "Conexões"],
   rotinas: ["O que o app já sabe repetir sem o modelo. Aprove ou esqueça.", "Rotinas aprendidas"],
@@ -425,7 +425,7 @@ function Developer({ draft, patch }: { draft: Harness; patch: (path: string[], v
   return (
     <Block
       title="Desenvolvedor"
-      note="Níveis 1 e 2 são ajustes sem código, validados e com versões. O nível 3 pede ao Claude Code ou ao Codex uma mudança de código numa cópia separada: você vê o diff, o gate roda e só entra se você aplicar."
+      note="Ajustes com versões e histórico das propostas de código."
     >
       <Labeled label="Modo dev">
         <Switch label="Modo desenvolvedor" checked={draft.dev.enabled} onChange={(v) => patch(["dev", "enabled"], v)} />

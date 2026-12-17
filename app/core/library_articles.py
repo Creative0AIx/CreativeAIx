@@ -100,7 +100,7 @@ ARTICLES = {
         {"h": "Como aparece no app", "p": [
             "O agente de Arquivos usa ferramentas declarativas (listar, mover, copiar, criar pasta), cada uma com os "
             "campos que exige, validadas antes de rodar. O servidor MCP do app expõe ferramentas só de leitura para o "
-            "Claude Code e o Codex, com esquema de entrada.",
+            "Claude e o ChatGPT, com esquema de entrada.",
             "No Harness, a ficha de cada agente lista as ferramentas que ele pode usar, para você saber o que esperar."]},
         {"h": "Erros comuns", "p": [
             "Parâmetros ambíguos como 'alvo'; saídas sem limite de tamanho; e erros que não dizem como seguir, fazendo o "
@@ -130,8 +130,7 @@ ARTICLES = {
             "O Maestro lê o pedido e monta o plano; cada etapa vai para um agente. O plano passa pelas políticas de aceite "
             "em código antes de rodar. Enviar, publicar, comprar, pagar e excluir pedem sua confirmação no executor, mesmo "
             "com o plano aprovado.",
-            "Você também pode escolher no alto da Conversa quem atende o pedido: o Maestro decide, ou o pedido vai direto "
-            "ao Claude Code ou ao Codex."]},
+            "O Maestro encaminha o pedido aos agentes nativos. Claude e ChatGPT são opcionais em Conexões."]},
         {"h": "Erros comuns", "p": [
             "Agentes demais para tarefas simples; handoffs sem contrato, em que o próximo agente não sabe o que recebeu; e "
             "autorização escrita no prompt em vez de no código."]},

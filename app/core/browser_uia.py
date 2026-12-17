@@ -627,10 +627,13 @@ def click(desc: str, *, authorize) -> dict:
     from core.automation import _is_front
     if not _is_front(win.handle):
         return {"ok": False, "effect_started": False, "error": "foco do navegador não confirmado"}
+    bound = identity()
+    if not bound or before[1] != url:
+        return {"ok": False, "blocked": True, "error": "A aba ou o elemento mudou. Observe novamente."}
     reason = authorize(target.name, identity)
     if reason:
         return {"ok": False, "blocked": True, "error": reason}
-    if not _is_front(win.handle) or _signature(win) != before:
+    if not _is_front(win.handle) or _signature(win) != before or identity() != bound:
         return {"ok": False, "blocked": True, "error": "A página mudou antes do clique."}
     # Escolhe um único despacho. Uma exceção ou página inalterada não prova que
     # o navegador deixou de receber o clique.

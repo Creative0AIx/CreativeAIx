@@ -208,7 +208,7 @@ class PhaseFiveRuntime(unittest.TestCase):
                 TaskSchedule([{}, {"depends_on": edge}], set())
         with patch("core.egress.offline", return_value=True):
             for agent, operation in (("WEB", "open_url"), ("WEB", "browser_click"), ("WEB", "web_read"),
-                                     ("DESKTOP", "hotkey"), ("FILE", "open_path"), ("EXTCODE", "ext_code_task")):
+                                     ("DESKTOP", "hotkey"), ("FILE", "open_path")):
                 self.assertIn("offline", authorize(agent, "fixture", operation, {}))
             self.assertEqual(authorize("WEB", "fixture", "browser_read", {}), "")
         with patch("core.action_policy.request_roots", side_effect=AssertionError("acesso antes da política")):

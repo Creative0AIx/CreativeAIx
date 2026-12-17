@@ -27,9 +27,7 @@ DEFAULTS: dict[str, Any] = {"instructions": "", "plan_review": False, "barge_in"
                             "live_conversation": True, "splash": True, "mini_chat": True,
                             "coding_mcp": True, "models": {}, "custom_providers": {}, "chat_brain": "app"}
 MODEL_TIERS = ("fast", "strong")
-# Quem pensa na conversa: "app" (modelos do app, pela API) ou a CLI com a sessão da própria pessoa
-# ("claude"/"codex", core/brain_planner.py): ela planeja e os agentes do app executam, sem API no app.
-CHAT_BRAINS = ("app", "claude", "codex")
+CHAT_BRAINS = ("app",)
 _lock = threading.Lock()
 
 
@@ -56,9 +54,7 @@ def load(path: Path | None = None) -> dict:
 
 
 def chat_tool(path: Path | None = None) -> str:
-    """CLI que pensa nos pedidos digitados ou vindos do MCP ("claude"/"codex"); "" = modelos do app (API)."""
-    brain = load(path).get("chat_brain", "app")
-    return brain if brain in ("claude", "codex") else ""
+    return ""
 
 
 def save(updates: dict, path: Path | None = None) -> dict:

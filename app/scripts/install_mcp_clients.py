@@ -122,16 +122,8 @@ def local_status() -> list[dict]:
             return False
         return isinstance(data, dict) and isinstance(data.get("mcpServers"), dict) and NAME in data["mcpServers"]
     desktop = [path for path in claude_desktop_configs() if path.parent.exists()]
-    try:
-        codex = f"[mcp_servers.{NAME}]" in codex_config().read_text(encoding="utf-8")
-    except OSError:
-        codex = False
     return [{"client": "claude-desktop", "name": "Claude Desktop", "installed": bool(desktop),
-             "connected": any(has_server(path) for path in desktop), "how": "Reinicie o Claude Desktop depois de ligar."},
-            {"client": "claude-code", "name": "Claude Code", "installed": True,
-             "connected": has_server(_claude_code_config()), "how": claude_code_command()},
-            {"client": "codex", "name": "Codex", "installed": codex_config().parent.exists(),
-             "connected": codex, "how": "Abra uma sessão nova do Codex depois de ligar."}]
+             "connected": any(has_server(path) for path in desktop), "how": "Reinicie o Claude Desktop."}]
 
 
 def apply(client: str, remove: bool = False) -> str:
@@ -141,21 +133,6 @@ def apply(client: str, remove: bool = False) -> str:
         if not paths:
             raise ValueError("Claude Desktop não encontrado nesta máquina.")
         return " ".join(write_claude_desktop(path, remove=remove) for path in paths)
-    if client == "codex":
-        return write_codex(codex_config(), remove=remove)
-    if client == "claude-code":
-        import subprocess
-        from core.coding_agents import executable
-        exe = executable("claude")
-        if not exe:
-            raise ValueError("Claude Code não está instalado.")
-        args = ["mcp", "remove", "--scope", "user", NAME] if remove else \
-            ["mcp", "add", "--scope", "user", NAME, "--", str(python_exe()), str(SERVER), "--gateway"]
-        done = subprocess.run([*exe, *args], capture_output=True, text=True, timeout=60,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        if done.returncode != 0:
-            raise ValueError("Claude Code recusou: " + (done.stderr or done.stdout or "sem detalhe").strip()[:300])
-        return f"Claude Code: {'removido' if remove else 'configurado'} (abra uma sessão nova)."
     raise ValueError("Cliente desconhecido.")
 
 

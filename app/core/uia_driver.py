@@ -87,11 +87,14 @@ class UIADriver:
                     state = from_uia(window, wrapper.element_info.element)
                     return state.key() if state is not None and state.element is not None else None
 
+                bound = identity()
+                if not bound:
+                    return {"success": False, "blocked": True, "error": "Controle não confirmado."}
                 reason = authorize(wrapper.window_text(), identity)
                 if reason:
                     return {"success": False, "blocked": True, "error": reason}
                 from core.automation import _is_front
-                if not _is_front(window.handle):
+                if not _is_front(window.handle) or identity() != bound:
                     return {"success": False, "blocked": True, "error": "Foco da janela não confirmado."}
                 dispatched = True
                 wrapper.click_input()

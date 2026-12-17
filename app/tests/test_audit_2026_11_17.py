@@ -28,7 +28,9 @@ class RawClickUsesTheRealElement(unittest.TestCase):
                                                                or (f"Antes de {kind} preciso da sua confirmação."
                                                                    if kind else ""))
         clicked = Mock()
-        with patch.object(automation, "names_at_point", return_value=names), \
+        engine._target_hwnd = 10
+        with patch.object(automation, "_point_window", return_value=10), \
+                patch.object(automation, "names_at_point", return_value=names), \
                 patch.object(automation, "_effect_window", side_effect=windows), \
                 patch.object(automation, "_uia_point_state", return_value=((11,), "Fixture", 50000, "")), \
                 patch.object(automation.pyautogui, "size", return_value=(1920, 1080)), \

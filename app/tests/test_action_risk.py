@@ -141,11 +141,22 @@ class InsidePilots(unittest.TestCase):
         pilot = module.BrowserPilot(llm=Mock(), authorize_ui=Mock(return_value="Antes de comprar preciso da sua confirmação."))
         clicked = Mock()
         snap = self.snapshot("Comprar agora")
-        with patch("core.automation._is_front", return_value=True), patch.object(module.B, "_signature", return_value="s"), \
+        with patch("core.automation._is_front", return_value=True), patch.object(module.B, "_signature", return_value=(snap.title, snap.url)), \
                 patch.object(module.B, "wrap", return_value=SimpleNamespace(invoke=clicked, click_input=clicked)):
             with self.assertRaises(R.NeedsConfirmation):
                 pilot._act("click", {"id": 1}, snap)
         clicked.assert_not_called()
+
+    def test_enter_stops_before_another_page_receives_the_key(self):
+        from core import browser_pilot as module
+        snap = self.snapshot("")
+        pilot = module.BrowserPilot(llm=Mock(), authorize_ui=Mock(return_value=""))
+        with patch("core.automation._is_front", return_value=True), \
+                patch.object(module.B, "_signature", return_value=(snap.title, "https://outra.invalid")), \
+                patch("pyautogui.press") as press:
+            with self.assertRaises(R.NeedsConfirmation):
+                pilot._act("press", {"key": "enter"}, snap)
+            press.assert_not_called()
 
     def test_enter_uses_current_focus_and_never_submits_after_target_changes(self):
         from core import browser_pilot as module
@@ -162,7 +173,7 @@ class InsidePilots(unittest.TestCase):
                 gate = Mock(return_value=reply)
                 pilot = module.BrowserPilot(llm=Mock(), authorize_ui=gate)
                 with patch("core.automation._is_front", return_value=True), \
-                        patch.object(module.B, "_signature", return_value=("chat", "https://test.invalid")), \
+                        patch.object(module.B, "_signature", return_value=(snap.title, snap.url)), \
                         patch.object(module.B, "focused_state", side_effect=[before, after]), \
                         patch.object(module.B, "focused_edit_name", side_effect=lambda focus: focus[1]), \
                         patch.object(module.B, "wait_change"), patch("pyautogui.press") as press:

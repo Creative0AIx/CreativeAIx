@@ -1,15 +1,4 @@
-"""
-Janela completa <-> mini chat.
-
-Quando uma tarefa esta rodando e outra janela vai para a frente (o agente
-abriu um app, o navegador...), a janela principal minimiza sem roubar o foco
-e a conversa continua num mini chat no canto inferior direito. Ao clicar em
-"abrir a janela completa" (ou na barra de tarefas), volta tudo ao normal.
-
-Regras que protegem a execucao:
-- nada aqui ativa janelas durante a tarefa: o mini chat aparece sem foco e,
-  enquanto o agente trabalha, nao recebe cliques (o host cuida das flags);
-- minimizar usa SW_SHOWMINNOACTIVE, que nao muda a janela em primeiro plano.
+"""O mini chat acompanha a execução sem minimizar ou ativar a janela principal.
 """
 
 from __future__ import annotations
@@ -21,8 +10,6 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QWindow
 
 from desktop.foreground import SHELL_CLASSES as _SHELL_CLASSES, foreign_foreground  # noqa: F401
-
-SW_SHOWMINNOACTIVE = 7
 WDA_NONE, WDA_EXCLUDEFROMCAPTURE = 0x0, 0x11
 DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND = 33, 2
 DWMWA_BORDER_COLOR = 34
@@ -73,7 +60,7 @@ class WindowMode(QObject):
 
     # ── Transicoes ──────────────────────────────────────────────────
     def enter(self) -> None:
-        """Mini chat no canto; a janela principal minimiza sem ativar nada."""
+        """Mini chat no canto; a janela principal mantém seu estado."""
         if self.active:
             return
         self.active = True
@@ -81,11 +68,6 @@ class WindowMode(QObject):
         self.mini.show()
         self._style_mini()
         self._was_maximized = self.main.visibility() == QWindow.Visibility.Maximized
-        if sys.platform == "win32":
-            ctypes.windll.user32.ShowWindow(ctypes.c_void_p(int(self.main.winId())),
-                                            SW_SHOWMINNOACTIVE)
-        else:
-            self.main.showMinimized()
 
     def restore(self) -> None:
         """Volta para a janela completa (pedido do usuario)."""

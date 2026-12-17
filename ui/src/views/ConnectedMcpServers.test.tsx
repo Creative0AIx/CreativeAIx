@@ -61,8 +61,8 @@ describe("chamada explícita e resultados sem autoridade", () => {
       chatgpt: { status: "not_configured", stdio_is_sufficient: false, accepted: ["authenticated_https_endpoint", "secure_mcp_tunnel"] },
     }} />);
     expect(html).toContain("Copiar configuração de Claude Desktop");
-    expect(html).toContain("Copiar configuração de Claude Code");
-    expect(html).toContain("Copiar configuração de Codex");
+    expect(html).not.toContain("Copiar configuração de Claude Code");
+    expect(html).not.toContain("Copiar configuração de Codex");
     expect(html).toContain("Esta tela não altera aplicativos nem contas");
     expect(html).toContain("HTTPS autenticado ou Secure MCP Tunnel");
     expect(html).not.toContain("<script>");

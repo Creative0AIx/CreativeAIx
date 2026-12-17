@@ -123,7 +123,8 @@ class Session:
         self.focus = f"app:{key}"
 
     def remember_code(self, folder: str, files: list[str]) -> None:
-        self.code = {"folder": folder, "files": files[:40], "ts": time.time()}
+        from core.chat_targets import project
+        self.code = {**project(folder, files), "files": files[:40], "ts": time.time()}
         self.focus = "code"
 
     def remember_files(self, paths: list[str]) -> None:

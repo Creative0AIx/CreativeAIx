@@ -59,7 +59,6 @@ class Bridge(QObject, BridgeCore):
     # Criador (Harness por linguagem natural): proposta pronta para revisar
     creatorReady       = Signal(str)
     devChanged         = Signal(str)
-    codingStatus       = Signal(str)   # Configuracoes > Agentes de codigo: CLIs, sessao e MCP
     labProgress        = Signal(str)   # AI Research Lab: um caso terminou ({version, case, status, spent})
     journalSummary     = Signal(str)   # Diario: resumo por IA pronto ({ok, entry} ou {ok: false, error})
     labFinished        = Signal(str)   # AI Research Lab: experimento terminou ({ok, run} ou {ok: false, error})
@@ -308,10 +307,6 @@ class Bridge(QObject, BridgeCore):
     def activitySummary(self) -> str:
         return BridgeCore.activitySummary(self)
 
-    @Slot()
-    def codingAgentsCheck(self) -> None:
-        BridgeCore.codingAgentsCheck(self)
-
     @Slot(result=str)
     def connectionsStatus(self) -> str:
         return BridgeCore.connectionsStatus(self)
@@ -548,10 +543,6 @@ class Bridge(QObject, BridgeCore):
     def libraryTopic(self, topic_id: str) -> str:
         return BridgeCore.libraryTopic(self, topic_id)
 
-    @Slot(str, str, result=str)
-    def devPropose(self, request: str, tool: str) -> str:
-        return BridgeCore.devPropose(self, request, tool)
-
     @Slot(str, result=str)
     def devCheck(self, pid: str) -> str:
         return BridgeCore.devCheck(self, pid)
@@ -615,10 +606,6 @@ class Bridge(QObject, BridgeCore):
     @Slot(str, bool, bool)
     def executeTask(self, task: str, dry_run: bool, generate_report: bool) -> None:
         BridgeCore.executeTask(self, task, dry_run, generate_report)
-
-    @Slot(str, str, str, bool, bool)
-    def executeWithTool(self, task: str, tool: str, folder: str, dry_run: bool, generate_report: bool) -> None:
-        BridgeCore.executeWithTool(self, task, tool, folder, dry_run, generate_report)
 
     @Slot()
     def voiceRecordToggle(self) -> None:

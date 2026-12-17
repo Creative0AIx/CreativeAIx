@@ -4,7 +4,6 @@ signal answerReady(QString) -> void
 signal apiUsage(QString) -> void
 signal assistantMessage(QString) -> void
 signal cancelled(QString) -> void
-signal codingStatus(QString) -> void
 signal cognitiveActivity(QString) -> void
 signal contextExtracted(QString) -> void
 signal conversationsChanged(QString) -> void
@@ -56,7 +55,6 @@ slot brainRestore(QString) -> QString
 slot brainSave(QString,QString) -> QString
 slot brainSearch(QString) -> QString
 slot closeMini() -> void
-slot codingAgentsCheck() -> void
 slot connectLocalClient(QString,bool) -> QString
 slot connectionsStatus() -> QString
 slot creatorApply(QString) -> QString
@@ -68,9 +66,7 @@ slot devAct(QString,QString) -> QString
 slot devCheck(QString) -> QString
 slot devDiff(QString) -> QString
 slot devList() -> QString
-slot devPropose(QString,QString) -> QString
 slot executeTask(QString,bool,bool) -> void
-slot executeWithTool(QString,QString,QString,bool,bool) -> void
 slot fileEgressRevokeAll() -> QString
 slot fileEgressSet(QString,bool) -> QString
 slot fileEgressStatus() -> QString

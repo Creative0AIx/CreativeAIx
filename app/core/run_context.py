@@ -270,6 +270,10 @@ class RunContext:
                     result = {**result, 'independent_check': check, 'verified': check['ok']}
                     if not check['ok']:
                         result.update(success=False, status='uncertain', effect_started=True)
+            if (action in {"web_click", "web_key", "web_type", "click", "hotkey", "type_text", "uia_click", "vision_click"} and result.get("success")
+                    and not self.dry_run and not result.get("verified")):
+                result.update(success=False, status="uncertain", effect_started=True,
+                              result="Interação enviada. Efeito não confirmado. Não repeti a ação.")
             # Uma revisão pode rebaixar o resultado. Somente o verificador pode elevá-lo.
             independent = deepcopy(result.get("independent_check"))
             evidence_data = deepcopy((result.get("result"), result.get("artifacts")))

@@ -62,9 +62,6 @@ PROMPT = (
     "6. Se pede APENAS ABRIR um app vazio (sem criar conteudo nem apontar pasta) → DESKTOP\n"
     "7. Se pede interagir com app desktop (Teams, WhatsApp, Notepad, Paint) → DESKTOP\n"
     "8. Se pede organizar/mover/copiar arquivos → FILE\n"
-    "9. SO se o pedido CITA o Claude Code ou o Codex pelo nome → EXTCODE\n"
-    "   (params: tool='claude'|'codex', folder=<pasta citada>, prompt=<o que fazer>; sem pasta, pergunte)\n"
-    "   Sem o nome no pedido, NUNCA use EXTCODE (politica POL-011).\n\n"
 
     "EXEMPLOS DE ROTEAMENTO:\n"
     "- 'abra o vs code e crie um arquivo python' → CODE (criar arquivo = CODE)\n"

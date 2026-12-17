@@ -33,54 +33,87 @@ class BrowserController:
         if url is None: return "⛔ Apenas URLs HTTP/HTTPS sem credenciais sao permitidas."
         if not self.ensure(): return "⚠️ Browser indisponível"
         self.page.goto(url, wait_until="domcontentloaded", timeout=15000)
-        time.sleep(1); return f"🌐 {self.page.title()}"
+        self._observed = (self.page, self.page.url)
+        return f"🌐 {self.page.title()}"
+
+    def _interact(self, target, operation, value=""):
+        page = self.page
+        sent = False
+        try:
+            if not page or page.is_closed() or not target:
+                raise ValueError
+            url = page.url
+            if getattr(self, "_observed", None) != (page, url):
+                raise ValueError
+            if operation == "key":
+                handle = getattr(self, "_field", None)
+                if not handle or self._field_url != url:
+                    raise ValueError
+            else:
+                choices = ([page.get_by_text(target, exact=True), page.locator(target)]
+                           if operation == "click" else [page.get_by_placeholder(target, exact=True),
+                                                         page.get_by_label(target, exact=True), page.locator(target)])
+                for locator in choices:
+                    count = locator.count()
+                    if count > 1:
+                        raise ValueError
+                    if count:
+                        handle = locator.element_handle(timeout=800)
+                        break
+                else:
+                    raise ValueError
+            if self.page is not page or not handle.evaluate(
+                    "(el, url) => el.isConnected && document.visibilityState === 'visible' && location.href === url", url):
+                raise ValueError
+            if operation == "key" and not handle.evaluate("el => el === document.activeElement"):
+                raise ValueError
+            if not handle.is_visible() or not handle.is_enabled():
+                raise ValueError
+            self._field = None
+            sent = True
+            if operation == "fill":
+                handle.fill(value, timeout=2000)
+                if self.page is page and page.url == url and handle.input_value(timeout=800) == value:
+                    self._field, self._field_url = handle, url
+                    return {"success": True, "verified": True, "result": "Texto conferido no campo."}
+            else:
+                if operation == "click":
+                    handle.click(timeout=2500)
+                else:
+                    handle.press(target, timeout=2000)
+                # O observador do host confere a pós-condição declarada.
+                return {"success": True, "verified": False, "effect_started": True,
+                        "result": "Interação enviada. Aguardando confirmação do efeito."}
+        except Exception:
+            if not sent:
+                return {"success": False, "effect_started": False, "status": "failed",
+                        "result": "Aba, endereço ou controle não confirmado. Observe a página novamente."}
+        return {"success": False, "effect_started": True, "status": "uncertain",
+                "result": "Interação tentada. Efeito não confirmado. Não repeti a ação."}
 
     def click_el(self, text):
-        if not self.ensure(): return "⚠️"
-        for fn in [lambda:self.page.get_by_text(text,exact=False).first, lambda:self.page.get_by_role("link",name=text).first, lambda:self.page.get_by_role("button",name=text).first]:
-            try:
-                loc=fn()
-                if loc.is_visible(timeout=2000): loc.click(); return f"🌐 Clicou: '{text[:30]}'"
-            except: pass
-        try: self.page.click(text, timeout=3000); return f"🌐 Clicou"
-        except: return f"❌ '{text[:30]}'"
+        return self._interact(text, "click")
 
     def type_in(self, field, text):
-        if not self.ensure(): return "⚠️"
-        # Tenta múltiplos seletores (field pode ter alternativas separadas por vírgula)
-        selectors = [s.strip() for s in field.split(",")]
-        for sel in selectors:
-            for fn in [
-                lambda: self.page.locator(sel).first,
-                lambda: self.page.get_by_placeholder(sel).first,
-                lambda: self.page.get_by_role("searchbox").first,
-                lambda: self.page.get_by_role("textbox").first,
-            ]:
-                try:
-                    loc = fn()
-                    if loc.is_visible(timeout=2000):
-                        loc.click(); time.sleep(0.3)
-                        loc.fill(text)
-                        return f"🌐 Digitou: '{text[:30]}'"
-                except: pass
-        # Fallback: tenta clicar na área de busca e digitar via teclado
-        try:
-            self.page.keyboard.press("Tab")
-            time.sleep(0.2)
-            self.page.keyboard.type(text, delay=50)
-            return f"🌐 Digitou (keyboard): '{text[:30]}'"
-        except: pass
-        return f"❌ '{field[:20]}'"
+        return self._interact(field, "fill", text)
 
     def press(self, key):
-        if not self.ensure(): return "⚠️"
-        self.page.keyboard.press(key); return f"🌐 {key}"
+        return self._interact(key, "key")
 
     def shot(self, path):
         if not self.ensure(): return None
         self.page.screenshot(path=path, full_page=False); return path
 
-    def text(self): return self.page.inner_text("body")[:2000] if self.ensure() else ""
+    def text(self):
+        if not self.ensure():
+            return ""
+        page = self.page
+        url = page.url
+        text = page.inner_text("body")[:2000]
+        if page is not self.page or page.url != url:
+            return ""
+        self._observed = (page, url)
+        return text
     def title(self): return self.page.title() if self.ensure() else ""
 
     def new_tab(self, url="about:blank"):
@@ -90,7 +123,8 @@ class BrowserController:
         if not self.ensure(): return "⚠️"
         self.page = self.browser.contexts[0].new_page()
         if url != "about:blank": self.page.goto(url, wait_until="domcontentloaded", timeout=15000)
-        return f"🌐 Nova aba"
+        self._observed = (self.page, self.page.url)
+        return "🌐 Nova aba"
 
 
 class WebActions:

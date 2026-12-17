@@ -24,7 +24,6 @@ export interface Methods {
   brainSave: [args: [rel: string, text: string], result: unknown];
   brainSearch: [args: [query: string], result: unknown];
   closeMini: [args: [], result: null];
-  codingAgentsCheck: [args: [], result: null];
   connectLocalClient: [args: [client: string, remove: boolean], result: unknown];
   connectionsStatus: [args: [], result: unknown];
   creatorApply: [args: [pid: string], result: unknown];
@@ -35,9 +34,7 @@ export interface Methods {
   devCheck: [args: [pid: string], result: unknown];
   devDiff: [args: [pid: string], result: unknown];
   devList: [args: [], result: unknown];
-  devPropose: [args: [request: string, tool: string], result: unknown];
   executeTask: [args: [task: string, dry_run: boolean, generate_report: boolean], result: null];
-  executeWithTool: [args: [task: string, tool: string, folder: string, dry_run: boolean, generate_report: boolean], result: null];
   fileEgressRevokeAll: [args: [], result: unknown];
   fileEgressSet: [args: [path: unknown, approved: unknown], result: unknown];
   fileEgressStatus: [args: [], result: unknown];
@@ -174,7 +171,6 @@ export interface Events {
   apiUsage: unknown;
   assistantMessage: unknown;
   cancelled: unknown;
-  codingStatus: unknown;
   cognitiveActivity: unknown;
   contextExtracted: unknown;
   conversationsChanged: unknown;

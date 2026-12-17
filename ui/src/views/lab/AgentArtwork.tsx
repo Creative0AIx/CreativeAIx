@@ -23,7 +23,6 @@ export const RAMP: Record<Agent, readonly [string, string, string]> = {
   CODE: ["#2c3880", "#6c83f4", "#d5dcff"],
   DATA: ["#b9dccb", "#4caf96", "#1d5f58"],
   FILE: ["#f0c3a6", "#df8667", "#9c3f3a"],
-  EXTCODE: ["#1f5a47", "#3fcf98", "#c6ffe2"],
 };
 
 export const ART: Record<Agent, ArtLook> = {
@@ -61,12 +60,6 @@ export const ART: Record<Agent, ArtLook> = {
     light: `radial-gradient(60% 50% at 22% 20%, #fff0c8cc, transparent 70%),
             radial-gradient(70% 60% at 85% 95%, #e35d7a99, transparent 72%),
             linear-gradient(155deg, #f8e0bf, #e6a68c 55%, #ca8d85)`,
-  },
-  EXTCODE: {
-    paper: "#172a25", ink: "#dcf5e2", edge: "#59917c",
-    light: `radial-gradient(70% 40% at 40% 70%, #2fd39a8c, transparent 70%),
-            radial-gradient(45% 35% at 90% 8%, #ffb36b66, transparent 70%),
-            linear-gradient(175deg, #10161a, #13262a 60%, #0d3b33)`,
   },
 };
 

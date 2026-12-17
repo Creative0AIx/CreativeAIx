@@ -29,11 +29,10 @@ export function TaskInsights({ s, now }: { s: TaskState; now: number }) {
   const [compute, setCompute] = useState<Compute | null>(null);
 
   const refresh = () => {
-    void Promise.all([core().call("getSettings"), core().call("providerStatus"), core().call("loadHistory")])
-      .then(([settings, status, history]) => {
-        const b = (settings as { chat_brain?: string }).chat_brain ?? "app";
+    void Promise.all([core().call("providerStatus"), core().call("loadHistory")])
+      .then(([status, history]) => {
         const strong = (status as { models?: { strong?: { chosen: string; default: string } } }).models?.strong;
-        setBrain(b === "claude" ? "Claude · assinatura" : b === "codex" ? "Codex · assinatura" : shortModel(strong?.chosen || strong?.default || "") + " · API");
+        setBrain(shortModel(strong?.chosen || strong?.default || "") + " · API");
         const h = history as { stats?: Stats; profiles?: Profile[]; items?: HistoryItem[] };
         setStats(h.stats ?? null);
         setProfiles(h.profiles ?? []);

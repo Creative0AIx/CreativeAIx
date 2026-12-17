@@ -17,7 +17,7 @@ UNVERIFIED = {
     # abertura/navegação: efeito operacional sem estado durável a conferir
     'open_app', 'open_in_editor', 'open_path', 'open_url',
     # processos: confirmação explícita obrigatória antes do efeito
-    'ext_code_task', 'pip_install', 'run_command', 'run_python',
+    'pip_install', 'run_command', 'run_python',
 }
 
 

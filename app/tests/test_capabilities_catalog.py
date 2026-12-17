@@ -47,7 +47,7 @@ class CatalogComesFromRealSignals(unittest.TestCase):
         self.assertEqual(statuses("claude-sonnet-5")["ver_imagens"].status, C.AVAILABLE)
 
     def test_missing_cli_is_not_configured(self):
-        self.assertEqual(statuses("claude-sonnet-5", cli=False)["cli_codex"].status, C.NOT_CONFIGURED)
+        self.assertNotIn("cli_codex", statuses("claude-sonnet-5", cli=False))
 
     def test_image_generation_is_honestly_not_implemented(self):
         self.assertEqual(statuses("claude-sonnet-5")["gerar_imagens"].status, C.NOT_IMPLEMENTED)

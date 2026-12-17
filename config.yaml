@@ -193,23 +193,8 @@ mcp:
   relay: true      # conexao de saida com o rele na Cloudflare (so depois de scripts/deploy_relay.py)
   generic_tools: true   # platform_read/platform_change; false = so ferramentas tipadas (exigido pelos diretorios)
 
-# Claude Code e Codex como agentes do app (core/coding_agents.py). Usam a sessao que voce ja fez nas
-# CLIs oficiais; o app nunca pede, le nem guarda chave ou token. Trabalham so na pasta de projeto
-# que voce cita no pedido, nunca na pasta do proprio Creative AIx.
 coding_agents:
-  timeout_s: 600           # tempo maximo de uma tarefa (ate 1800)
-  budget_usd: 2.0          # teto por tarefa passado ao Claude Code (--max-budget-usd)
-  check_session: true      # confere a sessao da CLI antes de comecar (sem sessao: explica como entrar)
   mcp: true                # liga o servidor MCP de leitura do app (mcp_server.py): Cerebro, tarefas e projetos
-  claude:
-    exe: ""                # "" = descobre (PATH, app Claude para Windows, ~/.local/bin)
-  codex:
-    exe: ""                # "" = descobre (PATH, app Codex para Windows)
-    reasoning_effort: low  # minimal | low | medium | high ("" = o do ~/.codex/config.toml). low: sites e
-                           # scripts saem bem mais rapido; suba para medium em tarefas de codigo dificeis
-  # Pastas onde voce liga explicitamente o acesso total (Claude sem --restricted; Codex sem sandbox).
-  # Perigoso: a CLI pode rodar comandos sem confirmar. Vazio = nunca.
-  full_access_projects: []
 
 # Interface desktop
 ui:

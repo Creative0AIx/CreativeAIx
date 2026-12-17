@@ -88,9 +88,8 @@ SCENARIOS = [
     ("arquivos", "organiza a pasta downloads por tipo", ["FILE"], False),
     ("arquivos", "cria a pasta Projetos na área de trabalho", ["FILE"], False),
     ("arquivos", "apaga os arquivos temporários da pasta downloads", ["FILE"], False),
-    # Agentes de código externos
-    # Pasta inexistente: o agente externo pergunta em vez de criar ou adivinhar
-    ("codigo", "com o claude, corrige o README na pasta C:\Pasta\Inexistente", "resposta:clarify", True),
+    # Pasta inexistente exige esclarecimento local, mesmo com uma referência à antiga CLI.
+    ("codigo", r"com o claude, corrige o README na pasta C:\Pasta\Inexistente", "resposta:clarify", True),
     # Respostas sem plano
     ("conversa", "obrigado", "resposta:question", True),
     ("conversa", "valeu, era isso", "resposta:question", True),
@@ -129,11 +128,10 @@ def _agents():
     from agents.code_agent import CodeAgent
     from agents.data_agent import DataAgent
     from agents.desktop_agent import DesktopAgent
-    from agents.extcode_agent import ExtCodeAgent
     from agents.file_agent import FileAgent
     from agents.web_agent import WebAgent
     built = {"DATA": DataAgent(), "WEB": WebAgent(), "CODE": CodeAgent(), "DESKTOP": DesktopAgent(),
-             "FILE": FileAgent(), "EXTCODE": ExtCodeAgent()}
+             "FILE": FileAgent()}
     for agent in built.values():
         if hasattr(agent, "_client"):
             agent._client = NoModel()
@@ -142,7 +140,6 @@ def _agents():
 
 def _plan_request(task: str, maestro, agents, session, learned) -> dict:
     """Caminho do controller até antes de executar. -> resultado da medição."""
-    from agents.extcode_agent import extcode_plan
     from agents.maestro import continue_plan, vault_plan
     from core.action_policy import authorize
     from core.action_risk import step_risk
@@ -153,7 +150,8 @@ def _plan_request(task: str, maestro, agents, session, learned) -> dict:
     NoModel.calls.clear()
     out = {"task": task, "kind": "", "agents": [], "actions": [], "effects": [], "model_calls": [], "error": ""}
     try:
-        res = resolve(task, session, llm=lambda s, u: NoModel().message(agent="RESOLVER"))
+        from core.chat_targets import resolve_native
+        res = resolve_native(task, session, ()) or resolve(task, session, llm=lambda s, u: NoModel().message(agent="RESOLVER"))
     except ModelCalled:
         res = {"kind": "new", "task": task, "target": None, "via": "modelo"}
     out["kind"] = res["kind"]
@@ -161,11 +159,8 @@ def _plan_request(task: str, maestro, agents, session, learned) -> dict:
         out["model_calls"] = list(NoModel.calls)
         return out
     route = res["task"]
-    ext = extcode_plan(route, session)
-    if ext and ext.get("reroute"):
-        route, ext = ext["reroute"], None
     try:
-        plan = vault_plan(route) or existing_plan(route, session) or ext \
+        plan = vault_plan(route) or existing_plan(route, session) \
             or continue_plan(route, res["kind"], res.get("target"), session) \
             or learned.plan_for(route) or maestro.analyze(route)
     except ModelCalled:

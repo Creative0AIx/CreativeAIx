@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { cn } from "../lib/cn";
 import { core } from "../lib/host";
 import { useCoreEvent } from "../lib/useCore";
-import { AppDialog, Button, EmptyState, Field, Segmented, Spinner, StatusDot } from "./ui";
+import { AppDialog, Button, EmptyState, Spinner, StatusDot } from "./ui";
 
 // Mudanca de codigo pelo Modo Desenvolvedor (core/dev_mode.py): Claude Code ou Codex trabalham numa copia
 // separada (worktree). Voce le o diff, roda o gate (testes) e so entra no app se aplicar; aplicar tem desfazer.
@@ -45,7 +45,6 @@ export const devStatus = (p: DevProposal) =>
 export function DevProposals({
   context = "",
   filter,
-  placeholder = "Descreva a mudança de código",
 }: {
   /** Texto colocado antes do pedido (ex.: qual agente e quais arquivos). */
   context?: string;
@@ -54,10 +53,7 @@ export function DevProposals({
   placeholder?: string;
 }) {
   const [items, setItems] = useState<DevProposal[]>([]);
-  const [request, setRequest] = useState("");
-  const [tool, setTool] = useState<"claude" | "codex">("claude");
   const [progress, setProgress] = useState("");
-  const [sending, setSending] = useState(false);
   const [diff, setDiff] = useState<{ id: string; text: string } | null>(null);
   const [error, setError] = useState("");
 
@@ -82,41 +78,11 @@ export function DevProposals({
     refresh();
   };
 
-  const send = async () => {
-    setError("");
-    setSending(true);
-    const r = await call(core().call("devPropose", context ? `${context}\n\n${request.trim()}` : request.trim(), tool));
-    setSending(false);
-    if (!r.ok) setError(r.error || "Não deu para pedir a mudança.");
-    else setRequest("");
-  };
 
   const shown = filter ? items.filter((p) => p.request.includes(filter)) : items;
 
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Field
-          value={request}
-          onChange={(e) => setRequest(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && request.trim().length >= 5 && !sending && void send()}
-          placeholder={placeholder}
-          className="min-w-[260px] flex-1"
-          aria-label="Mudança de código"
-        />
-        <Segmented
-          label="Ferramenta"
-          value={tool}
-          onValueChange={setTool}
-          options={[
-            { value: "claude", label: "Claude Code" },
-            { value: "codex", label: "Codex" },
-          ]}
-        />
-        <Button variant="primary" icon="code" disabled={request.trim().length < 5 || sending} onClick={() => void send()}>
-          {sending ? <Spinner size={12} /> : null} Pedir mudança
-        </Button>
-      </div>
       {progress && (
         <p className="mt-2 flex items-center gap-2 text-sm text-fg-muted" role="status">
           <Spinner size={12} /> {progress}
@@ -125,7 +91,7 @@ export function DevProposals({
       {error && <p className="mt-2 rounded-r2 bg-bad/10 p-2.5 text-sm text-bad-ink">{error}</p>}
       {shown.length === 0 ? (
         <EmptyState icon="code" title="Nenhuma proposta de código ainda">
-          Peça uma mudança acima. Ela é feita numa cópia separada; nada muda no app até você aplicar.
+          O histórico de propostas aparece aqui.
         </EmptyState>
       ) : (
         <ul className="mt-4 space-y-2">

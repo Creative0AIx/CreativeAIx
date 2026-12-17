@@ -123,8 +123,6 @@ export function FileInventoryNotice({ loaded, blocked, count, failed = false }: 
 export function ExternalConnectionTemplates({ templates }: { templates: ConnectionTemplates }) {
   const clients = [
     { name: "Claude Desktop", value: templates.claude_desktop == null ? "" : JSON.stringify(templates.claude_desktop, null, 2) },
-    { name: "Claude Code", value: templates.claude_code == null ? "" : JSON.stringify(templates.claude_code, null, 2) },
-    { name: "Codex", value: templates.codex_toml || "" },
   ];
   return <div className="space-y-3 rounded-r2 border border-hairline p-3">
     <p className="text-sm font-medium text-fg">Configuração de {templates.name || "Creative AIx"} para clientes externos</p>

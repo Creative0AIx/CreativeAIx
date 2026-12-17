@@ -104,11 +104,9 @@ export function AgentCode({ agent, name, files }: { agent: string; name: string;
 
       <details className="code-proposals">
         <summary className="cursor-pointer text-md font-semibold text-fg">
-          Propor alteração em {name}
+          Histórico de alterações em {name}
         </summary>
         <p className="mt-1 max-w-3xl text-sm text-fg-muted">
-          Descreva a mudança. O Claude Code ou o Codex trabalha numa cópia separada do projeto; você lê o diff, roda os testes (gate) e só então aplica. Dá
-          para desfazer depois.
         </p>
         <div className="mt-4">
           {codeOn === null ? (

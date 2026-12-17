@@ -352,19 +352,6 @@ class BridgeCore(IntegrationBridge):
             return summarize(history_store.list_all(limit=500), pending=pending, running=running)
         return self._brain_call(run)
 
-    # ── Configuracoes > Agentes de codigo ──
-    def codingAgentsCheck(self) -> None:
-        """Confere as CLIs e o MCP numa thread (cada CLI leva ~1 s) e responde por codingStatus."""
-        def run():
-            try:
-                from core.coding_agents import status
-                data = {"ok": True, **status()}
-            except Exception as exc:
-                data = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
-            self._emit("codingStatus", _to_json(data))
-        threading.Thread(target=run, daemon=True, name="coding-status").start()
-
-    # ── Configuracoes > Conexoes: conector remoto (rele), gateway local e clientes MCP desta maquina ──
     def connectionsStatus(self) -> str:
         """Só leitura, sem segredo: o rele so mostra a URL publica; o segredo de conexao nunca sai do nucleo."""
         from core.config import get_config
@@ -977,14 +964,6 @@ class BridgeCore(IntegrationBridge):
         threading.Thread(target=run, daemon=True, name="dev-mode").start()
         return _to_json({"ok": True})
 
-    def devPropose(self, request: str, tool: str) -> str:
-        try:
-            if not self._brain().harness.load()["dev"].get("code_changes"):
-                return _to_json({"ok": False, "error": "Ligue 'Mudancas de codigo' no Harness > Desenvolvedor antes."})
-        except Exception as exc:
-            return _to_json({"ok": False, "error": str(exc)})
-        return self._dev_background("", lambda say: self._dev().propose(request, tool, on_progress=say))
-
     def devCheck(self, pid: str) -> str:
         return self._dev_background(pid, lambda say: self._dev().check(pid, on_progress=say))
 
@@ -1275,20 +1254,8 @@ class BridgeCore(IntegrationBridge):
             self._on_execution_finished({"success": False, "status": "rejected"})
 
     def executeTask(self, task: str, dry_run: bool, generate_report: bool) -> None:
-        # Configurações > Conversa: com o Claude (ou o Codex) como cérebro, todo pedido digitado vai à CLI da pessoa,
-        # como o /claude sem pasta; o app não chama modelo pela API.
         from core.user_settings import chat_tool
         self._controller.execute_task(task, dry_run=dry_run, generate_report=generate_report, tool=chat_tool())
-
-    def executeWithTool(self, task: str, tool: str, folder: str, dry_run: bool, generate_report: bool) -> None:
-        """/claude ou /codex: o pedido vai como foi digitado; ferramenta e pasta seguem à parte."""
-        tool = (tool or "").lower().strip()
-        if tool not in ("claude", "codex"):
-            from desktop.event_bus import bus
-            bus.emit("error", {"msg": "Ferramenta desconhecida."})
-            return
-        self._controller.execute_task(task, dry_run=dry_run, generate_report=generate_report,
-                                      tool=tool, folder=(folder or "").strip())
 
     def _voice_ctl(self):
         if self._voice is None:

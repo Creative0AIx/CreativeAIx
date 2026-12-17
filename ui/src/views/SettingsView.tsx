@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, Segmented, Spinner, StatusDot } from "../components/ui";
+import { Button, Spinner, StatusDot } from "../components/ui";
 import { core } from "../lib/host";
-import { useCoreEvent, useCoreStatus } from "../lib/useCore";
+import { useCoreStatus } from "../lib/useCore";
 import { ModelProviders } from "./ModelProviders";
 import { ConnectedMcpServers } from "./ConnectedMcpServers";
 import { LearnedRoutines } from "./LearnedRoutines";
@@ -18,8 +18,6 @@ interface Settings {
   live_conversation: boolean;
   splash: boolean;
   mini_chat: boolean;
-  coding_mcp: boolean;
-  chat_brain?: Brain;
   hotkeys?: { voice?: string; stop?: string; quick?: string };
 }
 
@@ -33,19 +31,6 @@ interface Provider {
 const MAX_INSTRUCTIONS = 1500;
 
 export type SettingsPart = "geral" | "conversa" | "modelos" | "conexoes" | "rotinas" | "voz";
-type Brain = "app" | "claude" | "codex";
-
-const BRAINS: ReadonlyArray<{ value: Brain; label: string }> = [
-  { value: "app", label: "Modelos do app" },
-  { value: "claude", label: "Claude" },
-  { value: "codex", label: "Codex" },
-];
-const BRAIN_HINT: Record<Brain, string> = {
-  app: "A conversa usa os modelos configurados em Modelos e chaves (cobrança pela API).",
-  claude: "Cada pedido vai ao Claude da sua assinatura (pela sessão do Claude Code, sem ferramentas): ele responde ou monta o plano, e os agentes do app executam. Sem custo de API no app.",
-  codex: "Cada pedido vai ao Codex com a sua sessão do ChatGPT: ele responde ou monta o plano, e os agentes do app executam. Sem custo de API no app.",
-};
-
 interface LocalClient {
   client: string;
   name: string;
@@ -61,21 +46,6 @@ interface Connections {
   directory_mode: boolean;
 }
 
-interface CodingTool {
-  tool: string;
-  name: string;
-  installed: boolean;
-  version: string;
-  logged_in: boolean;
-  detail: string;
-  login_help: string;
-  install_help: string;
-}
-
-const mcpHint = (m: unknown) => {
-  const v = (m ?? {}) as { ok?: boolean; tools?: string[]; error?: string };
-  return v.ok ? `Respondendo com ${v.tools?.length ?? 0} ferramentas.` : v.error || "Não respondeu.";
-};
 const pretty = (k?: string) => (k ? k.split("+").map((x) => (x === "space" ? "Espaço" : x[0]!.toUpperCase() + x.slice(1))).join(" + ") : "—");
 
 export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
@@ -83,7 +53,6 @@ export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
   const [s, setS] = useState<Settings | null>(null);
   const [instructions, setInstructions] = useState("");
   const [providers, setProviders] = useState<Provider[]>([]);
-  const [coding, setCoding] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
   const [connections, setConnections] = useState<Connections | null>(null);
   const [busy, setBusy] = useState("");
@@ -116,10 +85,6 @@ export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
     if (status === "open" && part === "conexoes") loadConnections();
   }, [status, part, loadConnections]);
 
-  useEffect(() => {
-    // Conversa: o estado das CLIs aparece sem a pessoa precisar clicar em "Conferir"
-    if (status === "open" && part === "conversa" && coding === null) void core().call("codingAgentsCheck");
-  }, [status, part, coding]);
 
   const toggleClient = (c: LocalClient) => {
     setBusy(c.client);
@@ -135,7 +100,6 @@ export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
       .finally(() => setBusy(""));
   };
 
-  useCoreEvent("codingStatus", useCallback((p: unknown) => setCoding(p as Record<string, unknown>), []));
 
   const save = (patch: Partial<Settings>) => {
     core()
@@ -179,16 +143,7 @@ export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
         <Spinner />
       ) : (
         <>
-          {part === "conversa" && (
-            <Section title="Quem pensa na conversa" icon="messages" hint={BRAIN_HINT[s.chat_brain ?? "app"]}>
-              <div className="flex flex-wrap items-center gap-3 p-4">
-                <Segmented label="Cérebro da conversa" options={BRAINS} value={s.chat_brain ?? "app"} onValueChange={(v) => save({ chat_brain: v })} />
-              </div>
-              <Row label="Pedido avulso" hint="Mesmo com os modelos do app, comece a mensagem com /claude ou /codex para usar a CLI só naquele pedido.">
-                <kbd className="text-sm text-fg-muted">/claude · /codex</kbd>
-              </Row>
-            </Section>
-          )}
+          {part === "conversa" && <p>Os agentes nativos executam seus pedidos. Configure Claude e ChatGPT em Conexões.</p>}
 
           {part === "geral" && (<>
           <Section title="Instruções para todos os agentes" icon="pen" hint="Valem em todo pedido (tom, preferências, o que evitar). Para um agente só, use o AI Research Lab.">
@@ -235,33 +190,6 @@ export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
           </Section>
           )}
 
-          {part === "conversa" && (
-          <Section title="Sessões do Claude e do Codex" icon="terminal">
-            <Row label="Deixar o Claude e o Codex consultarem o Cérebro (MCP)">
-              <Switch label="MCP do Cérebro" checked={s.coding_mcp} onChange={(v) => save({ coding_mcp: v })} />
-            </Row>
-            <Row label="Conferir as CLIs instaladas" hint={coding?.ok === false ? String(coding.error ?? "Falhou.") : "Leva cerca de 1 s por CLI."}>
-              <Button size="compact" icon="shield-check" onClick={() => void core().call("codingAgentsCheck")}>
-                Conferir
-              </Button>
-            </Row>
-            {Array.isArray(coding?.tools) &&
-              (coding.tools as CodingTool[]).map((t) => (
-                <Row
-                  key={t.tool}
-                  label={`${t.name}${t.version ? ` · ${t.version}` : ""}`}
-                  hint={!t.installed ? t.install_help : !t.logged_in ? t.login_help : t.detail || "Instalado e com sessão."}
-                >
-                  <StatusDot status={t.installed && t.logged_in ? "ok" : t.installed ? "warn" : "failed"} />
-                </Row>
-              ))}
-            {coding?.mcp != null && (
-              <Row label="Servidor MCP do Cérebro" hint={mcpHint(coding.mcp)}>
-                <StatusDot status={(coding.mcp as { ok?: boolean }).ok ? "ok" : "warn"} />
-              </Row>
-            )}
-          </Section>
-          )}
 
           {part === "geral" && (<>
           <Section title="Interface" icon="monitor">
@@ -326,7 +254,7 @@ function ConnectionsPanel({ connections: c, busy, notice, onToggle, onRefresh }:
       </Section>
 
       <Section title="Apps neste computador (MCP local)" icon="link"
-        hint={c.gateway.running ? "Claude Desktop, Claude Code e Codex usam a plataforma pelo app aberto; toda mudança pede aprovação." : "Ligue mcp.gateway no config.yaml para os apps locais usarem a plataforma."}>
+        hint={c.gateway.running ? "Claude Desktop usa a plataforma pelo app aberto; toda mudança pede aprovação." : "Ligue mcp.gateway no config.yaml para os apps locais usarem a plataforma."}>
         {c.clients.map((client) => (
           <Row key={client.client} label={client.name}
             hint={!client.installed ? "Não encontrado neste computador." : client.connected ? "Ligado ao Creative AIx." : client.how}>

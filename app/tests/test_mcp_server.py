@@ -241,25 +241,10 @@ class McpWiringTests(unittest.TestCase):
         templates = mcp_connection_templates()
         self.assertFalse(templates['changes_external_config'])
         self.assertFalse(templates['contains_credentials'])
+        self.assertNotIn('codex_toml', templates)
+        self.assertNotIn('claude_code', templates)
         desktop = templates['claude_desktop']['mcpServers']['creative_aix']
-        code = templates['claude_code']['mcpServers']['creative_aix']
-        codex = tomllib.loads(templates['codex_toml'])['mcp_servers']['creative_aix']
-        self.assertEqual(code['type'], 'stdio')
-        self.assertEqual(codex['command'], desktop['command'])
-        self.assertEqual(codex['args'], desktop['args'])
         self.assertFalse(templates['chatgpt']['stdio_is_sufficient'])
-
-    def test_cli_commands_carry_the_server_only_when_enabled(self):
-        from core.coding_agents import build_command, MCP_NAME
-        claude = build_command("claude", ["claude.exe"], "C:/p", mcp=True)
-        cfg = json.loads(claude[claude.index("--mcp-config") + 1])
-        self.assertTrue(cfg["mcpServers"][MCP_NAME]["args"][0].endswith("mcp_server.py"))
-        self.assertEqual(claude[claude.index("--allowedTools") + 1], f"mcp__{MCP_NAME}")
-        self.assertIn("--restricted", claude)
-        codex = build_command("codex", ["codex.exe"], "C:/p", mcp=True)
-        self.assertIn(f"mcp_servers.{MCP_NAME}.command=", " ".join(codex))
-        self.assertNotIn("--mcp-config", build_command("claude", ["claude.exe"], "C:/p"))
-        self.assertNotIn("-c", build_command("codex", ["codex.exe"], "C:/p"))
 
     def test_settings_toggle_wins_over_config(self):
         from core import coding_agents
