@@ -75,6 +75,9 @@ class RunContext:
         self._contract = Goal.parse(self.goal, self.file_roots)
         self._receipts = []
         from core.workbook_goal import extract
+        from core.file_objective import parse
+        self.selection = parse(self.goal)
+        self.selection_expected = None
         self._original_goal = self.goal
         self._requested_grades = extract(self.goal)
         if self.deadline is None and self.budget is not None:
@@ -206,6 +209,20 @@ class RunContext:
                 if self.effect_observer is None:
                     return {'success': False, 'verified': False, 'status': 'failed',
                             'effect_started': False, 'result': 'Observador do host indisponível.'}
+            if self.selection and not self.dry_run:
+                steps = self.selection.steps()
+                index = len(self._receipts)
+                try:
+                    if (index >= len(steps) or steps[index]["action"] != action
+                            or steps[index]["params"] != arguments or agent != "FILE"):
+                        raise ValueError("Operação fora da seleção original.")
+                    if not index:
+                        self.selection_expected = self.selection.prepare()
+                    elif self.selection_expected is None:
+                        raise ValueError("Inventário ausente.")
+                except (ValueError, OSError) as error:
+                    return dict(success=False, verified=False, status="rejected", effect_started=False,
+                                result=str(error), failure_reason=str(error))
             effective = deepcopy(arguments)
             if action == 'create_workbook':
                 effective['_requested_grades'] = self._requested_grades
@@ -254,10 +271,19 @@ class RunContext:
                             'step': step, 'node': node, 'session': session, 'policy': planner_version(),
                             'target': target}, required=True)
             # create_project recebe a pasta decidida pelo host; as demais ações seguem com os argumentos do plano
-            dispatched = dict(dispatch(effective if action == 'create_project' else arguments))
+            from core.research_proof import observe, verify
+            with observe() as observed:
+                dispatched = dict(dispatch(effective if action == 'create_project' else arguments))
             dispatched.pop("independent_check", None)
             from core.phase_timing import timed
             result = timed("verification")(apply_independent_check)(action, effective, dispatched)
+            if action == "browser_task" and agent == "WEB" and not self.dry_run and result.get("success"):
+                proof = verify(self._original_goal, result, observed)
+                if proof:
+                    result.update(independent_check=proof, verified=True)
+            if (action == "create_project" and result.get("success") and not self.dry_run
+                    and (result.get("independent_check") or {}).get("ok") is True):
+                self.project_manifest = deepcopy(effective["manifest"])
             if (action == 'revert_project' and effective.get('_revert_contract')
                     and dispatched.get('success') is True and not dispatched.get('verified')):
                 # O handler legado só declara conclusão operacional. A versão capturada pelo host

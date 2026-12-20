@@ -64,6 +64,9 @@ def main():
         from core.automation_web import BrowserController
         driver = BrowserController()
         driver.page = tab
+        # A política CSP do projeto anterior bloqueia eventos inline. Use outro
+        # documento para a fixture de interação, sem enfraquecer a política real.
+        tab.goto('about:blank')
         tab.set_content('<input placeholder="Nome"><button onclick="window.count++">Enviar</button>')
         tab.evaluate("window.count=0")
         driver._started = True

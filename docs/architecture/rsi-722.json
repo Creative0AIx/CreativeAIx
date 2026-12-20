@@ -1,0 +1,512 @@
+{
+  "baseline": {
+    "attempts": 28,
+    "failures": 17,
+    "by_component": {
+      "policy_review": 4,
+      "verification": 11,
+      "unknown": 2
+    },
+    "tasks": {
+      "policy_review": {
+        "file_selection": 2,
+        "open": 2
+      },
+      "verification": {
+        "open": 9,
+        "voice_answer": 2
+      },
+      "unknown": {
+        "numeric": 1,
+        "open": 1
+      }
+    },
+    "examples": {
+      "policy_review": [
+        "{'objective': False}"
+      ],
+      "verification": [
+        "{'objective': False}"
+      ],
+      "unknown": [
+        "{'objective': False}"
+      ]
+    },
+    "objectives": 11
+  },
+  "current": {
+    "attempts": 27,
+    "failures": 11,
+    "by_component": {
+      "policy_review": 2,
+      "verification": 9
+    },
+    "tasks": {
+      "policy_review": {
+        "open": 1,
+        "file_selection": 1
+      },
+      "verification": {
+        "open": 9
+      }
+    },
+    "examples": {
+      "policy_review": [
+        "{'objective': False}"
+      ],
+      "verification": [
+        "{'objective': False}"
+      ]
+    },
+    "objectives": 16
+  },
+  "lab": [
+    {
+      "id": "20261219-201144-170627-1b6e3b",
+      "set": "arquivos-basico",
+      "split": "development",
+      "summary": {
+        "file-v1": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 2,
+          "failed": 1,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 0.667,
+          "latency_ms_avg": 2970,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.006912,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 1608,
+          "actions": 3,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        },
+        "file-v2": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 1,
+          "failed": 2,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 0.333,
+          "latency_ms_avg": 1765,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.005862,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 1719,
+          "actions": 3,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        }
+      },
+      "origin": "real",
+      "status": "concluido"
+    },
+    {
+      "id": "20261219-201158-764971-07382a",
+      "set": "arquivos-basico",
+      "split": "development",
+      "summary": {
+        "file-v1": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 1,
+          "failed": 2,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 0.333,
+          "latency_ms_avg": 2295,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.007212,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 1638,
+          "actions": 3,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        },
+        "file-v2": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 1,
+          "failed": 1,
+          "tool_failures": 1,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 0.333,
+          "latency_ms_avg": 2150,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.007472,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 1880,
+          "actions": 4,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        }
+      },
+      "origin": "real",
+      "status": "concluido"
+    },
+    {
+      "id": "20261219-201212-282755-cdc21e",
+      "set": "arquivos-basico",
+      "split": "holdout",
+      "summary": {
+        "file-v1": {
+          "cases": 1,
+          "valid": 1,
+          "passed": 1,
+          "failed": 0,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 1.0,
+          "latency_ms_avg": 933,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.001384,
+          "cost_known": true,
+          "calls": 1,
+          "tokens": 440,
+          "actions": 1,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (1 casos)"
+          ]
+        },
+        "file-v2": {
+          "cases": 1,
+          "valid": 1,
+          "passed": 1,
+          "failed": 0,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 1.0,
+          "latency_ms_avg": 2691,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.002744,
+          "cost_known": true,
+          "calls": 1,
+          "tokens": 648,
+          "actions": 1,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (1 casos)"
+          ]
+        }
+      },
+      "origin": "real",
+      "status": "concluido"
+    },
+    {
+      "id": "20261219-202800-423734-da920f",
+      "set": "arquivos-basico",
+      "split": "development",
+      "summary": {
+        "file-v1": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 2,
+          "failed": 1,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 0.667,
+          "latency_ms_avg": 2485,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.006402,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 1557,
+          "actions": 4,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        },
+        "file-v3": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 3,
+          "failed": 0,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 1.0,
+          "latency_ms_avg": 2533,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.009006,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 2127,
+          "actions": 5,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        }
+      },
+      "origin": "real",
+      "status": "concluido"
+    },
+    {
+      "id": "20261219-202815-683654-a1259a",
+      "set": "arquivos-basico",
+      "split": "development",
+      "summary": {
+        "file-v1": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 2,
+          "failed": 1,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 0.667,
+          "latency_ms_avg": 2226,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.007442,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 1661,
+          "actions": 4,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        },
+        "file-v3": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 3,
+          "failed": 0,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 1.0,
+          "latency_ms_avg": 1880,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.008146,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 2041,
+          "actions": 6,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        }
+      },
+      "origin": "real",
+      "status": "concluido"
+    },
+    {
+      "id": "20261219-202828-190703-bfd7db",
+      "set": "arquivos-basico",
+      "split": "development",
+      "summary": {
+        "file-v1": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 2,
+          "failed": 1,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 0.667,
+          "latency_ms_avg": 2717,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.008452,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 1762,
+          "actions": 5,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        },
+        "file-v3": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 3,
+          "failed": 0,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 1.0,
+          "latency_ms_avg": 2457,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.009386,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 2165,
+          "actions": 5,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        }
+      },
+      "origin": "real",
+      "status": "concluido"
+    },
+    {
+      "id": "20261219-202924-261863-85418c",
+      "set": "transferencia-722",
+      "split": "holdout",
+      "summary": {
+        "file-v1": {
+          "cases": 10,
+          "valid": 10,
+          "passed": 10,
+          "failed": 0,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 1.0,
+          "latency_ms_avg": 2276,
+          "latency_ms_p50": 1617,
+          "latency_ms_p95": null,
+          "cost_usd": 0.025602,
+          "cost_known": true,
+          "calls": 10,
+          "tokens": 5773,
+          "actions": 19,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": []
+        },
+        "file-v3": {
+          "cases": 10,
+          "valid": 10,
+          "passed": 9,
+          "failed": 1,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 0.9,
+          "latency_ms_avg": 2300,
+          "latency_ms_p50": 1979,
+          "latency_ms_p95": null,
+          "cost_usd": 0.031382,
+          "cost_known": true,
+          "calls": 10,
+          "tokens": 7383,
+          "actions": 21,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": []
+        }
+      },
+      "origin": "real",
+      "status": "concluido"
+    }
+  ],
+  "memory": [
+    {
+      "result": "refutada",
+      "run": "20261219-201144-170627-1b6e3b",
+      "baseline": "file-v1",
+      "candidate": "file-v2",
+      "rates": {
+        "file-v1": 0.667,
+        "file-v2": 0.333
+      },
+      "reasons": [
+        "falta avaliação com inferência observada, casos reservados e registro íntegro nesta sessão do Lab"
+      ]
+    },
+    {
+      "result": "recusada",
+      "run": null,
+      "baseline": "file-v1",
+      "candidate": "",
+      "rates": null,
+      "reasons": [
+        "hipótese já refutada em 2026-12-19 (file-v2)"
+      ]
+    },
+    {
+      "result": "inconclusiva",
+      "run": "20261219-202800-423734-da920f",
+      "baseline": "file-v1",
+      "candidate": "file-v3",
+      "rates": {
+        "file-v1": 0.667,
+        "file-v3": 1.0
+      },
+      "reasons": [
+        "falta avaliação com inferência observada, casos reservados e registro íntegro nesta sessão do Lab"
+      ]
+    }
+  ]
+}

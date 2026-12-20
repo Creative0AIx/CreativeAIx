@@ -5,6 +5,63 @@ const ev = (name: string, payload: unknown, now = 1000): TaskAction => ({ type: 
 const run = (actions: TaskAction[], from: TaskState = initialTaskState) => actions.reduce(taskReducer, from);
 
 describe("taskReducer", () => {
+  it("encerra a aprovação expirada sem deixar a tarefa falha esperando aprovação", () => {
+    const waiting = run([
+      { type: "start", text: "leia o link", dryRun: false, now: 1 },
+      ev("phaseChanged", { run_id: 1 }),
+      ev("planReview", { run_id: 1, token: "egress", effect: true, plan: { steps: ["Permitir envio?"] } }),
+    ]);
+    expect(waiting.phaseMsg).toBe("Aguardando sua aprovação");
+    const failed = run([
+      ev("planReview", { run_id: 1 }),
+      ev("historyChanged", { entry: { run_id: 1, success: false, error: "Envio não autorizado" } }),
+      ev("executionFinished", { run_id: 1, success: false }),
+    ], waiting);
+    expect(failed).toMatchObject({ status: "failed", phaseMsg: "Não deu certo", review: null, busy: false });
+    expect(run([ev("planReview", { run_id: 1, token: "tardio", effect: true })], failed)).toBe(failed);
+  });
+
+  it("remove a aprovação mesmo se o evento de encerramento da porta não chegar", () => {
+    const failed = run([
+      { type: "start", text: "leia o link", dryRun: false, now: 1 },
+      ev("phaseChanged", { run_id: 1 }),
+      ev("planReview", { run_id: 1, token: "egress", effect: true }),
+      ev("errorRaised", { run_id: 1, msg: "Envio não autorizado" }),
+    ]);
+    expect(failed).toMatchObject({ status: "failed", phaseMsg: "Não deu certo", review: null, busy: true });
+    expect(run([ev("planReview", { run_id: 1 })], failed).phaseMsg).toBe("Não deu certo");
+    const stopped = run([ev("executionFinished", { run_id: 1, success: false })], failed);
+    expect(stopped.busy).toBe(false);
+  });
+
+  it("encerra uma tarefa apenas pelo resultado final sem manter a fase de aprovação", () => {
+    const result = run([
+      { type: "start", text: "pedido", dryRun: false, now: 1 },
+      ev("phaseChanged", { run_id: 1 }),
+      ev("planReview", { run_id: 1, token: "t1", effect: true }),
+      ev("executionFinished", { run_id: 1, success: false }),
+    ]);
+    expect(result).toMatchObject({ status: "failed", phaseMsg: "Não deu certo", review: null, busy: false });
+  });
+
+  it("libera o compositor ao cancelar antes da primeira fase sem reabrir a execução", () => {
+    const waiting = run([
+      { type: "start", text: "pedido", dryRun: false, now: 1 },
+      ev("cancelled", {}),
+    ], { ...initialTaskState, lastRunId: 6 });
+    expect(waiting).toMatchObject({ busy: true, status: "cancelled", runId: null });
+    expect(run([ev("phaseChanged", { run_id: 6 })], waiting)).toBe(waiting);
+    const stopping = run([ev("phaseChanged", { run_id: 7 })], waiting);
+    expect(stopping).toMatchObject({ busy: true, status: "cancelled", runId: 7 });
+    expect(run([ev("answerDelta", { run_id: 7, text: "tardio" })], stopping).streamText).toBe("");
+    const stopped = run([ev("executionFinished", { run_id: 7 })], stopping);
+    expect(stopped).toMatchObject({ busy: false, status: "cancelled" });
+    expect(run([ev("phaseChanged", { run_id: 7 })], stopped)).toBe(stopped);
+    const next = run([{ type: "start", text: "próximo pedido", dryRun: false, now: 2 },
+      ev("phaseChanged", { run_id: 8 })], stopped);
+    expect(next).toMatchObject({ busy: true, status: "running", runId: 8 });
+  });
+
   it("recusa eventos operacionais de outra execução antes e depois da primeira fase", () => {
     const awaiting = run([
       { type: "start", text: "pedido anterior", dryRun: false, now: 1 },

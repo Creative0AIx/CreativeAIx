@@ -1,0 +1,18 @@
+{
+  "python": {
+    "run": 1800,
+    "skipped": 2,
+    "passed": 1798
+  },
+  "ui": {
+    "run": 133,
+    "passed": 133
+  },
+  "relay": {
+    "run": 9,
+    "passed": 9
+  },
+  "ui_build": "passed",
+  "release_gate": "MAIN_READY=True",
+  "live_human_session": "prepared, not run"
+}

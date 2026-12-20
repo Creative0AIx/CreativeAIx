@@ -1,0 +1,314 @@
+{
+  "attempts": 42,
+  "cost_usd": 0.091924,
+  "groups": [
+    {
+      "family": "simple",
+      "direct": false,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 6,
+      "tool_calls": 0,
+      "cost_usd": 0.018744,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 2240.5,
+        "p95_nearest_rank": 2667.8
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 4931.0,
+        "p95_nearest_rank": 5304.3
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.006248
+    },
+    {
+      "family": "simple",
+      "direct": true,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 3,
+      "tool_calls": 0,
+      "cost_usd": 0.013987,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 898.4,
+        "p95_nearest_rank": 916.7
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 4025.4,
+        "p95_nearest_rank": 4448.1
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.004662333333333333
+    },
+    {
+      "family": "continuity",
+      "direct": false,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 3,
+      "tool_calls": 0,
+      "cost_usd": 0.006329,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 1009.1,
+        "p95_nearest_rank": 1049.1
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 1464.0,
+        "p95_nearest_rank": 1478.0
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.002109666666666667
+    },
+    {
+      "family": "continuity",
+      "direct": true,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 3,
+      "tool_calls": 0,
+      "cost_usd": 0.006313,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 917.5,
+        "p95_nearest_rank": 922.3
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 1348.7,
+        "p95_nearest_rank": 1400.1
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.0021043333333333335
+    },
+    {
+      "family": "read",
+      "direct": false,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 6,
+      "tool_calls": 3,
+      "cost_usd": 0.02013,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 2398.9,
+        "p95_nearest_rank": 2511.5
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 3657.6,
+        "p95_nearest_rank": 3742.6
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.00671
+    },
+    {
+      "family": "read",
+      "direct": true,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 6,
+      "tool_calls": 3,
+      "cost_usd": 0.020236,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 2352.9,
+        "p95_nearest_rank": 2599.5
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 3699.6,
+        "p95_nearest_rank": 4008.9
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.006745333333333333
+    },
+    {
+      "family": "workbook",
+      "direct": false,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 3,
+      "tool_calls": 6,
+      "cost_usd": 0.003077,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 382.7,
+        "p95_nearest_rank": 474.5
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 1299.7,
+        "p95_nearest_rank": 1466.8
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.0010256666666666667
+    },
+    {
+      "family": "workbook",
+      "direct": true,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 3,
+      "tool_calls": 6,
+      "cost_usd": 0.003108,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 364.7,
+        "p95_nearest_rank": 430.4
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 1405.4,
+        "p95_nearest_rank": 1448.7
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.001036
+    },
+    {
+      "family": "composed",
+      "direct": false,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 0,
+      "tool_calls": 69,
+      "cost_usd": 0.0,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 1841.7,
+        "p95_nearest_rank": 1857.7
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 2073.3,
+        "p95_nearest_rank": 2080.5
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.0
+    },
+    {
+      "family": "composed",
+      "direct": true,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 0,
+      "tool_calls": 69,
+      "cost_usd": 0.0,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 1852.3,
+        "p95_nearest_rank": 1857.2
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 2005.0,
+        "p95_nearest_rank": 2024.7
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.0
+    },
+    {
+      "family": "clarification",
+      "direct": false,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 0,
+      "tool_calls": 0,
+      "cost_usd": 0.0,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 283.5,
+        "p95_nearest_rank": 289.0
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 283.5,
+        "p95_nearest_rank": 289.0
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.0
+    },
+    {
+      "family": "clarification",
+      "direct": true,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 0,
+      "tool_calls": 0,
+      "cost_usd": 0.0,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 276.7,
+        "p95_nearest_rank": 318.7
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 276.7,
+        "p95_nearest_rank": 318.7
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.0
+    },
+    {
+      "family": "cancel",
+      "direct": false,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 0,
+      "tool_calls": 0,
+      "cost_usd": 0.0,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 284.8,
+        "p95_nearest_rank": 306.3
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 506.6,
+        "p95_nearest_rank": 542.7
+      },
+      "cancel_to_idle_ms": {
+        "n": 3,
+        "median": 483.60000002384186,
+        "p95_nearest_rank": 521.3999999761581
+      },
+      "cost_per_pass_usd": 0.0
+    },
+    {
+      "family": "cancel",
+      "direct": true,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 0,
+      "tool_calls": 0,
+      "cost_usd": 0.0,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 297.1,
+        "p95_nearest_rank": 302.9
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 481.2,
+        "p95_nearest_rank": 499.8
+      },
+      "cancel_to_idle_ms": {
+        "n": 3,
+        "median": 464.69999998807907,
+        "p95_nearest_rank": 478.10000002384186
+      },
+      "cost_per_pass_usd": 0.0
+    }
+  ],
+  "limitations": [
+    "3 trials per arm and family; p95 is sample maximum",
+    "Qt offscreen rendering; live human session remains separate",
+    "Call counts at first frame are upper bounds sampled every 60ms",
+    "Chat grader checks delivery/routing; semantic quality needs human review"
+  ]
+}

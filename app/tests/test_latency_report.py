@@ -22,6 +22,15 @@ def corpus():
 
 
 class LatencyReportTests(unittest.TestCase):
+    def test_first_answer_ignores_old_records_and_missing_responses(self):
+        rows = corpus()
+        rows[0]["phases_ms"] = {"first_answer_ms": 0}
+        rows[1]["phases_ms"] = {"first_answer_ms": 2000}
+        rows[2]["phases_ms"] = {"first_answer_ms": None}
+        text = latency.report(rows)
+        self.assertIn("Primeiro texto enviado à interface (n=2)", text)
+        self.assertIn("p50 1.00s", text)
+
     def test_percentiles_use_nearest_rank_over_the_sample(self):
         values = [float(v) for v in range(1, 21)]
         self.assertEqual(latency.pct(values, .5), 11.0)

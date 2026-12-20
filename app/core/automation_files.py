@@ -233,6 +233,20 @@ class FileActions:
         return {"success": verified, "verified": verified,
                 "result": data if verified else "O arquivo mudou durante a leitura."}
 
+    def _create_empty_file(self, p):
+        target = pathlib.Path(expand(p.get("path", "")))
+        from core.native_workflows import _plain_path
+        if self.dry_run:
+            return f"[SIM] Criar arquivo vazio {target.name}"
+        if not target.parent.is_dir() or not _plain_path(target):
+            return {"success": False, "effect_started": False, "result": "Destino não confirmado."}
+        try:
+            with target.open("xb"):
+                pass
+        except FileExistsError:
+            return {"success": False, "effect_started": False, "result": "Arquivo já existe; preservado."}
+        return {"success": True, "verified": True, "result": f"Arquivo vazio criado: {target.name}"}
+
     def _write_file(self, p):
         path, content = expand(p.get("path","")), p.get("content","")
         if self.dry_run: return f"[SIM] Gravar {path} ({len(content)} chars)"

@@ -22,7 +22,7 @@ from core.paths import EXECUTABLE_EXT, OPEN_REFUSED_EXT, launch_extension, _ALIA
 
 _OPEN = re.compile(r"\b(?:abr\w*|abre|mostr\w*|ver|veja|exib\w*|acess\w*|entr\w*|rod\w*|execut\w*|traz\w*|traga|"
                    r"volt\w*|clic\w*|cliqu\w*)\b")
-_COMPOUND = re.compile(r"\b(?:e depois|e tambem|depois disso|em seguida)\b")
+_COMPOUND = re.compile(r"\b(?:e depois|e tambem|depois disso|em seguida|e (?:pesquis\w*|busc\w*|procur\w*|leia|mov\w*|cri\w*|escrev\w*))\b")
 # Pedido de criar ("crie um site que abre direto no navegador em C:\...\novo"): o "abre" descreve o resultado, não
 # pede para abrir algo que existe. Antes a pasta nova virava "Não encontrei a pasta" em loop (teste de 15/12/2026).
 _CREATE = re.compile(r"\b(?:cri[aeo]\w*|fa[cz]a|faz(?:er)?|ger[ae]\w*|mont[ae]\w*|desenvolv\w*|constru\w*|elabor\w*|"
@@ -261,7 +261,7 @@ def existing_plan(task: str, session=None) -> Optional[dict]:
         return _ask("Ainda não há um projeto nesta conversa. Qual pasta devo abrir no VS Code?")
 
     # 1. O site do projeto no navegador ("abrir o site no navegador", "rodar o site")
-    if (_SITE.search(n) and _BROWSER.search(n)) or _RUN_SITE.search(n):
+    if ((_SITE.search(n) and _BROWSER.search(n)) or _RUN_SITE.search(n)) and not re.search(r"\b(?:pesquis\w*|busc\w*|procur\w*)\b", n):
         project, question = _folder_for(task, project)
         if question:
             return _ask(question)

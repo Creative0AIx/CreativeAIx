@@ -459,6 +459,17 @@ class WebAgent(BaseAgent):
         params = task.get("params", {}) if isinstance(task, dict) else {}
         attempt = self._bump_attempt(task_text)
 
+        if params.get("action_type") == "research":
+            return {"agent": "WEB", "attempt": attempt, "steps": [
+                _s(1, "browser_task", {"goal": task_text, "read_only": True, "research": True,
+                    "query": params.get("query", ""), "urls": params.get("urls", [])},
+                   "Pesquisar e examinar páginas e imagens das fontes")]}
+
+        if params.get("action_type") == "read_page":
+            return {"agent": "WEB", "attempt": attempt, "steps": [
+                _s(1, "browser_task", {"goal": task_text, "start_url": params.get("url", ""), "read_only": True},
+                   "Abrir e ler a página solicitada, com título e URL observados")]}
+
         # Circuit-breaker: apos 3 replanejamentos consecutivos da mesma tarefa,
         # escalar em vez de devolver o mesmo plano pela 4a vez (cenarios B/L).
         if attempt > CIRCUIT_BREAKER_MAX_ATTEMPTS:

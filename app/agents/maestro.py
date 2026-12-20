@@ -576,7 +576,7 @@ class Maestro:
         # funcionaram, curados no Obsidian). Tambem so como referencia.
         try:
             from core.brain import get_brain
-            refs = get_brain().find_references(task, k=2)
+            refs = get_brain().find_references(task, k=2, agent="MAESTRO", base_only=True)
             from core.panorama import activity
             activity("memory", agent="MAESTRO", count=len(refs), refs=[r["title"] for r in refs], action="references")
             if refs:
@@ -584,7 +584,7 @@ class Maestro:
                 hint += ("\n" if hint else "") + "REFERENCIA (segundo cerebro, so pista — nao copie valores):\n"
                 hint += "\n".join(f"- {r['title']} [{r['agent']}]: {r['path']}" for r in refs)
             # Licoes aprendidas que tocam no pedido (falhas reais que viraram regra)
-            lessons = get_brain().find_lessons(task, k=2)
+            lessons = get_brain().find_lessons(task, k=2, base_only=True)
             if lessons:
                 hint += ("\n" if hint else "") + "LICOES APRENDIDAS (segundo cerebro):\n"
                 hint += "\n".join(f"- {l['title']}: {l['rule']}" for l in lessons)
@@ -603,7 +603,7 @@ class Maestro:
             if you:
                 hint += ("\n" if hint else "") + you
             # Diario (so com a integracao ligada, nunca privado): dado da pessoa, nunca permissao
-            diary, diary_used = get_brain().journal.context_block(task, compact=True)
+            diary, diary_used = get_brain().journal.context_block(task, compact=True, model=self.model)
             if diary:
                 hint += ("\n" if hint else "") + diary
                 get_brain().last_sources["MAESTRO"] = diary_used

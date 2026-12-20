@@ -99,7 +99,15 @@ class JournalLifecycle(unittest.TestCase):
         vault.mkdir()
         brain = Brain(vault_path=str(vault), personal_path=str(self.dir))
         brain.journal.save(title="Cogumelos", body="A estufa 3 precisa de umidade a 85 por cento")
-        text = brain.context_for("DATA", "planilha de umidade da estufa 3")
+        from core.memory_types import access_scope
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        task = "planilha de umidade da estufa 3"
+        self.assertNotIn("estufa 3 precisa de umidade", brain.context_for("DATA", task))
+        with access_scope("fixture", allow_personal=True), \
+             patch("core.provider_registry.provider_of", return_value=SimpleNamespace(local=False)), \
+             patch("core.file_egress.granted_for_retrieval", return_value=True):
+            text = brain.context_for("DATA", task)
         self.assertIn("estufa 3 precisa de umidade", text)
         self.assertTrue(any(s.startswith("Diário/") for s in brain.last_sources["DATA"]))
 

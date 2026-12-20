@@ -69,7 +69,7 @@ OPERATIONS: dict[str, dict] = {
         "destructive": False,
     },
     "rename": {
-        "keywords": ["renomear", "renomeia", "rename"],
+        "keywords": ["renomear", "renomeia", "renomeie", "rename"],
         "destructive": False,
     },
     "delete": {
@@ -153,6 +153,10 @@ def _observe(steps: list) -> str:
     engine.dry_run = False
     out = []
     for st in steps[:5]:
+        # During planning, collect directory metadata only. File contents must
+        # pass the normal execution-time read and provider consent mechanisms.
+        if st.get("action") == "read_file":
+            continue
         fn = getattr(engine, "_" + st.get("action", ""), None)
         if fn is None or st.get("action") not in _INSPECT_ONLY:
             continue
@@ -319,6 +323,9 @@ class FileAgent(BaseAgent):
         result = self._call_and_validate(prompt, None, lab_root=workspace)
         if not result["ok"] and not result["reason"].startswith("chamada LLM"):
             result = self._call_and_validate(prompt, result["reason"], lab_root=workspace)
+        if result["ok"]:
+            steps = self._act_after_looking(_detect_operation(task), result["steps"], prompt, lab_root=workspace)
+            return {"steps": steps, "error": "" if steps else "Inspeção sem operação final."}
         return {"steps": result.get("steps", []), "error": result["reason"]}
 
     def _call_and_validate(self, user_input: str,
@@ -374,7 +381,7 @@ class FileAgent(BaseAgent):
 
         return {"ok": True, "steps": steps, "reason": ""}
 
-    def _act_after_looking(self, op: Optional[str], steps: list, prompt: str) -> list:
+    def _act_after_looking(self, op: Optional[str], steps: list, prompt: str, *, lab_root=None) -> list:
         """O prompt manda listar e parar quando nao conhece a pasta. Num pedido de ACAO isso terminava a tarefa
         sem mover/copiar nada (achado no AI Research Lab, conferido no disco). Aqui a leitura ja validada no
         escopo roda localmente (so leitura) e o modelo planeja de novo com os nomes reais. Uma rodada, no maximo."""
@@ -382,16 +389,22 @@ class FileAgent(BaseAgent):
             return steps
         seen = _observe(steps)
         if not seen:
-            return steps
+            return []
+        if lab_root is not None:
+            seen = seen.replace(str(lab_root), "{ws}")
         second = self._call_and_validate(
             prompt + "\n\nO QUE HA NA PASTA (leitura real, ja feita):\n" + seen
-            + "\nAgora planeje a operacao pedida usando esses nomes reais. Nao liste de novo.", retry_feedback=None)
+            + "\nAgora planeje a operacao pedida usando esses nomes reais. Nao liste de novo.", retry_feedback=None, lab_root=lab_root)
         if second["ok"] and not all(st.get("action") in _INSPECT_ONLY for st in second["steps"]):
             self.logger.info("Segunda rodada: acao planejada depois de inspecionar a pasta")
             return second["steps"]
-        return steps
+        return []
 
     def _wrap_steps(self, steps: list) -> dict:
+        if not steps:
+            self._metrics["total_plans"] += 1
+            self._metrics["failed_plans"] += 1
+            return {"steps": [], "agent": "FILE", "error": "Inspeção realizada, mas a operação solicitada não foi planejada."}
         self._metrics["total_plans"] += 1
         self._metrics["successful_plans"] += 1
         self.logger.info(f"Plano declarativo: {len(steps)} operacoes")

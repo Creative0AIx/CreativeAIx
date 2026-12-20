@@ -108,6 +108,8 @@ def post(url, embeds):
                     continue
                 detail = e.read().decode("utf8", "replace")[:300]
                 fail(f"O Discord recusou a publicação (HTTP {e.code}): {detail}")  # a URL do webhook nunca e impressa
+        else:
+            fail("O Discord manteve o limite de requisições após 5 tentativas; a publicação não foi concluída.")
         time.sleep(0.7)
 
 

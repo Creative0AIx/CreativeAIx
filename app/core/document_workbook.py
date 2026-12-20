@@ -246,4 +246,4 @@ def execute(run, ledger, source, *, session, resume=None, notify=lambda _: None,
         if not any(event["type"] == "document_completed" for event in events):
             record("document_completed", evidence_level=4, reconciled=run.document_reconciled)
         run.document_goal = run.contract
-        return {"task_id": token, "evidence_level": 4, "artifacts": output["artifacts"]}
+        return {"task_id": token, "evidence_level": 4, "artifacts": output["artifacts"], "counts": counts}

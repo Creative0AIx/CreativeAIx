@@ -71,6 +71,15 @@ npm run dev          # http://127.0.0.1:1420/?demo  (fake core, no Python)
 npm run build        # updates ui/dist, loaded by the desktop app
 ```
 
+## Web research
+
+The Web agent can progressively read public pages, examine rendered images/charts, compare sources and retain
+text evidence for follow-up questions. Chat tools expose the same reader. Results include per-source coverage,
+including pages, visuals or embedded content that remain unread. Search snippets are not treated as page reads.
+Multimodal reading requires the optional Playwright package and a prepared Chromium, plus a configured vision
+model. Task execution does not install packages or download browsers. See
+[multimodal web research](docs/architecture/web-research-multimodal.md) for behavior, costs and tested limits.
+
 ## Quality gates
 
 | Check | Command |

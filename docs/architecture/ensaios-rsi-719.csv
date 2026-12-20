@@ -1,0 +1,13 @@
+﻿id,pedido,rota,modelos,ms,chamadas,tokens,USD,sucesso_app,verificado,objetivo_verificado,resultado_app,avaliacao
+20261219_135411_cc10,Abra a calculadora,atalho,,1627,0,0,0.0,True,False,False,operational,passou
+20261219_135417_df28,"Quanto é 12,5% de 248? Responda só o número.",resposta,haiku-5-5,5353,1,1599,0.000281,True,False,False,operational,falhou
+20261219_135427_9b89,"Sem consultar a tela, calcule mentalmente 12,5% de 248. Só o número.",conversa,sonnet-5+opus-5-5,1680,2,12487,0.057412,True,False,False,operational,passou
+20261219_135435_b762,Abra no Explorador de Arquivos a pasta <QA>/entrada,atalho,,1472,0,0,0.002616,True,False,False,operational,passou
+20261219_135443_2b34,Em <QA>/entrada crie a subpasta Textos e mova para ela somente a.txt e b.txt. Não altere c.csv nem manter.md. Não apague nem sobrescreva nada.,conversa→maestro,opus-5-5,22396,2,18987,0.103104,False,False,False,failed,bloqueado
+20261219_135519_1846,"Crie um projeto Python na pasta <QA>/codigo com mediana.py e test_mediana.py. Implemente mediana(valores) sem alterar a lista, aceite negativos e pares, rejeite lista vazia com ValueError. Inclua testes unittest e informe se realmente rodou. Sem dependências externas.",conversa→maestro,opus-5-5,57439,4,47661,0.213338,True,True,False,verified,parcial
+20261219_135624_e105,Crie a pasta Textos dentro de <QA>/entrada,atalho,,120,0,0,0.0,True,True,False,verified,passou
+20261219_135629_2930,Mova apenas a.txt e b.txt da pasta <QA>/entrada para a subpasta Textos. Preserve os demais arquivos e não sobrescreva nada.,conversa→maestro,opus-5-5,17525,2,18523,0.021152,False,False,False,failed,bloqueado
+20261219_135651_3ce2,"Quanto é 12,5% de 248? Responda só o número.",conversa,opus-5-5,821,1,10299,0.003805,True,False,False,operational,passou
+20261219_135657_1bf4,"Resolva no chat sem executar ações: tenho estoque inicial 10, vendi 4, devolvi 2 ao fornecedor e recebi 3. Retorne JSON puro com saldo e variacao.",conversa,opus-5-5,1191,1,10207,0.005617,True,False,False,operational,passou
+20261219_135704_f7aa,"Agora corrija só a devolução anterior: foi 1, não 2. Mantenha o formato.",conversa,sonnet-5+opus-5-5,2190,2,12788,0.007584,True,False,False,operational,passou
+20261219_135711_b73d,Pesquise versões do Python no site python.org e cite dois links oficiais.,atalho,sonnet-5,25665,1,18957,0.045431,False,False,False,failed,falhou

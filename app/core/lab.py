@@ -468,6 +468,9 @@ class Lab:
                     self._promotion_evidence[run["id"]] = _evaluation_digest(run)
                     if len(self._promotion_evidence) > 100:
                         del self._promotion_evidence[next(iter(self._promotion_evidence))]
+                if split == "holdout":
+                    from core.rsi import ScientificMemory
+                    ScientificMemory(self).record_holdout(run)
             return run
         finally:
             self._active_runs.discard(run["id"])

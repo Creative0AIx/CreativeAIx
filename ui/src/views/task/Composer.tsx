@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
 import { ModelPicker } from "./ModelPicker";
 import { Hint, Icon, IconButton, TogglePill } from "../../components/ui";
 import { cn } from "../../lib/cn";
@@ -164,7 +165,7 @@ export function Composer({
       {/* A caixa */}
       <div
         className={cn(
-          "surface-strong relative z-10 rounded-[22px]", home && "home-composer",
+          "composer surface-strong relative z-10 rounded-[22px]", home && "home-composer", compact && "composer-compact",
           "motion-normal transition-[border-color,box-shadow] focus-within:border-[color-mix(in_oklab,var(--accent)_45%,var(--edge))]",
         )}
       >
@@ -180,8 +181,9 @@ export function Composer({
             </button>
           </div>
         ) : (
-          <div className="flex items-start gap-2 px-[18px] pb-1 pt-4">
+          <div className="composer-input-wrap">
             <textarea
+              className="composer-input"
               ref={input}
               rows={1}
               value={text}
@@ -195,7 +197,7 @@ export function Composer({
                     : placeholder
               }
               aria-label="Pedido"
-              aria-autocomplete="list"
+              aria-describedby="composer-keyboard-hint"
             />
           </div>
         )}
@@ -215,56 +217,55 @@ export function Composer({
             ))}
           </ul>
         )}
-        <div className="flex items-center gap-1.5 px-2.5 pb-2.5 pt-1.5">
-          {full && inApp && (
-            <Hint text="Anexar arquivos">
-              <IconButton icon="plus" label="Anexar arquivos" flat disabled={sending} className="size-7" onClick={() => void pickFiles().then(addFiles)} />
-            </Hint>
-          )}
-          {full && a && (
-            <Hint text={a.hint}>
-              {/* key: trocar de modo refaz a entrada com desfoque (a ficha "muda de estado", nao pisca) */}
-              <span key={auth} tabIndex={0} aria-label={a.label} className={cn("swap-in motion-fast inline-flex h-7 shrink-0 cursor-default items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-sm font-medium transition-colors", a.tone)}>
-                <Icon name={a.icon} size={13} /> <span className="hidden @lg:inline">{a.label}</span>
-              </span>
-            </Hint>
-          )}
-          {full && (
-            <>
-              <TogglePill disabled={sending} checked={dryRun} onCheckedChange={setDryRun} icon="eye" aria-label="Simular" title="Simular: só planeja, sem executar nada" className="shrink-0 whitespace-nowrap">
-                <span className="hidden @xl:inline">Simular</span>
-              </TogglePill>
-              <TogglePill checked={report} onCheckedChange={setReport} icon="file-text" aria-label="Relatório" title="Relatório: gera um relatório ao terminar" className="shrink-0 whitespace-nowrap">
-                <span className="hidden @xl:inline">Relatório</span>
-              </TogglePill>
-            </>
-          )}
+        {full && (dryRun || report) && <div className="flex flex-wrap gap-2 px-3 pb-1" aria-label="Opções do pedido">
+          {dryRun && <TogglePill disabled={sending} checked onCheckedChange={setDryRun} icon="eye" aria-label="Simular">Simular</TogglePill>}
+          {report && <TogglePill disabled={sending} checked onCheckedChange={setReport} icon="file-text" aria-label="Relatório">Relatório</TogglePill>}
+        </div>}
+        <div className="composer-toolbar">
+          {full && <Menu.Root>
+            <Menu.Trigger asChild>
+              <IconButton icon="plus" label="Anexos e opções" flat disabled={sending} className="composer-tool" />
+            </Menu.Trigger>
+            <Menu.Portal><Menu.Content side="top" align="start" sideOffset={10} collisionPadding={12} className="composer-menu">
+              <Menu.Label className="composer-menu-label">Pedido</Menu.Label>
+              <Menu.Item disabled={!inApp} onSelect={() => void pickFiles().then(addFiles)} className="composer-menu-item">
+                <Icon name="file" size={15} /> Anexar arquivos
+              </Menu.Item>
+              <Menu.CheckboxItem checked={dryRun} onCheckedChange={setDryRun} className="composer-menu-item">
+                <Icon name="eye" size={15} /> Simular sem executar <Menu.ItemIndicator className="ml-auto"><Icon name="check" size={14} /></Menu.ItemIndicator>
+              </Menu.CheckboxItem>
+              <Menu.CheckboxItem checked={report} onCheckedChange={setReport} className="composer-menu-item">
+                <Icon name="file-text" size={15} /> Gerar relatório <Menu.ItemIndicator className="ml-auto"><Icon name="check" size={14} /></Menu.ItemIndicator>
+              </Menu.CheckboxItem>
+              <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />
+              <Menu.Item onSelect={() => setMemoryOpen(true)} className="composer-menu-item"><Icon name="brain" size={15} /> Memória dos agentes</Menu.Item>
+            </Menu.Content></Menu.Portal>
+          </Menu.Root>}
+          {full && <ModelPicker disabled={sending || running} />}
+          <span className="min-w-0 flex-1" />
           <TogglePill
             checked={voice.live}
             onCheckedChange={(on) => void core().call("setLiveConversation", on)}
             icon="messages"
-            aria-label="Conversa"
-            title="Conversa: microfone aberto, cada fala vira um pedido"
-            className="shrink-0 whitespace-nowrap"
+            aria-label="Conversa por voz"
+            title="Conversa por voz: microfone aberto, cada fala vira um pedido"
+            className="composer-live shrink-0 whitespace-nowrap"
           >
-            {compact ? "Conversa" : <span className="hidden @md:inline">Conversa</span>}
+            <span>Voz ao vivo</span>
           </TogglePill>
           {voice.queued > 0 && <span className="whitespace-nowrap text-xs text-fg-muted">{voice.queued} na fila</span>}
-          <span className="min-w-0 flex-1" />
-          {full && <ModelPicker disabled={sending} />}
-          {home && <span className="hidden whitespace-nowrap font-mono text-[11px] text-fg-muted @3xl:inline">↵ envia · ⇧↵ quebra linha</span>}
           <Hint text={voice.hotkey ? `Gravar voz (${voice.hotkey})` : "Gravar voz"}>
             <IconButton
               icon="mic"
               label={recording ? "Enviar áudio" : "Gravar voz"}
               flat
               onClick={() => void core().call("voiceRecordToggle")}
-              className={cn(recording && "bg-bad/15 text-bad-ink hover:text-bad-ink")}
+              className={cn("composer-tool", recording && "bg-bad/15 text-bad-ink hover:text-bad-ink")}
             />
           </Hint>
           {running ? (
             <>
-            <button type="button" className="rounded-r2 px-2 py-1 text-xs text-fg-muted hover:bg-row-hover"
+            <button type="button" className="composer-pause rounded-r2 px-2 py-1 text-xs text-fg-muted hover:bg-row-hover"
               title="Pausar uma sequência de arquivos após conferir a etapa atual"
               onClick={() => void core().call("pauseFileTask").then(ok => setPauseNotice(ok
                 ? "Pausa solicitada. Após a confirmação, retome pelo Histórico."
@@ -280,7 +281,7 @@ export function Composer({
               onClick={() => void send()}
               disabled={!canSend}
               aria-label={sending ? "Enviando pedido" : "Enviar pedido"}
-              className="press motion-normal grid size-[34px] shrink-0 place-items-center rounded-full bg-primary text-fg-inverse transition-[opacity,transform] disabled:scale-95 disabled:opacity-30"
+              className="composer-send press motion-normal grid size-[34px] shrink-0 place-items-center rounded-full bg-primary text-fg-inverse transition-[opacity,transform] disabled:scale-95 disabled:opacity-30"
             >
               <Icon name="arrow-up" size={16} weight={2} />
             </button>
@@ -288,26 +289,10 @@ export function Composer({
         </div>
       </div>
 
-      {/* Bandeja de baixo: ferramentas que o "/" chama (some quando uma esta escolhida) */}
-      {full && !home && (
-        <div className="tray" data-open={true}>
-          <div className="tray-inner">
-            <div className="composer-tray -mt-5 flex h-[56px] items-end gap-2 rounded-b-composer px-4 pb-2.5 text-[13px]">
-              <span className="flex-1" />
-              <Hint text="Ver e corrigir o que cada agente lembra">
-                <button type="button" onClick={() => setMemoryOpen(true)}
-                  className="press motion-fast inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-fg-muted transition-colors hover:bg-hover hover:text-fg">
-                  <Icon name="brain" size={13} className="text-accent-ink" />
-                  <span className="hidden @lg:inline">Memória dos agentes</span>
-                </button>
-              </Hint>
-              <span className="hidden items-center gap-1.5 whitespace-nowrap text-xs text-fg-subtle @3xl:flex">
-                <Icon name="command" size={12} /> Enter envia · Shift+Enter quebra linha
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
+      <div className="composer-footer">
+        {full && a && <Hint text={a.hint}><span tabIndex={0} className={cn("composer-authorization", a.tone)}><Icon name={a.icon} size={12} />{a.label}</span></Hint>}
+        <span id="composer-keyboard-hint" className="composer-keyboard-hint">Enter envia <span aria-hidden>·</span> Shift+Enter quebra linha</span>
+      </div>
       {memoryOpen && <Suspense fallback={null}><AgentMemoryDialog open={memoryOpen} onOpenChange={setMemoryOpen} /></Suspense>}
     </div>
   );

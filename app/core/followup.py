@@ -286,7 +286,7 @@ def _invented_places(task: str, said: str, context: str) -> bool:
 
 
 def resolve(said: str, session: Session,
-            llm: Optional[Callable[[str, str], str]] = None) -> dict:
+            llm: Optional[Callable[[str, str], str]] = None, *, chat_enabled: bool = False) -> dict:
     """-> {"kind", "task", "target", "answer", "question", "via"}"""
     said = (said or "").strip()
     n = _norm(said)
@@ -307,7 +307,7 @@ def resolve(said: str, session: Session,
 
     # Pergunta sobre a tela ("voce esta vendo o YouTube?"): o Vision olha e responde; nada e executado
     from core.screen_question import is_screen_question
-    if is_screen_question(said, visual_context=bool(session.targets())):
+    if is_screen_question(said, visual_context=any(key == "web" or key.startswith("app:") for key in session.targets())):
         return {**base, "kind": "look", "via": "tela"}
 
     # Pendências salvas por versões antigas não carregam uma ação executável.
@@ -393,6 +393,18 @@ def resolve(said: str, session: Session,
     # Configuracoes abertas virava pedido novo (que reabria outra pagina).
     if not session.targets() and not _FOLLOW.search(n) and obvious and not ask_model:
         return base
+
+    # A presença de um aplicativo não é uma instrução para operá-lo.
+    if (chat_enabled and not session.pending and not mentioned and not _FOLLOW.search(n)
+            and _QUESTION.match(n) and not _asks_action(n)
+            and not re.search(r"\b(?:tela|janela|pagina|aba|abert[oa]|mostrando|exibido|aparece|aplicativo|app|arquivo|pasta|projeto)\b", n)):
+        return {**base, "kind": "question", "via": "chat"}
+
+    # Comentários independentes podem seguir direto à conversa.
+    # Alvos abertos, referências e pendências conservam a resolução existente.
+    if (chat_enabled and not session.pending and not session.targets()
+            and not obvious and not ask_model and not _FOLLOW.search(n)):
+        return {**base, "kind": "question", "via": "chat"}
 
     user = f"{session.context_block()}\n\nFALA NOVA: \"{said}\"\nJSON puro."
     try:

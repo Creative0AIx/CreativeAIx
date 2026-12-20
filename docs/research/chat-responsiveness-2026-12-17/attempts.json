@@ -1,0 +1,1228 @@
+[
+  {
+    "family": "simple",
+    "direct": false,
+    "trial": 1,
+    "click_to_frame_ms": 2667.8,
+    "dom_frame_ms": 2553.699999988079,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 5304.3,
+    "backend_idle_ms": 5304.3,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 1,
+      "CHAT": 1
+    },
+    "tool_calls": {},
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.006378,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 2
+  },
+  {
+    "family": "simple",
+    "direct": true,
+    "trial": 1,
+    "click_to_frame_ms": 898.4,
+    "dom_frame_ms": 800.2999999523163,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 4448.1,
+    "backend_idle_ms": 4448.1,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 1
+    },
+    "tool_calls": {},
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.004899,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "continuity",
+    "direct": false,
+    "trial": 1,
+    "click_to_frame_ms": 1009.1,
+    "dom_frame_ms": 909.8000000119209,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1478.0,
+    "backend_idle_ms": 1478.0,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 1
+    },
+    "tool_calls": {},
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.005266,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "continuity",
+    "direct": true,
+    "trial": 1,
+    "click_to_frame_ms": 922.3,
+    "dom_frame_ms": 862.4000000357628,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1348.7,
+    "backend_idle_ms": 1348.7,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 1
+    },
+    "tool_calls": {},
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.000529,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "read",
+    "direct": false,
+    "trial": 1,
+    "click_to_frame_ms": 1003.8,
+    "dom_frame_ms": 895.7999999523163,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 3657.6,
+    "backend_idle_ms": 3657.6,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 2
+    },
+    "tool_calls": {
+      "ler_arquivo": 1
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.006711,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "read",
+    "direct": true,
+    "trial": 1,
+    "click_to_frame_ms": 2352.9,
+    "dom_frame_ms": 2247.400000035763,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 3699.6,
+    "backend_idle_ms": 3699.6,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 2
+    },
+    "tool_calls": {
+      "ler_arquivo": 1
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.006767,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 2
+  },
+  {
+    "family": "workbook",
+    "direct": false,
+    "trial": 1,
+    "click_to_frame_ms": 474.5,
+    "dom_frame_ms": 331.89999997615814,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1466.8,
+    "backend_idle_ms": 1466.8,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 1
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 1,
+      "create_workbook": 1
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.001027,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "workbook",
+    "direct": true,
+    "trial": 1,
+    "click_to_frame_ms": 364.7,
+    "dom_frame_ms": 205.5999999642372,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1372.8,
+    "backend_idle_ms": 1372.8,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 1
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 1,
+      "create_workbook": 1
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.001038,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "composed",
+    "direct": false,
+    "trial": 1,
+    "click_to_frame_ms": 1841.7,
+    "dom_frame_ms": 1683.800000011921,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 2073.3,
+    "backend_idle_ms": 2073.3,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 1,
+      "create_folder": 22
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "composed",
+    "direct": true,
+    "trial": 1,
+    "click_to_frame_ms": 1857.2,
+    "dom_frame_ms": 1699.199999988079,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1953.3,
+    "backend_idle_ms": 1953.3,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 1,
+      "create_folder": 22
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "clarification",
+    "direct": false,
+    "trial": 1,
+    "click_to_frame_ms": 258.2,
+    "dom_frame_ms": 46.19999998807907,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 258.2,
+    "backend_idle_ms": 66.5,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "clarification",
+    "direct": true,
+    "trial": 1,
+    "click_to_frame_ms": 276.7,
+    "dom_frame_ms": 122.70000004768372,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 276.7,
+    "backend_idle_ms": 83.8,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "cancel",
+    "direct": false,
+    "trial": 1,
+    "click_to_frame_ms": 284.8,
+    "dom_frame_ms": 96.90000003576279,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 443.8,
+    "backend_idle_ms": 443.8,
+    "cancel_to_idle_ms": 420.80000001192093,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "cancel",
+    "direct": true,
+    "trial": 1,
+    "click_to_frame_ms": 287.0,
+    "dom_frame_ms": 112.39999997615814,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 454.3,
+    "backend_idle_ms": 454.3,
+    "cancel_to_idle_ms": 423.9000000357628,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "simple",
+    "direct": true,
+    "trial": 2,
+    "click_to_frame_ms": 916.7,
+    "dom_frame_ms": 860.5,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 2853.8,
+    "backend_idle_ms": 2853.8,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 1,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.004254,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "simple",
+    "direct": false,
+    "trial": 2,
+    "click_to_frame_ms": 2240.5,
+    "dom_frame_ms": 2126.800000011921,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 4025.4,
+    "backend_idle_ms": 4025.4,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 1,
+      "CHAT": 1,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.005968,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 2
+  },
+  {
+    "family": "continuity",
+    "direct": true,
+    "trial": 2,
+    "click_to_frame_ms": 917.5,
+    "dom_frame_ms": 832.3999999761581,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1336.7,
+    "backend_idle_ms": 1336.7,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 1,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.005255,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "continuity",
+    "direct": false,
+    "trial": 2,
+    "click_to_frame_ms": 950.9,
+    "dom_frame_ms": 851.1000000238419,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1414.6,
+    "backend_idle_ms": 1414.6,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 1,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.000534,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "read",
+    "direct": true,
+    "trial": 2,
+    "click_to_frame_ms": 2284.7,
+    "dom_frame_ms": 2215.5,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 3465.1,
+    "backend_idle_ms": 3465.1,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 2,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 1,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.006707,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 2
+  },
+  {
+    "family": "read",
+    "direct": false,
+    "trial": 2,
+    "click_to_frame_ms": 2398.9,
+    "dom_frame_ms": 2337.300000011921,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 3742.6,
+    "backend_idle_ms": 3742.6,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 2,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 1,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.006742,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 2
+  },
+  {
+    "family": "workbook",
+    "direct": true,
+    "trial": 2,
+    "click_to_frame_ms": 430.4,
+    "dom_frame_ms": 224.5999999642372,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1448.7,
+    "backend_idle_ms": 1448.7,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 1
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 1,
+      "create_workbook": 1,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.001025,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "workbook",
+    "direct": false,
+    "trial": 2,
+    "click_to_frame_ms": 382.7,
+    "dom_frame_ms": 205.20000004768372,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1299.7,
+    "backend_idle_ms": 1299.7,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 1
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 1,
+      "create_workbook": 1,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.001008,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "composed",
+    "direct": true,
+    "trial": 2,
+    "click_to_frame_ms": 1852.3,
+    "dom_frame_ms": 1703.9000000357628,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 2024.7,
+    "backend_idle_ms": 2024.7,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 1,
+      "create_folder": 22
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "composed",
+    "direct": false,
+    "trial": 2,
+    "click_to_frame_ms": 1857.7,
+    "dom_frame_ms": 1722.5999999642372,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 2033.9,
+    "backend_idle_ms": 2033.9,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 1,
+      "create_folder": 22
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "clarification",
+    "direct": true,
+    "trial": 2,
+    "click_to_frame_ms": 318.7,
+    "dom_frame_ms": 144.10000002384186,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 318.7,
+    "backend_idle_ms": 135.2,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "clarification",
+    "direct": false,
+    "trial": 2,
+    "click_to_frame_ms": 289.0,
+    "dom_frame_ms": 127.69999998807907,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 289.0,
+    "backend_idle_ms": 97.5,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "cancel",
+    "direct": true,
+    "trial": 2,
+    "click_to_frame_ms": 297.1,
+    "dom_frame_ms": 65.59999996423721,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 481.2,
+    "backend_idle_ms": 481.2,
+    "cancel_to_idle_ms": 464.69999998807907,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "cancel",
+    "direct": false,
+    "trial": 2,
+    "click_to_frame_ms": 306.3,
+    "dom_frame_ms": 68.19999998807907,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 542.7,
+    "backend_idle_ms": 542.7,
+    "cancel_to_idle_ms": 521.3999999761581,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "simple",
+    "direct": false,
+    "trial": 3,
+    "click_to_frame_ms": 2163.6,
+    "dom_frame_ms": 2115,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 4931.0,
+    "backend_idle_ms": 4931.0,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 1,
+      "CHAT": 1,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.006398,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 2
+  },
+  {
+    "family": "simple",
+    "direct": true,
+    "trial": 3,
+    "click_to_frame_ms": 854.4,
+    "dom_frame_ms": 775.8000000119209,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 4025.4,
+    "backend_idle_ms": 4025.4,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 1,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.004834,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "continuity",
+    "direct": false,
+    "trial": 3,
+    "click_to_frame_ms": 1049.1,
+    "dom_frame_ms": 898.5999999642372,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1464.0,
+    "backend_idle_ms": 1464.0,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 1,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.000529,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "continuity",
+    "direct": true,
+    "trial": 3,
+    "click_to_frame_ms": 916.4,
+    "dom_frame_ms": 823.3000000119209,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1400.1,
+    "backend_idle_ms": 1400.1,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 1,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.000529,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "read",
+    "direct": false,
+    "trial": 3,
+    "click_to_frame_ms": 2511.5,
+    "dom_frame_ms": 2401.2999999523163,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 3607.4,
+    "backend_idle_ms": 3607.4,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 2,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 1,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.006677,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 2
+  },
+  {
+    "family": "read",
+    "direct": true,
+    "trial": 3,
+    "click_to_frame_ms": 2599.5,
+    "dom_frame_ms": 2526.600000023842,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 4008.9,
+    "backend_idle_ms": 4008.9,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 2,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 1,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.006762,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 2
+  },
+  {
+    "family": "workbook",
+    "direct": false,
+    "trial": 3,
+    "click_to_frame_ms": 378.3,
+    "dom_frame_ms": 214.30000001192093,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1274.2,
+    "backend_idle_ms": 1274.2,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 1
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 1,
+      "create_workbook": 1,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.001042,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "workbook",
+    "direct": true,
+    "trial": 3,
+    "click_to_frame_ms": 309.6,
+    "dom_frame_ms": 169.69999998807907,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1405.4,
+    "backend_idle_ms": 1405.4,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 1
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 1,
+      "create_workbook": 1,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.001045,
+    "runtime_success": true,
+    "automated_approvals": 1,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1
+  },
+  {
+    "family": "composed",
+    "direct": false,
+    "trial": 3,
+    "click_to_frame_ms": 1784.4,
+    "dom_frame_ms": 1684.699999988079,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 2080.5,
+    "backend_idle_ms": 2080.5,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 1,
+      "create_folder": 22
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "composed",
+    "direct": true,
+    "trial": 3,
+    "click_to_frame_ms": 1774.1,
+    "dom_frame_ms": 1636.300000011921,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 2005.0,
+    "backend_idle_ms": 2005.0,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 1,
+      "create_folder": 22
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "clarification",
+    "direct": false,
+    "trial": 3,
+    "click_to_frame_ms": 283.5,
+    "dom_frame_ms": 109.5,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 283.5,
+    "backend_idle_ms": 99.9,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "clarification",
+    "direct": true,
+    "trial": 3,
+    "click_to_frame_ms": 271.8,
+    "dom_frame_ms": 101.30000001192093,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 271.8,
+    "backend_idle_ms": 86.5,
+    "cancel_to_idle_ms": null,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "cancel",
+    "direct": false,
+    "trial": 3,
+    "click_to_frame_ms": 255.5,
+    "dom_frame_ms": 103.5,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 506.6,
+    "backend_idle_ms": 506.6,
+    "cancel_to_idle_ms": 483.60000002384186,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  },
+  {
+    "family": "cancel",
+    "direct": true,
+    "trial": 3,
+    "click_to_frame_ms": 302.9,
+    "dom_frame_ms": 64.19999998807907,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 499.8,
+    "backend_idle_ms": 499.8,
+    "cancel_to_idle_ms": 478.10000002384186,
+    "model_calls": {
+      "RESOLVER": 0,
+      "CHAT": 0,
+      "REPLY": 0
+    },
+    "tool_calls": {
+      "ler_arquivo": 0,
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0
+  }
+]

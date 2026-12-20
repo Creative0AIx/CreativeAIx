@@ -767,7 +767,8 @@ class AIClient:
             cost += searches * WEB_SEARCH_USD
 
         from core.usage_meter import record as meter_usage
-        meter_usage(input_tokens, output_tokens, cost, cost_known)     # só o escopo que mede (ex.: resposta final)
+        meter_usage(input_tokens, output_tokens, cost, cost_known, agent=agent, model=self._short_name(model),
+                    ms=duration_ms, read=cache_read, write=cache_write)
         short = self._short_name(model)
         with self._lock_for_metrics():
             m = self._metrics

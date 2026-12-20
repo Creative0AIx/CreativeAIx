@@ -5,7 +5,8 @@ Para cada tela pedida, navega pela barra lateral (clique simulado no DOM), esper
 Imprime um JSON com o resultado, os erros de console da interface e onde ficaram as imagens.
 
 Uso: python app/scripts/snapshot_web_ui.py [pasta_saida] [--screens task,history,...]
-Nao chama o modelo: usa uma chave falsa se nao houver ANTHROPIC_API_KEY.
+Sem probes de avaliação paga, não chama o modelo: usa chave falsa se não houver
+ANTHROPIC_API_KEY. --responsiveness é reservado ao runner com orçamento explícito.
 """
 from __future__ import annotations
 
@@ -112,7 +113,10 @@ def main() -> int:
                 QTimer.singleShot(450, check_connected)
                 return
             report["core"] = state
-            if completion_probe:
+            if "--responsiveness" in sys.argv:
+                from scripts.eval_chat_responsiveness import start
+                start(main_view, out.parent, report, next_screen)
+            elif completion_probe:
                 from scripts.native_completion_probe import start
                 start(main_view, out.parent, report, next_screen)
             elif artifact_probe:
@@ -131,13 +135,16 @@ def main() -> int:
                             and (not workbook_probe or report.get("workbook_recovery") == "completed")
                             and (not artifact_probe or report.get("artifact_delivery") == "completed"))
             report['ok'] = report['ok'] and (not completion_probe or report.get('completion') == 'completed')
+            if "--responsiveness" in sys.argv:
+                report["ok"] = report["ok"] and not report.get("responsiveness_error") and report.get("responsiveness", {}).get("attempts") == report.get("responsiveness_expected", 42)
             (out / "result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
             print(json.dumps(report, ensure_ascii=False, indent=2))
             app.quit()
 
         main_view.resize(1600, 960)
         QTimer.singleShot(9000, enter_app)       # o nucleo fica pronto em ~5 s; a abertura entra com a tecla
-        QTimer.singleShot(120000, lambda: (print(json.dumps({**report, "error": "timeout"})), app.quit()))
+        timeout = 1800000 if "--responsiveness" in sys.argv else 120000
+        QTimer.singleShot(timeout, lambda: (print(json.dumps({**report, "error": "timeout"})), app.quit()))
         return original_exec()
 
     QApplication.exec = exec_with_probe

@@ -1,0 +1,3 @@
+Alvo 3605762 foco 3605762 windows
+Windows: foco no alvo e janela principal visível
+Chromium: cabeçalho alterado no mesmo arquivo

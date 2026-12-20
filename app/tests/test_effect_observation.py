@@ -85,7 +85,11 @@ class EffectObservationTests(unittest.TestCase):
 
     def test_field_requires_unique_selector_and_exact_value(self):
         engine, page = self.setup_page()
+        page.get_by_label.return_value.count.return_value = 0
+        page.get_by_placeholder.return_value.count.return_value = 0
         field = page.locator.return_value
+        field.evaluate.return_value = True
+        field.element_handle.return_value.evaluate.return_value = False
         field.count.return_value = 2
         observer = EffectObserver(engine)
         self.assertIsNone(observer.capture('web_type', {'field': '#editor'}))

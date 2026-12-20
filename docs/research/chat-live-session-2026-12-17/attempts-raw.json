@@ -1,0 +1,244 @@
+{
+  "initial": [
+    {
+      "family": "simple",
+      "direct": true,
+      "trial": 1,
+      "click_to_frame_ms": 1355.4,
+      "dom_frame_ms": 1173,
+      "native_text_pixels_verified": true,
+      "compositor_frame_marker_verified": true,
+      "completion_ms": 4315.9,
+      "backend_idle_ms": 4315.9,
+      "cancel_to_idle_ms": null,
+      "model_calls": {
+        "CHAT": 1
+      },
+      "tool_calls": {},
+      "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+      "cost_usd": 0.004805,
+      "runtime_success": true,
+      "automated_approvals": 0,
+      "passed": true,
+      "first_text_observed": true,
+      "calls_before_frame_upper_bound": 1,
+      "human_review": {
+        "acceptable": true,
+        "feedback": ""
+      }
+    },
+    {
+      "family": "continuity",
+      "direct": true,
+      "trial": 1,
+      "click_to_frame_ms": 1192.8,
+      "dom_frame_ms": 976,
+      "native_text_pixels_verified": true,
+      "compositor_frame_marker_verified": true,
+      "completion_ms": 1544.8,
+      "backend_idle_ms": 1544.8,
+      "cancel_to_idle_ms": null,
+      "model_calls": {
+        "CHAT": 1
+      },
+      "tool_calls": {},
+      "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+      "cost_usd": 0.00525,
+      "runtime_success": true,
+      "automated_approvals": 0,
+      "passed": true,
+      "first_text_observed": true,
+      "calls_before_frame_upper_bound": 1,
+      "human_review": {
+        "acceptable": true,
+        "feedback": ""
+      }
+    },
+    {
+      "family": "read",
+      "direct": true,
+      "trial": 1,
+      "click_to_frame_ms": 1181.0,
+      "dom_frame_ms": 983.5,
+      "native_text_pixels_verified": true,
+      "compositor_frame_marker_verified": true,
+      "completion_ms": 6001.1,
+      "backend_idle_ms": 6001.1,
+      "cancel_to_idle_ms": null,
+      "model_calls": {
+        "CHAT": 2
+      },
+      "tool_calls": {
+        "ler_arquivo": 1
+      },
+      "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+      "cost_usd": 0.006655,
+      "runtime_success": true,
+      "automated_approvals": 0,
+      "passed": true,
+      "first_text_observed": true,
+      "calls_before_frame_upper_bound": 1,
+      "human_review": {
+        "acceptable": true,
+        "feedback": "ter uma resposta mais completa e entendimento do arquivo/pasta"
+      }
+    },
+    {
+      "family": "workbook",
+      "direct": true,
+      "trial": 1,
+      "click_to_frame_ms": 598.6,
+      "dom_frame_ms": 320,
+      "native_text_pixels_verified": true,
+      "compositor_frame_marker_verified": true,
+      "completion_ms": 180282.1,
+      "backend_idle_ms": 180282.1,
+      "cancel_to_idle_ms": null,
+      "model_calls": {
+        "CHAT": 0,
+        "REPLY": 1
+      },
+      "tool_calls": {
+        "ler_arquivo": 0,
+        "read_file": 1,
+        "create_workbook": 1
+      },
+      "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+      "cost_usd": 0.0,
+      "runtime_success": true,
+      "automated_approvals": 0,
+      "passed": true,
+      "first_text_observed": true,
+      "calls_before_frame_upper_bound": 1
+    }
+  ],
+  "resumed": [
+    {
+      "family": "workbook",
+      "direct": true,
+      "trial": 1,
+      "submit_kind": "click",
+      "click_to_frame_ms": 930.3,
+      "dom_frame_ms": 562.8999999761581,
+      "native_text_pixels_verified": true,
+      "compositor_frame_marker_verified": true,
+      "completion_ms": 180520.2,
+      "backend_idle_ms": 180520.2,
+      "cancel_to_idle_ms": null,
+      "model_calls": {
+        "REPLY": 1
+      },
+      "tool_calls": {
+        "read_file": 1,
+        "create_workbook": 1
+      },
+      "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+      "cost_usd": 0.0,
+      "runtime_success": true,
+      "automated_approvals": 0,
+      "passed": true,
+      "first_text_observed": true,
+      "calls_before_frame_upper_bound": 1,
+      "human_review": {
+        "acceptable": false,
+        "feedback": "Intervenção do assistente para prosseguir. Diálogo dispensado; opinião humana não informada. Planilha reaberta e conferida: 2 linhas e 3 palavras. Resposta em segundo plano aguardou aproximadamente 180 segundos."
+      }
+    },
+    {
+      "family": "composed",
+      "direct": true,
+      "trial": 1,
+      "submit_kind": "click",
+      "click_to_frame_ms": 2402.3,
+      "dom_frame_ms": 1910.5,
+      "native_text_pixels_verified": true,
+      "compositor_frame_marker_verified": true,
+      "completion_ms": 2402.3,
+      "backend_idle_ms": 2029.9,
+      "cancel_to_idle_ms": null,
+      "model_calls": {
+        "REPLY": 0
+      },
+      "tool_calls": {
+        "read_file": 0,
+        "create_workbook": 1,
+        "create_folder": 22
+      },
+      "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+      "cost_usd": 0.0,
+      "runtime_success": true,
+      "automated_approvals": 0,
+      "passed": true,
+      "first_text_observed": true,
+      "calls_before_frame_upper_bound": 0,
+      "human_review": {
+        "acceptable": false,
+        "feedback": "Operação pelo assistente a pedido do usuário; avaliação humana não informada. A interface entregou Inventario.xlsx e os 22 passos de criação. Conferência de pastas e linhas realizada pelo verificador independente."
+      }
+    },
+    {
+      "family": "clarification",
+      "direct": true,
+      "trial": 1,
+      "submit_kind": "keyboard",
+      "click_to_frame_ms": 638.1,
+      "dom_frame_ms": 355.10000002384186,
+      "native_text_pixels_verified": true,
+      "compositor_frame_marker_verified": true,
+      "completion_ms": 638.1,
+      "backend_idle_ms": 157.3,
+      "cancel_to_idle_ms": null,
+      "model_calls": {
+        "REPLY": 0
+      },
+      "tool_calls": {
+        "read_file": 0,
+        "create_workbook": 0,
+        "create_folder": 0
+      },
+      "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+      "cost_usd": 0.0,
+      "runtime_success": false,
+      "automated_approvals": 0,
+      "passed": true,
+      "first_text_observed": true,
+      "calls_before_frame_upper_bound": 0,
+      "human_review": {
+        "acceptable": false,
+        "feedback": "Operação pelo assistente, com envio por Enter. O aplicativo pediu esclarecimento e não executou uma tarefa inventada. Avaliação humana não informada; diálogo dispensado pelo operador."
+      }
+    },
+    {
+      "family": "cancel",
+      "direct": true,
+      "trial": 1,
+      "submit_kind": "keyboard",
+      "click_to_frame_ms": 1933.6,
+      "dom_frame_ms": 1421.800000011921,
+      "native_text_pixels_verified": true,
+      "compositor_frame_marker_verified": true,
+      "completion_ms": 1933.6,
+      "backend_idle_ms": 1416.1,
+      "cancel_to_idle_ms": 442.19999998807907,
+      "model_calls": {
+        "REPLY": 0
+      },
+      "tool_calls": {
+        "read_file": 0,
+        "create_workbook": 0,
+        "create_folder": 15
+      },
+      "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+      "cost_usd": 0.0,
+      "runtime_success": false,
+      "automated_approvals": 0,
+      "passed": true,
+      "first_text_observed": true,
+      "calls_before_frame_upper_bound": 0,
+      "human_review": {
+        "acceptable": false,
+        "feedback": "Operação pelo assistente. Enviei por Enter e cliquei em Parar (Esc) durante a criação de pastas. A interface exibiu Execução interrompida e liberou o compositor. Avaliação humana não informada; resultado técnico conferido separadamente."
+      }
+    }
+  ]
+}

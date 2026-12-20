@@ -1,0 +1,152 @@
+{
+  "runs": [
+    {
+      "id": "20261220-012320-348629-53527c",
+      "set": "arquivos-basico",
+      "split": "development",
+      "summary": {
+        "file-v1": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 3,
+          "failed": 0,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 1.0,
+          "latency_ms_avg": 3833,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.011346,
+          "cost_known": true,
+          "calls": 5,
+          "tokens": 2865,
+          "actions": 4,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        },
+        "file-v2": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 3,
+          "failed": 0,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 1.0,
+          "latency_ms_avg": 2412,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.008746,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 2101,
+          "actions": 5,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        }
+      },
+      "origin": "real",
+      "status": "concluido"
+    },
+    {
+      "id": "20261220-012339-324995-db254b",
+      "set": "reserva-723",
+      "split": "holdout",
+      "summary": {
+        "file-v1": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 3,
+          "failed": 0,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 1.0,
+          "latency_ms_avg": 3078,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.010584,
+          "cost_known": true,
+          "calls": 4,
+          "tokens": 2424,
+          "actions": 5,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        },
+        "file-v2": {
+          "cases": 3,
+          "valid": 3,
+          "passed": 3,
+          "failed": 0,
+          "tool_failures": 0,
+          "blocked": 0,
+          "unavailable": 0,
+          "cancelled": 0,
+          "success_rate": 1.0,
+          "latency_ms_avg": 2841,
+          "latency_ms_p50": null,
+          "latency_ms_p95": null,
+          "cost_usd": 0.010936,
+          "cost_known": true,
+          "calls": 3,
+          "tokens": 2340,
+          "actions": 7,
+          "replans": 0,
+          "recovered": 0,
+          "origin": "real",
+          "warnings": [
+            "amostra pequena (3 casos)"
+          ]
+        }
+      },
+      "origin": "real",
+      "status": "concluido"
+    }
+  ],
+  "memory": [
+    {
+      "result": "inconclusiva",
+      "run": "20261220-012320-348629-53527c",
+      "candidate": "file-v2",
+      "baseline": "file-v1",
+      "reserved_run": null,
+      "rates": {
+        "file-v1": 1.0,
+        "file-v2": 1.0
+      },
+      "reasons": [
+        "falta avaliação com inferência observada, casos reservados e registro íntegro nesta sessão do Lab"
+      ]
+    },
+    {
+      "result": "inconclusiva",
+      "run": "20261220-012320-348629-53527c",
+      "candidate": "file-v2",
+      "baseline": "file-v1",
+      "reserved_run": "20261220-012339-324995-db254b",
+      "rates": {
+        "file-v1": 1.0,
+        "file-v2": 1.0
+      },
+      "reasons": [
+        "Avaliação reservada pareada; promoção depende da avaliação independente."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "baseline": {
+    "attempts": 17,
+    "failures": 17,
+    "by_component": {
+      "policy_review": 1,
+      "verification": 14,
+      "unknown": 2
+    },
+    "tasks": {
+      "policy_review": {
+        "legacy": 1
+      },
+      "verification": {
+        "legacy": 14
+      },
+      "unknown": {
+        "legacy": 2
+      }
+    },
+    "examples": {
+      "policy_review": [
+        "{'objective': False}"
+      ],
+      "verification": [
+        "{'objective': False}"
+      ],
+      "unknown": [
+        "{'objective': False}"
+      ]
+    },
+    "objectives": 0
+  },
+  "current": {
+    "attempts": 28,
+    "failures": 17,
+    "by_component": {
+      "policy_review": 4,
+      "verification": 11,
+      "unknown": 2
+    },
+    "tasks": {
+      "policy_review": {
+        "file_selection": 2,
+        "open": 2
+      },
+      "verification": {
+        "open": 9,
+        "voice_answer": 2
+      },
+      "unknown": {
+        "open": 1,
+        "numeric": 1
+      }
+    },
+    "examples": {
+      "policy_review": [
+        "{'objective': False}"
+      ],
+      "verification": [
+        "{'objective': False}"
+      ],
+      "unknown": [
+        "{'objective': False}"
+      ]
+    },
+    "objectives": 11
+  }
+}

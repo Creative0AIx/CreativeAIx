@@ -13,6 +13,7 @@ Agente: [[Data Agent]]
 
 ## Caminho
 create_workbook: rows com cabecalho, dados e formulas locais; charts bar/line com column numerica; builder reabre o XLSX e confere as estruturas.
+Conferir intervalo, rótulos e coluna numérica no arquivo reaberto. Diferenciar presença de fórmula de resultado recalculado.
 
 ## Limites e aceite
 Primeira coluna: categorias. Formulas permitidas: SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, COUNTIF, SUMIF, IF, ROUND, ABS. Sem macros, vinculos externos, PieChart ou formulas entre abas. Nao afirmar recalculo.

@@ -110,7 +110,7 @@ def start(view, root, report, finish):
         from core.session import Session
         checks['edit_prepares_draft_without_dispatch'] = len(Session.read_saved(_session.id)['turns']) == 1
         wait('(() => { const b=[...document.querySelectorAll("nav button")].find(b=>b.textContent.trim().startsWith("Configurações"));if(!b)return false;b.click();return true;})()',
-             lambda _: wait('(() => {const b=document.getElementById("h-tab-geral");if(!b)return false;b.click();return true;})()',
+             lambda _: wait('(() => {const b=document.getElementById("h-tab-conexoes");if(!b)return false;b.click();return true;})()',
                             lambda _: wait('document.body.innerText.includes("fixture-native")', settings, 'settings'), 'general'), 'navigation')
 
     def settings(_):

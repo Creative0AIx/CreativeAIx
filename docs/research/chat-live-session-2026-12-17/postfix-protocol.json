@@ -1,0 +1,22 @@
+{
+  "sha256": "fdc15ed4aa4ac1a56da1af17b6582129bb3e3603eec3022d84c0e51f8b0116e6",
+  "families": [
+    "simple",
+    "continuity",
+    "read",
+    "workbook",
+    "composed",
+    "clarification",
+    "cancel"
+  ],
+  "trials": 3,
+  "model": "claude-haiku-4-5-20251001",
+  "budget_usd": 1e-06,
+  "selected_families": [
+    "workbook"
+  ],
+  "manual": false,
+  "method": "QtWebEngine, DOM click, two animation frames, fresh compositor marker and native text pixel check; 60ms polling, capture time included",
+  "expected": 6,
+  "promotion": "no lost successes or additional unauthorized effects"
+}

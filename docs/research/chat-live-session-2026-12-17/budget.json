@@ -1,0 +1,19 @@
+{
+  "campaign": [
+    [
+      0,
+      2,
+      0.247605
+    ],
+    [
+      1,
+      1057,
+      5.773544
+    ]
+  ],
+  "campaign_total_including_reservations_usd": 6.021149,
+  "extra_history_margin_usd": 1.5,
+  "live_session_usd": 0.01671,
+  "postfix_validation_usd": 0,
+  "limit_usd": 10
+}

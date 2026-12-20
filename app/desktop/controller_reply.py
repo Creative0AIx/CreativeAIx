@@ -14,6 +14,32 @@ from typing import Optional
 from desktop.event_bus import bus
 
 
+def step_reply(turn, result, pilot_text):
+    """A espera não substitui o efeito. Falhas nunca herdam a fala de sucesso."""
+    action = result.get("action")
+    if action == "wait" and result.get("success"):
+        return
+    turn["say"] = ""
+    if turn.pop("_step_summary", False):
+        turn["summary"] = ""
+    if not result.get("success") or result.get("dry_run") or result.get("false_success"):
+        return
+    turn["say"] = pilot_text or ""
+    if turn["say"]:
+        return
+    params = result.get("params") or {}
+    name = params.get("name") or params.get("app_name")
+    if action in ("app_search", "open_app") and name and str(result.get("result")).startswith("✅"):
+        turn["say"] = f"Janela aberta e identificada — {name}."
+    elif action in ("app_search", "open_app") and name:
+        turn["say"] = f"Solicitei a abertura de {name}, mas não consegui confirmar a janela."
+    elif result.get("verified") and (result.get("independent_check") or {}).get("observed"):
+        turn["say"] = str(result["independent_check"]["observed"])[:350]
+    if turn["say"]:
+        turn["summary"] = turn["say"]
+        turn["_step_summary"] = True
+
+
 class ReplyMixin:
     """Conversa e resposta; usa self.session, self._emit e self._session_lock do Controller."""
 
@@ -83,7 +109,8 @@ class ReplyMixin:
                 elif turn.get("voice") and kind != "cancel":
                     # O GPT-Live já conversa e formula a fala: recebe o resultado diretamente,
                     # sem outra chamada ao modelo apenas para reescrever a mesma informação.
-                    reply = noted(str(turn.get("say") or turn.get("summary") or err or "A execução não retornou detalhes."))
+                    reply = noted(str((err if not entry.get("success") else "") or turn.get("say")
+                                      or turn.get("summary") or err or "Não consegui confirmar o resultado da ação."))
                     bus.emit("assistant_message", {"said": said, "text": reply, "speak": True,
                              "success": bool(entry.get("success")), "verified": bool(entry.get("verified")),
                              "run_id": reply_run_id, "session_id": reply_session_id, "source": "executor"})
@@ -132,10 +159,10 @@ class ReplyMixin:
             reply = {"calls": usage.calls, "tokens": usage.input_tokens + usage.output_tokens,
                      "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
                      "cost_usd": round(usage.cost_usd, 6)}
-            if type(metrics.get("cost_usd")) in (int, float):
-                metrics["cost_usd"] = round(metrics["cost_usd"] + reply["cost_usd"], 6)
-            if not usage.cost_known:
-                metrics["cost_known"] = False
+            from core.usage_meter import Usage
+            measured = usage if isinstance(usage, Usage) else Usage(
+                usage.calls, usage.input_tokens, usage.output_tokens, usage.cost_usd, usage.cost_known)
+            metrics = measured.merge(metrics)
             metrics["reply"] = reply
             updated = {**entry, "metrics": metrics}
             trace = _trace.get()
@@ -212,11 +239,20 @@ class ReplyMixin:
         from core.egress import EgressDenied
         agent = getattr(self, "chat", None)
         try:
-            if agent is None:
-                agent = self.chat = ChatAgent(client=self._ai_client, config=self._config)
-            result = agent.respond(said, self.session, task=task, on_text=on_text, on_tool=on_tool,
-                                   should_stop=lambda: not self._alive(), spoken=spoken,
-                                   allow_actions=allow_actions, on_reset=on_reset)
+            from core.user_settings import load
+            selection = load().get("chat_response", {"mode": "platform"})
+            entry["chat_response"] = selection
+            if selection["mode"] == "mcp":
+                from core.chat_response import respond_mcp
+                result = respond_mcp(selection, said, on_text=on_text, on_tool=on_tool,
+                                     should_stop=lambda: not self._alive(), allow_actions=allow_actions)
+            else:
+                if agent is None:
+                    agent = self.chat = ChatAgent(client=self._ai_client, config=self._config)
+                agent.model = selection["model"] if selection["mode"] == "api" else self._config.get_model("chat")
+                result = agent.respond(said, self.session, task=task, on_text=on_text, on_tool=on_tool,
+                                       should_stop=lambda: not self._alive(), spoken=spoken,
+                                       allow_actions=allow_actions, on_reset=on_reset)
         except EgressDenied as error:
             if seq:
                 on_reset('')
@@ -232,6 +268,9 @@ class ReplyMixin:
                 on_reset("")
             if getattr(error, "status_code", None) == 401 or type(error).__name__ == "AuthenticationError":
                 return ChatResult("failed", "O modelo configurado recusou a autenticação. Confira Modelos e chaves em Configurações.")
+            if locals().get("selection", {}).get("mode") in ("api", "mcp"):
+                self._log("WARN", "CHAT", f"Fonte escolhida indisponível ({type(error).__name__}).")
+                return ChatResult("failed", "A fonte escolhida não conseguiu responder. Confira a conexão ou escolha outra fonte no chat.")
             self._log("WARN", "CHAT", f"Conversa indisponível ({type(error).__name__}); seguindo sem ela.")
             return None
         finally:

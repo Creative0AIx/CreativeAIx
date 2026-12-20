@@ -56,6 +56,54 @@ def project(folder, files):
     return result
 
 
+def literal_notepad(text):
+    match = re.fullmatch(
+        r"(?:abra|abre|abrir|volte ao|volte para o) (?:o )?bloco de notas e (?:escreva|adicione|digite) (?:o )?texto "
+        r"(?P<quote>['\"])(?P<body>[^\r\n]{1,4000}?)(?P=quote) (?:em|num) (?:um )?(?:novo )?documento em branco[.!]?",
+        text.strip(), re.I)
+    return match["body"] if match else None
+
+
+def replace_notepad(text):
+    """Explicit whole-document replacement without interpreting embedded commands."""
+    match = re.fullmatch(
+        r"(?:retire|remova|apague|substitua) (?:todo )?(?:o )?texto(?: (?:do|no) bloco de notas)? "
+        r"(?:deixando|e deixe|por) (?:apenas |somente )?(?P<quote>['\"])(?P<body>[^\r\n]{1,4000}?)(?P=quote)[.!]?",
+        text.strip(), re.I)
+    if match:
+        return match["body"]
+    plain = re.fullmatch(
+        r"(?:retire|remova|apague|substitua) (?:todo )?(?:o )?texto(?: (?:do|no) bloco de notas)? "
+        r"(?:deixando|e deixe) (?:apenas|somente) ([\w -]{1,120})[.]?", text.strip(), re.I)
+    if plain and not re.search(r"\b(?:e depois|e salve|e abra|e envie|e feche|e apague)\b", plain[1], re.I):
+        return plain[1].strip()
+    return None
+
+
+def desktop_plan(text):
+    literal = literal_notepad(text)
+    if literal is not None:
+        return {"analysis": "Escrever texto literal em documento em branco", "fast_path": "notepad_literal", "skills": [],
+                "subtasks": [{"agent": "DESKTOP", "task": text, "original_task": text,
+                              "params": {"app": "notepad", "action_type": "write_text", "text": literal}}]}
+    from core.lexicon import norm
+    match = re.fullmatch(r"(?:por favor )?(?:abra|abre|abrir|inicie|iniciar)(?: (?:para|pra) mim)?(?: [oa])? (calculadora|paint|spotify|bloco de notas|excel|word)(?: por favor)?[.!]*", norm(text).strip())
+    if not match:
+        return browser_plan(text)
+    return {"analysis": f"Abrir {match[1]}", "fast_path": "desktop_open", "skills": [],
+            "subtasks": [{"agent": "DESKTOP", "task": text, "original_task": text,
+                          "params": {"app": match[1], "action_type": "open"}}]}
+
+
+def browser_plan(text):
+    from core.lexicon import norm
+    if not re.fullmatch(r"(?:por favor )?(?:abre|abra|abrir|inicie|iniciar|abram)(?: (?:pra|para) mim)?(?: o)?(?: meu)? (?:navegador|browser)(?: padrao)?(?: do windows)?(?: por favor)?[.!?]*", norm(text).strip()):
+        return None
+    return {"analysis": "Abrir o navegador padrão", "fast_path": "browser_default", "skills": [],
+            "subtasks": [{"agent": "DESKTOP", "task": text, "original_task": text,
+                          "params": {"app": "navegador padrão", "action_type": "open"}}]}
+
+
 def resolve_native(text, session, roots):
     text = text.strip().rstrip('!.')
     if re.match(r'^(?:crie|criar|cria|faça|desenvolva|monte)\s+(?:um\s+)?(?:novo\s+)?site\b', text, re.I):

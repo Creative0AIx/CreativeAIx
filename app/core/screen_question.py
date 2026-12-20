@@ -55,8 +55,12 @@ LOCAL = "local"
 def is_screen_question(text: str, *, visual_context: bool = False) -> bool:
     """A fala pergunta sobre o que esta na tela (e nao manda fazer nada)."""
     n = norm(text or "")
+    if re.search(r"\b(?:sem|nao)\s+(?:consult\w*|olh\w*|us\w*|leia|ler|captur\w*)\s+(?:para\s+)?(?:a\s+)?(?:tela|janela)\b", n):
+        return False
+    implicit = visual_context and re.fullmatch(
+        r"(?:e )?(?:qual|que|leia|me diga) (?:e )?(?:o )?(?:endereco|telefone|email|contato|preco|valor|numero|horario)[?.! ]*", n)
     looking = bool(_SCREEN.search(n) or _POINTING.search(n))
-    reading = bool(_READING.search(n) and _DETAIL.search(n) and (visual_context or _ON_SCREEN.search(n)))
+    reading = bool(_READING.search(n) and _DETAIL.search(n) and (implicit or _ON_SCREEN.search(n) or re.search(r"\b(?:na|nesta|nessa) janela\b", n)))
     which = bool(_WHICH.search(n) and re.search(r"\b(?:abert[oa]|frente|tela|agora)\b", n))
     return (looking or reading or which) and not _ACT.search(n)
 

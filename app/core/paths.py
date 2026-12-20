@@ -100,7 +100,7 @@ def known_folder(key: str) -> str:
 def extract_path(text: str) -> Optional[str]:
     """Caminho citado no pedido: explicito (C:\\..., %VAR%, ~/) ou pasta conhecida
     (com subpasta opcional: 'pasta projetos dentro de documentos')."""
-    t = text or ""
+    t = re.sub(r"\bhttps?://[^\s]+", " ", text or "", flags=re.I)
     m = _WIN_PATH.search(t)
     if m:
         return m.group(1).strip().rstrip(".,;")

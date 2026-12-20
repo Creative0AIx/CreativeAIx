@@ -571,7 +571,10 @@ class VoiceController:
                 if conv is not None:
                     conv.think("A tarefa anterior foi parada; agora sera feito: " + _short(u["command"]), delegation)
                 return u
-            self._enqueue(u["command"], heard)
+            if understand_fn is None and voice_usage.calls:
+                self._enqueue(u["command"], heard, usage=voice_usage)
+            else:
+                self._enqueue(u["command"], heard)
             if conv is not None:
                 state = "Na fila, ainda nao comecou: " if busy else "Tarefa iniciada, ainda sem resultado: "
                 conv.think(state + _short(u["command"]), delegation)
@@ -717,12 +720,18 @@ class VoiceController:
         epoch = getattr(self, "_voice_epoch", 0)
         ctx = "" if session is None or session.empty else session.context_block(VOICE_CONTEXT_CHARS)
         if understand_fn is None:
-            u = understand(heard, confidence, ctx, self._recent, session=session, mode=mode)
+            from core.usage_meter import metering
+            voice_start = time.monotonic()
+            with metering() as voice_usage:
+                u = understand(heard, confidence, ctx, self._recent, session=session, mode=mode)
         else:
             u = understand_fn(heard, confidence, ctx, self._recent)
         if epoch != getattr(self, "_voice_epoch", 0):
             return {"kind": "noise", "reason": "cancelled_generation"}
         kind = u["kind"]
+        if kind == "answer":
+            from core.goal import normalize_numeric_reply
+            u = {**u, "reply": normalize_numeric_reply(heard, u["reply"])}
         bus.emit("voice_understood", {"heard": heard, **u})
 
         if kind == "stop":
@@ -744,6 +753,10 @@ class VoiceController:
                                                u["reply"] if kind == "answer" else "")
                     self.ctrl.session.set_last_reply(u["reply"])
                     self.ctrl.session.save()
+                    if kind == "answer" and understand_fn is None and session is self.ctrl.session:
+                        from desktop.controller import Controller
+                        if isinstance(self.ctrl, Controller):
+                            self._record_direct_answer(heard, u["reply"], voice_usage, voice_start)
             except Exception as e:
                 bus.emit("log", {"level": "WARNING", "agent": "VOZ", "msg": f"conversa nao gravada: {type(e).__name__}"})
         elif kind == "unclear":
@@ -786,7 +799,28 @@ class VoiceController:
         return True
 
     # ── fila de pedidos ───────────────────────────────────────────
-    def _enqueue(self, command: str, heard: str, force: bool = False) -> None:
+    def _record_direct_answer(self, heard, reply, usage, started):
+        from datetime import datetime, timedelta
+        from desktop import history_store
+        from core.goal import check_numeric_reply
+        from core.rsi_attribution import runtime_trial
+        verdict = check_numeric_reply(heard, reply)
+        elapsed = time.monotonic() - started
+        now = datetime.now()
+        entry = history_store.new_execution(heard, dry_run=False)
+        outcome = "objective" if verdict is True else "failed" if verdict is False or not reply else "operational"
+        entry.update(route="voz_direta", session_id=self.ctrl.session.id, answer=reply[:2000],
+                     started_at=(now - timedelta(seconds=elapsed)).isoformat(timespec="seconds"),
+                     ended_at=now.isoformat(timespec="seconds"), duration_ms=int(elapsed*1000),
+                     verified=verdict is True, goal_verified=verdict is True, outcome=outcome,
+                     evidence_level=4 if verdict is True else 1,
+                     success=outcome != "failed", metrics=usage.merge({}),
+                     completion="answer_only" if outcome == "operational" else outcome)
+        entry["rsi_trial"] = runtime_trial(entry, "numeric" if verdict is not None else "voice_answer")
+        history_store.append(entry)
+        bus.emit("history_changed", {"entry": entry})
+
+    def _enqueue(self, command: str, heard: str, force: bool = False, *, usage=None) -> None:
         with self._qlock:
             if not force:
                 dup = self._duplicate_of(command)
@@ -796,7 +830,7 @@ class VoiceController:
             if len(self._cmd_q) >= 8:
                 self._say("A fila de pedidos está cheia. Aguarde e repita.")
                 return
-            self._cmd_q.append((command, heard, 0))
+            self._cmd_q.append((command, heard, 0, usage) if usage and usage.calls else (command, heard, 0))
         self._dispatch()
 
     def _duplicate_of(self, command: str):
@@ -804,7 +838,7 @@ class VoiceController:
         task = getattr(self, "_reply_task", ())
         if self._inflight and task and similar_request(command, task[0]):
             return "andamento", task[0]
-        for queued, _, _ in self._cmd_q:
+        for queued, *_ in self._cmd_q:
             if similar_request(command, queued):
                 return "fila", queued
         now = time.monotonic()
@@ -861,7 +895,7 @@ class VoiceController:
             return False
         task = getattr(self, "_reply_task", ())
         running = task[0] if self._inflight and task else None
-        answer = describe(running=running, queued=[c for c, _, _ in self._cmd_q])
+        answer = describe(running=running, queued=[item[0] for item in self._cmd_q])
         bus.emit("voice_chat", {"heard": heard, "reply": answer, "kind": "chat"})
         conv = self.conv
         if conv is not None:
@@ -881,7 +915,7 @@ class VoiceController:
         with self._qlock:        # fila mexida pela fala, pelo fim da tarefa e por timers
             if self._inflight or not self._cmd_q or self.ctrl.state.get("running"):
                 return
-            command, heard, tries = self._cmd_q.popleft()
+            command, heard, tries, *usage = self._cmd_q.popleft()
             self._inflight = True
             self._seq += 1
             seq = self._seq
@@ -898,7 +932,7 @@ class VoiceController:
         if self._reply_trace is not None:
             self._reply_trace["dispatched"] = time.monotonic()
         accepted = self.ctrl.execute_task(command, dry_run=False, generate_report=False, source="voice", heard=heard,
-                                          session_id=session_id)
+                                          session_id=session_id, **({"voice_usage": usage[0]} if usage else {}))
         if accepted:
             self._started[seq] = True
         else:
@@ -909,7 +943,7 @@ class VoiceController:
             if self._reply_trace is not None:
                 self._traces[command] = self._reply_trace
             if tries < 2:
-                self._cmd_q.appendleft((command, heard, tries + 1))
+                self._cmd_q.appendleft((command, heard, tries + 1, *usage))
                 self._later(DISPATCH_RETRY_S, self._dispatch)
             else:
                 self._say(self.line("start_fail"), purpose='local')

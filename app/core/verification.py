@@ -237,6 +237,12 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
                              f'{fmt.upper()} conferido: formato, bytes e texto do manifesto' if ok else
                              'Documento divergente: ' + ', '.join(k for k, v in layers.items() if not v)),
                     'layers': {**layers, 'truthfulness': 'não verificada', 'goal_complete': 'não verificado'}}
+        if action == "create_empty_file":
+            from pathlib import Path
+            path = expand(p.get("path", ""))
+            from core.native_workflows import _plain_path
+            ok = _plain_path(Path(path)) and bounded_content(path) == hashlib.sha256(b"").hexdigest()
+            return record(path, "empty_file_sha256", ok, "Arquivo vazio conferido" if ok else "Arquivo divergente")
         if action == "create_folder":
             path = expand(p.get("path", ""))
             return record(path, "directory_exists", os.path.isdir(path), "pasta presente" if os.path.isdir(path) else "pasta ausente")

@@ -9,6 +9,19 @@ import time
 from datetime import datetime
 
 
+def interaction_target(page, target, operation):
+    choices = ([page.get_by_text(target, exact=True), page.locator(target)]
+               if operation == "click" else [page.get_by_placeholder(target, exact=True),
+                                             page.get_by_label(target, exact=True), page.locator(target)])
+    for locator in choices:
+        count = locator.count()
+        if count > 1:
+            raise ValueError("Controle ambíguo.")
+        if count:
+            return locator
+    raise ValueError("Controle ausente.")
+
+
 class BrowserController:
     def __init__(self):
         self.pw=None; self.browser=None; self.page=None; self._started=False
@@ -50,18 +63,7 @@ class BrowserController:
                 if not handle or self._field_url != url:
                     raise ValueError
             else:
-                choices = ([page.get_by_text(target, exact=True), page.locator(target)]
-                           if operation == "click" else [page.get_by_placeholder(target, exact=True),
-                                                         page.get_by_label(target, exact=True), page.locator(target)])
-                for locator in choices:
-                    count = locator.count()
-                    if count > 1:
-                        raise ValueError
-                    if count:
-                        handle = locator.element_handle(timeout=800)
-                        break
-                else:
-                    raise ValueError
+                handle = interaction_target(page, target, operation).element_handle(timeout=800)
             if self.page is not page or not handle.evaluate(
                     "(el, url) => el.isConnected && document.visibilityState === 'visible' && location.href === url", url):
                 raise ValueError

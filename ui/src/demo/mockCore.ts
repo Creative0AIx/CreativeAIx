@@ -56,7 +56,14 @@ const HISTORY = [
   { id: "t3", task: "Abra o Excel e preencha a primeira linha", success: false, duration_ms: 15300, created_at: now - 90000, error: "A janela do Excel não respondeu a tempo.", metrics: { api_calls: 2, tokens_est: 2600, cost_usd: 0.0094 }, agents: ["DESKTOP"] },
 ];
 
+let demoChatResponse: unknown = { mode: "platform" };
 const METHODS: Record<string, (args: unknown[]) => unknown> = {
+  saveSettings: (args) => {
+    const data = JSON.parse(String(args[0] ?? "{}"));
+    if (data.chat_response) demoChatResponse = data.chat_response;
+    return { ok: true, ...data };
+  },
+  mcpClients: () => ({ servers: [] }),
   uiSettings: () => ({ splash: true, mini_chat: true, stop_hotkey_label: "Ctrl+Alt+X" }),
   appearance: () => ({ mode: "escuro", palette: "abismo", accent: "#16897E", radius: "suave", motion: true }),
   providerStatus: () => ({
@@ -116,7 +123,7 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
   loadHistory: () => ({ items: HISTORY, stats: { total: 3, success_rate: 66.7, total_cost_usd: 0.0667, avg_duration_ms: 28533 },
     profiles: [{ model: "sem modelo do app", runs: 2, verified: 1, cost_per_verified: 0, median_ms: 3100, small_sample: true },
       { model: "claude-sonnet-5", runs: 1, verified: 1, cost_per_verified: 0.0667, median_ms: 79400, small_sample: true }] }),
-  getSettings: () => ({ splash: true, mini_chat: true, barge_in: true, earcon: true, live_conversation: false, coding_mcp: true, chat_brain: "claude", plan_review: false, instructions: "", authorization: "enforce", hotkeys: { voice: "ctrl+alt+v", stop: "ctrl+alt+x", quick: "alt+space" } }),
+  getSettings: () => ({ splash: true, mini_chat: true, barge_in: true, earcon: true, live_conversation: false, coding_mcp: true, chat_brain: "app", chat_response: demoChatResponse, plan_review: false, instructions: "", authorization: "enforce", hotkeys: { voice: "ctrl+alt+v", stop: "ctrl+alt+x", quick: "alt+space" } }),
   learnedPlans: () => ({ entries: [
     { key: "a1", template: "pesquisa ⟨consulta1⟩ no google", status: "promoted", successes: 4, failures: 0, approved_by: "",
       can_approve: false, description: "Quando você pedir \"pesquisa ⟨consulta1⟩ no google\", o app abre o navegador sem chamar o modelo do Maestro. Muda a cada pedido: consulta1. Confirmações e verificação continuam valendo." },

@@ -22,6 +22,12 @@ class Goal:
 
     def step_coverage_error(self, agent, steps):
         """Critério prévio apenas para o contrato de leitura explícita."""
+        if self.intent == "file_selection":
+            from core.file_objective import parse
+            ops = parse(self.original).steps()
+            return "" if agent == "FILE" and len(ops) == len(steps) and all(
+                a["action"] == b.get("action") and a["params"] == b.get("params")
+                for a, b in zip(ops, steps)) else "O plano diverge da seleção original."
         if self.intent == 'native_file':
             from core.native_workflows import compile_request
             request = compile_request(self.original)
@@ -53,6 +59,23 @@ class Goal:
     @classmethod
     def parse(cls, task, roots=()):
         roots = tuple(map(str, roots))
+        from core.chat_targets import literal_notepad, replace_notepad
+        replacement = replace_notepad(task)
+        if replacement is not None:
+            import hashlib
+            return cls(task, "notepad_replace", "notepad", hashlib.sha256(replacement.encode()).hexdigest(),
+                       ("same_document", "exact_text"), roots)
+        literal = literal_notepad(task)
+        if literal is not None:
+            import hashlib
+            return cls(task, "notepad_literal", "notepad", hashlib.sha256(literal.encode()).hexdigest(),
+                       ("blank_document", "same_document", "exact_text"), roots)
+        launch = re.fullmatch(r"(?:abra|abrir|inicie) (?:[ao] )?([\w ]+)[.!]?", task.strip(), re.I)
+        if launch:
+            from core.automation import _KNOWN_EXE, _norm_name
+            exe = _KNOWN_EXE.get(_norm_name(launch[1]), "")
+            if exe.endswith(".exe"):
+                return cls(task, "launch_window", exe, "janela identificada", ("process", "window"), roots)
         read = re.fullmatch(r'(?:leia|ler)(?: integralmente)?(?: o arquivo)? "([^"\r\n]+)"[.]?', task.strip(), re.I)
         if read and Path(read[1]).is_absolute():
             return cls(task, "read_file", read[1], "texto UTF-8 integral",
@@ -61,7 +84,21 @@ class Goal:
         if web:
             return cls(task, "read_web", web[1], "texto da página aberta",
                        ("same_url", "observed_text"), roots)
+        from core.research_proof import contract
+        links = contract(task)
+        if links:
+            from core.web_read import literal_research_plan
+            research = literal_research_plan(task)
+            compound = research and research.get("fast_path") == "pesquisa_composta"
+            return cls(task, "compound_research" if compound else "domain_links", links[1], str(links[2]),
+                       ("browser", "domain", "content", "distinct_links") if compound else ("domain", "content", "distinct_links"), roots)
         from core.native_workflows import compile_request
+        from core.file_objective import parse
+        selection = parse(task)
+        if selection:
+            return cls(task, "file_selection", str(selection.root), "seleção local",
+                       ("exact_steps", "no_overwrite", "preserved_contents"), roots,
+                       destination=str(selection.target))
         native = compile_request(task)
         if native:
             return cls(task, 'native_file', native['bindings'][0], native['contract'],
@@ -122,9 +159,70 @@ def receipt(row):
     import hashlib
     import json
     fields = ("action", "success", "verified", "status", "evidence_level", "complete",
-              "independent_check", "run_id", "outcome", "dry_run", "result", "artifacts")
+              "independent_check", "run_id", "outcome", "dry_run", "result", "artifacts", "web_sources")
     encoded = json.dumps([row.get(k) for k in fields], default=str, ensure_ascii=True)
     return hashlib.sha256(encoded.encode()).digest()
+
+
+def project_delivery(run, outcome):
+    """Resumo de criação simples. O recibo de bytes não comprova execução do programa."""
+    if run.dry_run or not outcome.success:
+        return ""
+    rows = [r for r in run.evidence if r.get("action") != "wait"]
+    if len(rows) != 1 or rows[0].get("action") != "create_project":
+        return ""
+    row = rows[0]
+    proof = row.get("independent_check") or {}
+    folder = (row.get("artifacts") or {}).get("folder")
+    if not (outcome.verified and folder and proof.get("method") == "project_manifest_sha256"
+            and proof.get("ok") is True):
+        return "A criação foi reportada, mas a integridade da entrega ainda não foi comprovada."
+    result = f"Projeto criado em {folder}. Conferi o conteúdo dos arquivos contra o manifesto."
+    if re.search(r"\b(?:test\w*|unittest|pytest|rod\w*|execut\w*)\b", run.contract.original, re.I):
+        result += " A execução do programa ou dos testes ainda não foi comprovada."
+    return result
+
+
+def project_preflight(task):
+    """Recusa antecipada apenas quando a criação e a pasta são explícitas."""
+    if not re.match(r"^\s*(?:crie|criar|gere|gerar|monte)\s+(?:um\s+|o\s+)?projeto\b", task, re.I):
+        return ""
+    folder = requested_folder(task)
+    if folder:
+        from core.artifact_builder import project_target
+        try:
+            project_target("projeto", folder)
+        except (ValueError, OSError) as exc:
+            return "Pasta do projeto recusada. " + str(exc)[:200]
+    return ""
+
+
+def normalize_numeric_reply(task, reply):
+    if isinstance(reply, str) and reply.strip().endswith("."):
+        value = reply.strip()[:-1]
+        if check_numeric_reply(task, value) is True:
+            return value
+    return reply
+
+
+def check_numeric_reply(task, reply):
+    """None fora da gramática. Operação e formato são ambos obrigatórios."""
+    from decimal import Decimal, localcontext
+    num = r"-?[0-9]{1,12}(?:,[0-9]{1,8})?"
+    match = re.fullmatch(
+        rf"(?:quanto (?:é|e)|calcule) (?:mentalmente )?({num})\s*(% de|vezes|mais|menos|\+|-|×|\*)\s*({num})"
+        r"(?:[?.! ]+((?:responda )?(?:só|somente|apenas) (?:o )?número[.!]?)|[?.!]?)", task.strip(), re.I)
+    if not match:
+        return None
+    if not isinstance(reply, str) or not re.fullmatch(r"-?[0-9]{1,26}(?:[,.][0-9]{1,20})?", reply.strip()):
+        return False if match[4] else None
+    x, y = (Decimal(match[i].replace(",", ".")) for i in (1, 3))
+    op = match[2].lower()
+    with localcontext() as ctx:
+        ctx.prec = 50
+        value = (x*y/100 if op == "% de" else x+y if op in ("+", "mais")
+                 else x-y if op in ("-", "menos") else x*y)
+        return value == Decimal(reply.strip().replace(",", "."))
 
 
 def assess(run, success, *, skipped=False, stop_reason=None):
@@ -135,11 +233,29 @@ def assess(run, success, *, skipped=False, stop_reason=None):
     meaningful = [r for r in live if r.get("action") != "wait"]
     ok = success is True and all(r.get("success") is True for r in live)
     delivery_missing = False
+    projects = [row for row in meaningful if row.get("action") == "create_project" and row.get("success") is True]
+    if projects and not run.dry_run:
+        from core.project_tests import required
+        if required(run.contract.original) and getattr(run, "test_status", None) != "reported_pass":
+            delivery_missing = True
+            ok = False
+        requested = requested_folder(run.contract.original)
+        if requested:
+            try:
+                target = Path(requested).resolve()
+                for row in projects:
+                    folder = (row.get("artifacts") or {}).get("folder")
+                    if not folder or not Path(folder).is_dir() or Path(folder).resolve() != target:
+                        delivery_missing = True
+                        break
+            except (ValueError, OSError, RuntimeError):
+                delivery_missing = True
+            ok = ok and not delivery_missing
     if run.contract.intent == "deliver_artifact":
         from core.document_artifact import formats_of
-        files = [path for row in rows for path in (row.get("artifacts") or {}).get("files", [])]
+        files = [path for row in live for path in (row.get("artifacts") or {}).get("files", [])]
         # Pedido com vários formatos ("PDF e Word"): cada um precisa de um arquivo presente
-        delivery_missing = not run.dry_run and not all(any(
+        delivery_missing = delivery_missing or not run.dry_run and not all(any(
             isinstance(path, str) and Path(path).suffix.lower() == "." + fmt and Path(path).is_file()
             for path in files) for fmt in formats_of(run.contract.expected) or [run.contract.expected])
         if not run.dry_run and run.contract.destination:
@@ -159,8 +275,54 @@ def assess(run, success, *, skipped=False, stop_reason=None):
     independent = independent and run._receipts == [receipt(row) for row in rows]
     goal = run.contract
     proven = False
+    if (ok and not run.dry_run and not skipped and goal.intent == "notepad_literal"
+            and goal.original == run.goal and run._receipts == [receipt(row) for row in rows]
+            and [row.get("action") for row in meaningful] in (["app_search", "blank_document", "app_type"],
+                                                              ["focus_window", "blank_document", "app_type"])):
+        blank, typed = meaningful[-2:]
+        a, b = blank.get("independent_check") or {}, typed.get("independent_check") or {}
+        proven = bool(verified_success([blank, typed]) and a.get("method") == "blank_document_observed"
+                      and b.get("method") == "bound_document_literal"
+                      and a.get("resource") == b.get("resource")
+                      and b.get("literal_sha256") == goal.expected)
+        if proven:
+            independent = True
+    if (ok and not rows and not skipped and not run.dry_run and goal.original == run.goal
+            and getattr(run, "numeric_reply", None) is not None):
+        verdict = check_numeric_reply(goal.original, run.numeric_reply)
+        if verdict is not None:
+            independent = proven = ok = verdict
+    if goal.intent == "file_selection" and ok and not run.dry_run:
+        selection = run.selection
+        proven = (independent and goal.original == run.goal and selection is not None
+                  and [r.get("action") for r in live] == [s["action"] for s in selection.steps()]
+                  and selection.matches(run.selection_expected))
+        ok = independent = proven
+        delivery_missing = not proven
     if independent and goal.original == run.goal:
-        if goal.intent == "read_file" and len(meaningful) == 1:
+        if goal.intent == "notepad_replace" and len(meaningful) == 1:
+            row = meaningful[0]
+            proof = row.get("independent_check") or {}
+            proven = (row.get("action") == "replace_document_literal" and proof.get("method") == "bound_document_literal"
+                      and proof.get("ok") is True and proof.get("literal_sha256") == goal.expected)
+        elif goal.intent == "launch_window" and len(meaningful) == 1:
+            import hashlib
+            proof = meaningful[0].get("independent_check") or {}
+            proven = (meaningful[0].get("action") in ("app_search", "open_app")
+                      and proof.get("method") == "window_process_and_target" and proof.get("ok") is True
+                      and proof.get("resource") == hashlib.sha256(goal.resource.encode()).hexdigest())
+        elif goal.intent == "compound_research" and len(meaningful) == 2:
+            launch, reader = meaningful
+            first, second = launch.get("independent_check") or {}, reader.get("independent_check") or {}
+            proven = (launch.get("action") == "app_search" and first.get("method") == "default_browser_window"
+                      and first.get("ok") is True and reader.get("action") == "browser_task"
+                      and second.get("method") == "observed_domain_links" and second.get("ok") is True
+                      and second.get("count", 0) >= int(goal.expected))
+        elif goal.intent == "domain_links" and len(meaningful) == 1:
+            proof = meaningful[0].get("independent_check") or {}
+            proven = (proof.get("method") == "observed_domain_links" and proof.get("ok") is True
+                      and proof.get("count", 0) >= int(goal.expected))
+        elif goal.intent == "read_file" and len(meaningful) == 1:
             row = meaningful[0]
             check = row.get("independent_check") or {}
             proven = (row.get("action") == "read_file" and check.get("complete") is True
@@ -187,14 +349,17 @@ def assess(run, success, *, skipped=False, stop_reason=None):
         elif goal.intent == 'native_file':
             from core.native_workflows import proven_goal
             proven = proven_goal(run)
+    if goal.intent in ("domain_links", "compound_research", "notepad_literal", "notepad_replace") and ok and not run.dry_run and not proven:
+        independent = ok = False
+        delivery_missing = True
     if (ok and run.document_reconciled and goal.intent == "document_workbook"
             and run.document_goal == goal and not (skipped or run.dry_run)):
         independent = proven = True
-    if ok and run.verified_read_batch and not (skipped or run.dry_run):
+    if ok and run.verified_read_batch and goal.intent != "file_selection" and not (skipped or run.dry_run):
         independent = proven = True
     level = min((r.get("evidence_level", 0) for r in meaningful), default=int(ok))
     statuses = {classify(r) for r in live}
-    if not ok and stop_reason in {"action_limit", "budget_limit", "timeout"}:
+    if not ok and stop_reason in {"policy_stop", "action_limit", "budget_limit", "timeout"}:
         statuses.add(stop_reason)
     state = ("uncertain" if "uncertain" in statuses else
              "partial" if skipped or delivery_missing or "partial" in statuses else
@@ -218,3 +383,27 @@ def admit(task, subtasks, run):
     agents = tuple(s.get("agent") for s in subtasks)
     expected = {"read_file": ("FILE",), "read_web": ("WEB",), "document_workbook": ("FILE", "DATA"), 'native_file': ('FILE',)}
     return agents == expected.get(run.contract.intent) and assess(run, True).goal_verified
+
+
+def check_json_shape(task, answer):
+    """Contrato de formato apenas. Não certifica os valores calculados."""
+    import json
+    m = re.search(r"\b(?:retorne|responda|devolva)\s+(?:apenas |somente )?json puro com "
+                  r"(\w+(?:(?:,\s*| e )\w+)+)[.!]?$", task.strip(), re.I)
+    if not m:
+        return None
+    keys = set(re.split(r",\s*| e ", m[1], flags=re.I))
+
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError
+        return dict(pairs)
+
+    def invalid(_):
+        raise ValueError
+
+    try:
+        data = json.loads(answer, object_pairs_hook=unique, parse_constant=invalid)
+        return isinstance(data, dict) and keys <= data.keys()
+    except (TypeError, ValueError, RecursionError):
+        return False

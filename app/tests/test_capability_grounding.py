@@ -5,6 +5,8 @@ faz o Chat descartar esse texto (on_reset) e mostrar ao modelo as ferramentas qu
 leitura foi tentada e falhou, a limitação verdadeira é mantida.
 """
 import unittest
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -22,6 +24,17 @@ def tool(name, args, id_="t1"):
 
 
 class Grounding(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name).as_posix()
+
+    def test_missing_root_does_not_claim_access(self):
+        agent, seen = self.agent(SimpleNamespace(content=[text(CLAIM)], stop_reason="end_turn"))
+        agent.respond("analise a pasta", None)
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn("listar_pasta", seen[0]["tools"])
+
     def agent(self, *replies):
         seen = []
         replies = list(replies)
@@ -42,11 +55,11 @@ class Grounding(unittest.TestCase):
     def test_false_incapacity_is_replaced_by_real_reading(self):
         agent, seen = self.agent(
             SimpleNamespace(content=[text(CLAIM)], stop_reason="end_turn"),
-            SimpleNamespace(content=[tool("listar_pasta", {"caminho": "C:/proj"})], stop_reason="tool_use"),
+            SimpleNamespace(content=[tool("listar_pasta", {"caminho": self.folder})], stop_reason="tool_use"),
             SimpleNamespace(content=[text("A pasta tem main.py e agents/.")], stop_reason="end_turn"))
         resets = []
         agent.run_tool = lambda name, args, scope: "main.py\nagents/"
-        result = agent.respond("analise a pasta C:/proj", None, on_reset=resets.append)
+        result = agent.respond(f"analise a pasta {self.folder}", None, on_reset=resets.append)
         self.assertEqual(result.text, "A pasta tem main.py e agents/.")
         self.assertNotIn("não tenho acesso", result.text.lower())
         self.assertEqual(resets, [""])                                   # o texto falso some da tela
@@ -59,7 +72,7 @@ class Grounding(unittest.TestCase):
         agent, seen = self.agent(
             SimpleNamespace(content=[text(CLAIM)], stop_reason="end_turn"),
             SimpleNamespace(content=[text(CLAIM)], stop_reason="end_turn"))
-        result = agent.respond("analise a pasta C:/proj", None)
+        result = agent.respond(f"analise a pasta {self.folder}", None)
         self.assertEqual(len(seen), 2)
         self.assertIn("não tenho acesso", result.text.lower())               # não insiste para sempre
 

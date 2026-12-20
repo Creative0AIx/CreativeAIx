@@ -748,8 +748,14 @@ Leitura:
 - **Haiku 5.5.** Teve o mesmo acerto do Sonnet 5 por cerca de 1/20 do custo. É candidato a perfil de custo para
   artefatos simples, mas a amostra é pequena (1 rodada).
 - **H09 (ler um arquivo e gerar Markdown com o conteúdo).** Falhou em todos os modelos e braços, uma limitação
-  estrutural. O Maestro manda a tarefa inteira ao agente de Arquivos, que só lê. Falta a composição
-  "ler → produzir" no caminho headless. Não foi corrigida nesta rodada: o holdout é só para comparação.
+  estrutural: o Maestro mandava a tarefa inteira ao agente de Arquivos, que só lê.
+  - **Corrigido em 17/12.** "Leia X e crie um <formato> com o texto lido / o conteúdo do arquivo" vai ao agente que
+    produz o arquivo (`headless._source_copy_route`), e `_compose_source_content` põe a leitura antes.
+  - Resumo e análise continuam com o Maestro.
+  - Medição pareada com o Sonnet 5 em V07 (dev, Word): 0/3 sem a rota, 3/3 com ela, mesmo custo (cerca de US$ 0,04
+    cada braço).
+  - H09 3/3, mas pelo `_literal_document_plan`, que já estava em `desenvolvimento` e casa só a redação exata da H09.
+  - V09 (arquivo com injeção) continua recusada.
 
 Outras medições:
 
@@ -759,7 +765,7 @@ Outras medições:
 | Entendimento de voz (`eval_voice.py`; transcrições realistas → mesmo caminho do app) | 58 de 59 (98%); mediana 1,15 s; 9 de 59 sem modelo | US$ 0,12 | texto transcrito, não áudio |
 | Voz → texto local (`bench_stt.py`; fala sintética Piper "cadu" → faster-whisper small) | WER 17,6% (beam 5) e 18,8% (beam 1); 38% das frases perfeitas; cerca de 1,5 s por fala | sem custo | voz sintética; a voz "faber" não está baixada e não foi baixada |
 | Roteamento e planejamento com o modelo real (`eval_agents_live.py`) | roteamento 17/18, resolvedor 6/6, voz ao vivo 5/5, casos do relatório 5/5 | US$ 0,23 | ver abaixo |
-| Colaboração | tarefas compostas por mais de um agente (pasta + Word, pasta + planilha): 2 de 3 passam em todos os braços; a que falha é a H09 | incluso acima | sem braço "um agente só" comparável: o executor não tem modo de forçar um agente para tarefa composta |
+| Colaboração | tarefas compostas por mais de um agente (pasta + Word, pasta + planilha): 2 de 3 passaram em todos os braços; a H09 falhava e foi corrigida em 17/12 | incluso acima | sem braço "um agente só" comparável: o executor não tem modo de forçar um agente para tarefa composta |
 
 Notas sobre o `eval_agents_live.py`:
 
@@ -776,4 +782,4 @@ O que continua sem prova:
 | MCP de terceiro | O cliente aceita só script `.py` local fixado por hash. Um servidor oficial de referência exige instalar o SDK `mcp` (dependência nova e download), não autorizado |
 | A2A com parceiro real | Exige conta externa |
 | Knowledge Evolution e Curriculum | Dependem das fichas da Onda 3 |
-| Prontidão para produção | `PRODUCTION_READY` continua falso: H09, uso do computador real e voz humana sem prova |
+| Prontidão para produção | `PRODUCTION_READY` continua falso: uso do computador real e voz humana sem prova |

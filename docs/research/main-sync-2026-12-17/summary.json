@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-17",
+  "branch": "desenvolvimento",
+  "merge_head": "2d9d9902b9827b897151616ad8331e1769855a0e",
+  "main": "380947ebd90f6b55f5f66584ad664d225c696064",
+  "remote_development": "c1cfb2caa3c6cecf47e488157f1cca41cc439fdd",
+  "remote": "https://github.com/Creative0AIx/CreativeAIx.git",
+  "remote_ci": {
+    "main_run": 50095275611,
+    "development_run": 50137380807,
+    "conclusion": "success",
+    "main_checks": [
+      "check",
+      "ui",
+      "relay"
+    ],
+    "workers_build_check_present": false
+  },
+  "local_gate": {
+    "code_ready": true,
+    "main_ready": true,
+    "environment_unproven": [],
+    "source_unchanged": true,
+    "regression_summary": [
+      "Ran 1784 tests in 412.149s",
+      "OK (skipped=2)"
+    ]
+  },
+  "ui": {
+    "tests": 130,
+    "files": 18,
+    "build": "passed"
+  },
+  "relay": {
+    "tests": 9,
+    "passed": true
+  },
+  "native_completion": {
+    "math_rendered_pixels": true,
+    "syntax_tokens": true,
+    "copy_controls": true,
+    "edit_prepares_draft_without_dispatch": true,
+    "integration_settings_real": true,
+    "mcp_call_via_ui": true,
+    "file_grant_via_ui": true,
+    "file_revoke_via_ui": true,
+    "mcp_revoke_via_ui": true
+  },
+  "environment": {
+    "locked_packages": 69,
+    "lock_mismatches": [],
+    "playwright": "1.65.3",
+    "greenlet": "3.5.6",
+    "chromium_revision": 1255
+  },
+  "application_restart": {
+    "graceful_close": true,
+    "force_kill": false,
+    "window_seconds": 1.04,
+    "core_ready_seconds": 5.13,
+    "relay_connected": true
+  },
+  "initial_findings": [
+    "Discord 429 exhaustion could report success without delivery; fixed with three no-network tests.",
+    "MCP Job Object close did not wait for process-tree termination; fixed.",
+    "Call timeout fixture included Python startup; isolated the call deadline.",
+    "Chromium fixture inherited project CSP; isolated document.",
+    "Qt probe used old General tab instead of Connections; updated and passed independently."
+  ],
+  "paid_model_calls_this_update": 0,
+  "paid_model_cost_usd_this_update": 0,
+  "budget_ceiling_usd": 10,
+  "push_performed": false,
+  "production_ready": false,
+  "original_work_preserved": true,
+  "report": "../../architecture/atualizacao-main-2026-12-17.md",
+  "production_pending": [
+    "representative native-app end-to-end coverage",
+    "human audio and interruption evaluation",
+    "consequential GUI effect authorization",
+    "historical credential revocation confirmation",
+    "release scope and data review"
+  ]
+}

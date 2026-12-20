@@ -101,8 +101,15 @@ class RsiRound(unittest.TestCase):
         self.assertTrue(out["limitations"])
         self.assertEqual(ScientificMemory(self.lab).entries()[-1]["result"], "inconclusiva")
 
+    def test_tied_rates_are_inconclusive(self):
+        run_round(self.lab, self.spec(origin="real", budget_usd=1.0), lambda *a: BAD, by_instructions)
+        self.assertEqual(ScientificMemory(self.lab).entries()[-1]["result"], "inconclusiva")
+
     def test_negative_result_is_kept_and_not_retried(self):
-        out = run_round(self.lab, self.spec(origin="real", budget_usd=1.0), lambda *a: BAD, by_instructions)
+        def regression(version, task):
+            return (good_planner if version["id"] == self.base["id"] else sloppy_planner)(version, task)
+
+        out = run_round(self.lab, self.spec(origin="real", budget_usd=1.0), lambda *a: BAD, regression)
         self.assertEqual(ScientificMemory(self.lab).entries()[-1]["result"], "refutada")
         runs_before = len(self.lab.runs(100))
         again = run_round(self.lab, self.spec(origin="real", budget_usd=1.0), lambda *a: BAD, by_instructions)

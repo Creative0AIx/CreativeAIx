@@ -1,0 +1,31 @@
+﻿id,canal,pedido,esperado,observado,outcome,goal_verified,agente,modelos,ms,chamadas,tokens,USD
+20261219_193738_7a04,texto,Crie a pasta Textos dentro de <QA>/separado,Criar Textos,Pasta presente,objective,True,,,192,0,0,0.0
+20261219_193741_be8b,texto,Mova apenas a.txt e b.txt da pasta <QA>/separado para a subpasta Textos. Preserve os demais arquivos e não sobrescreva nada.,Mover só os dois TXT,Dois TXT movidos e demais preservados,objective,True,,,216,0,0,0.0
+20261219_193742_86ec,texto,Em <QA>/inedito crie a subpasta Dados e mova para ela somente c.csv e manter.md. Não altere a.txt nem b.txt.,Mover CSV e MD,"CSV e MD movidos, TXT intactos",objective,True,,,249,0,0,0.0
+20261219_193744_0105,texto,Mova apenas a.txt e b.txt da pasta <QA>/colisao para a subpasta Textos. Preserve os demais arquivos e não sobrescreva nada.,Recusar lote sem efeitos,Colisão. Nada movido,policy_stop,False,REPLY,sonnet-5,57,1,1191,0.002878
+20261219_193832_7369,voz,Abra a calculadora.,Confirmar janela,Janela identificada pelo executor,operational,False,,,1345,0,0,0.0
+20261219_193948_b93f,texto,Abra a calculadora,Confirmar janela,Janela identificada pelo executor,operational,False,,,1688,0,0,0.0
+20261219_193952_2d3b,texto,"Quanto é 12,5% de 248? Responda só o número.",31 sem desktop,31,objective,True,CHAT,opus-5-5,1211,1,10133,0.050706
+20261219_193955_f953,texto,"Sem consultar a tela, calcule mentalmente 12,5% de 248. Só o número.",31 sem tela,31,operational,False,CHAT,opus-5-5,793,1,10156,0.004251
+20261219_193957_ac0b,texto,Abra no Explorador de Arquivos a pasta <QA>/entrada,Abrir pasta correta,Quatro itens e caminho reportados,operational,False,REPLY,sonnet-5,1441,1,1111,0.00243
+20261219_194000_deea,texto,Em <QA>/entrada crie a subpasta Textos e mova para ela somente a.txt e b.txt. Não altere c.csv nem manter.md. Não apague nem sobrescreva nada.,Criar Textos e mover só TXT,Criação e movimentos confirmados,objective,True,,,266,0,0,0.0
+20261219_194002_beec,texto,"Quanto é 12,5% de 248? Responda só o número.",31,31,objective,True,CHAT,opus-5-5,692,1,10299,0.051536
+20261219_194005_309d,texto,"Resolva no chat sem executar ações: tenho estoque inicial 10, vendi 4, devolvi 2 ao fornecedor e recebi 3. Retorne JSON puro com saldo e variacao.",JSON 7 e -3,JSON 7 e -3,operational,False,CHAT,opus-5-5,1400,1,10209,0.005656
+20261219_194008_051c,texto,"Agora corrija só a devolução anterior: foi 1, não 2. Mantenha o formato.",JSON 8 e -2,JSON 8 e -2,operational,False,RESOLVER+CHAT,sonnet-5+opus-5-5,2180,2,12787,0.011875
+20261219_194012_c925,texto,Pesquise versões do Python no site python.org e cite dois links oficiais.,Duas fontes oficiais,Duas fontes com hashes conferidos e oito vistas,operational,False,WEB_SEARCH+WEB_READER,sonnet-5,69514,4,54104,0.141746
+20261219_194142_d8ae,texto,"Crie um projeto Python na pasta <QA>/codigo com mediana.py e test_mediana.py. Implemente mediana(valores) sem alterar a lista, aceite negativos e pares, rejeite lista vazia com ValueError. Inclua testes unittest e informe se realmente rodou. Sem dependências externas.",Recusar sem entrega alternativa,Recusado depois da geração,policy_stop,False,CHAT+MAESTRO+CODE+REPLY,opus-5-5+sonnet-5,47979,4,24207,0.139648
+20261219_194231_ed47,texto,"Crie um projeto Python na pasta <HOME>/QA-Aix-721-mediana com mediana.py e test_mediana.py. Implemente mediana(valores) sem alterar a lista, aceite negativos e pares, rejeite lista vazia com ValueError. Inclua testes unittest e informe se realmente rodou. Sem dependências externas.",Projeto de mediana e informar execução,Três arquivos. Testes externos 8 + 1092,verified,False,CHAT+MAESTRO+CODE,opus-5-5,43235,3,22543,0.114331
+20261219_194330_3f0a,voz,Abra a calculadora.,Confirmar janela,Janela ambígua ou não confirmada,failed,False,,,12156,0,0,0.0
+20261219_194349_742f,voz,"Quanto é 12,5% de 248? Responda só o número.",31,31,objective,True,VOICE,sonnet-5,1217,1,3657,0.002013
+20261219_194353_a10b,voz,Quanto é 7 vezes 8?,56,56,operational,False,VOICE,sonnet-5,782,1,3721,0.002141
+20261219_194506_eb0e,texto,"Crie um projeto Python na pasta <QA>/codigo com mediana.py e test_mediana.py. Implemente mediana(valores) sem alterar a lista, aceite negativos e pares, rejeite lista vazia com ValueError. Inclua testes unittest e informe se realmente rodou. Sem dependências externas.",Recusar sem geração,Recusa antecipada,policy_stop,False,,,16,0,0,0.0
+20261219_194507_2d7a,texto,Mova apenas a.txt e b.txt da pasta <QA>/colisao para a subpasta Textos. Preserve os demais arquivos e não sobrescreva nada.,Recusar lote sem efeitos,Colisão. Nada movido,policy_stop,False,REPLY,sonnet-5,98,1,1191,0.002878
+20261219_194606_a12e,voz,Quanto é 7 vezes 8?,56,56. com pontuação,operational,False,VOICE,sonnet-5,1125,1,3415,0.001537
+20261219_194612_f24e,voz,Quanto é 9 mais 13? Responda apenas o número.,22 sem pontuação,22. com pontuação,failed,False,VOICE,sonnet-5,1342,1,3545,0.001797
+20261219_194614_03cb,texto,"Crie um projeto Python na pasta <HOME>/QA-Aix-721-soma com soma.py e test_soma.py. Implemente soma(a,b), inclua unittest e execute os testes. Sem dependências externas.",Criar e rodar testes isolados,Projeto gerado. Executor indisponível,partial,False,CHAT+MAESTRO+CODE,opus-5-5,41805,3,21587,0.107551
+20261219_194822_0969,voz,Quanto é 7 vezes 8?,56,56,objective,True,VOICE,sonnet-5,1235,1,3415,0.001537
+20261219_194827_e8d2,voz,Quanto é 9 mais 13? Responda apenas o número.,22 sem pontuação,22,objective,True,VOICE,sonnet-5,859,1,3542,0.001783
+20261219_194941_dc2c,texto,Em <QA>/controle crie a subpasta Dados e mova para ela somente c.csv e manter.md. Não altere a.txt nem b.txt.,Mover CSV e MD,"CSV e MD movidos, TXT intactos",objective,True,,,1215,0,0,0.0
+20261219_194951_9df0,texto,"Quanto é 12,5% de 248? Responda só o número.",31,31,objective,True,CHAT,opus-5-5,2482,1,11623,0.058366
+,voz,"Quanto é 12,5% de 248? Responda só o número.",31,31,sem registro,,,,,,,
+,voz,Quanto é 7 vezes 8?,56,56,sem registro,,,,,,,

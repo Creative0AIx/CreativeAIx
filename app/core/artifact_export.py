@@ -34,13 +34,13 @@ class ExportRefused(ValueError):
 def requested_destination(task: str, quoted: str = "") -> str:
     """Pasta pedida pela pessoa. `quoted` é o caminho absoluto já extraído pelo contrato (core/goal.py)."""
     if quoted:
-        return quoted
+        return str(Path(quoted))
     # Caminho absoluto sem aspas logo depois do verbo ("salve em C:\Relatorios\2026"): vai até o primeiro espaço;
     # pasta com espaço no nome precisa de aspas (senão "C:\Meus" viraria o destino).
     bare = re.search(rf"\b(?:{_VERB}|{_CREATE})\b[^.;\n\"]{{0,60}}?\b(?:na|no|em|para|pra|pro)\s+(?:a\s+)?(?:pasta\s+)?"
-                     r"([A-Za-z]:\\[^\s\"'<>|;,?*]*)", task or "", re.I)
+                     r"([A-Za-z]:[\\/][^\s\"'<>|;,?*]*)", task or "", re.I)
     if bare:
-        return bare[1].rstrip(".")
+        return str(Path(bare[1].rstrip(".")))
     text = _norm(task or "")
     for alias in sorted(_ALIASES, key=len, reverse=True):
         # "salve na área de trabalho", "e grava em documentos", "exporta pra pasta downloads"

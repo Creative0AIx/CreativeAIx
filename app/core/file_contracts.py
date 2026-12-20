@@ -4,7 +4,7 @@ import os
 import re
 
 FIELDS = {'open_path': ('path',), 'list_files': ('path',), 'find_files': ('path', 'pattern'), 'read_file': ('path',),
-          'create_folder': ('path',), 'copy_file': ('source', 'destination'),
+          'create_folder': ('path',), 'create_empty_file': ('path',), 'copy_file': ('source', 'destination'),
           'move_file': ('source', 'destination'), 'delete_file': ('path',)}
 
 # Pastas que a conversa ja liberou (o Controller define por execucao, na thread dela). "abra o relatorio para
@@ -40,6 +40,10 @@ def conversation_roots(session) -> list:
 def request_roots(task):
     from agents.subagents import PathResolver
     from core.paths import extract_path
+    from core.file_objective import parse
+    selection = parse(task)
+    if selection:
+        return [str(selection.root)]
     roots = PathResolver().run(task).data['folders']
     transfer = direct_roots(task)
     explicit = extract_path(task)
@@ -109,7 +113,9 @@ _TRANSFER = re.compile(r'(copie|copiar|copia|mova|mover|move)\s+(?:o\s+arquivo\s
 
 def explicit_steps(task):
     """Compile only a fully specified local list. Never infer names or ranges."""
-    return folder_sequence(task) or direct_steps(task)
+    from core.file_objective import parse
+    selection = parse(task)
+    return selection.steps() if selection else folder_sequence(task) or direct_steps(task)
 
 
 def folder_sequence(task):

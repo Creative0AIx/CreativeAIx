@@ -39,6 +39,19 @@ class FileEgressTests(TestCase):
             with self.assertRaises(EgressDenied):
                 egress.require_permission(self.model)
 
+    def test_personal_reference_requires_scope_and_current_grant(self):
+        from core.memory_types import access_scope
+        with egress.scope(self.session), access_scope(self.session.id, allow_personal=True):
+            egress.track(str(self.path))
+            self.assertFalse(egress.granted_for_retrieval(self.path, self.model))
+            egress.grant(self.session, str(self.path), self.model, approved=True)
+            self.assertTrue(egress.granted_for_retrieval(self.path, self.model))
+            with access_scope(self.session.id, allow_personal=False):
+                self.assertFalse(egress.granted_for_retrieval(self.path, self.model))
+            self.assertFalse(egress.granted_for_retrieval(self.path, "openai:gpt-5-mini"))
+            self.path.write_text("revisão", encoding="utf8")
+            self.assertFalse(egress.granted_for_retrieval(self.path, self.model))
+
     def test_confirmation_and_expiry_do_not_reuse_read_permission(self):
         confirm = Mock(return_value=True)
         with egress.scope(self.session, confirm):

@@ -1,0 +1,54 @@
+{
+  "attempts": 6,
+  "cost_usd": 0.0,
+  "groups": [
+    {
+      "family": "workbook",
+      "direct": false,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 0,
+      "tool_calls": 6,
+      "cost_usd": 0.0,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 338.5,
+        "p95_nearest_rank": 576.7
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 438.8,
+        "p95_nearest_rank": 748.8
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.0
+    },
+    {
+      "family": "workbook",
+      "direct": true,
+      "n": 3,
+      "passed": 3,
+      "model_calls": 0,
+      "tool_calls": 6,
+      "cost_usd": 0.0,
+      "click_to_frame_ms": {
+        "n": 3,
+        "median": 352.8,
+        "p95_nearest_rank": 355.3
+      },
+      "completion_ms": {
+        "n": 3,
+        "median": 461.1,
+        "p95_nearest_rank": 464.0
+      },
+      "cancel_to_idle_ms": null,
+      "cost_per_pass_usd": 0.0
+    }
+  ],
+  "limitations": [
+    "3 trials per arm and family; p95 is sample maximum",
+    "Qt offscreen rendering; live human session remains separate",
+    "Call counts at first frame are upper bounds sampled every 60ms",
+    "Chat grader checks delivery/routing; semantic quality needs human review"
+  ]
+}

@@ -25,6 +25,7 @@ class PhaseClock:
             self.calls["queue"] = 1
         self._stack: list[list] = []
         self.ttft_ms: list[int] = []          # tempo até o 1º trecho de texto de cada chamada em fluxo (até 32)
+        self.first_answer_ms: int | None = None
         from core.run_telemetry import process_resources
         self.resources_start = process_resources()
 
@@ -49,7 +50,13 @@ class PhaseClock:
         resources.update({k: now[k] for k in ("rss_mb", "pico_mb") if k in now})
         return {**{k: int(v) for k, v in self.ms.items()}, "other": int(max(0.0, total - measured)),
                 "total": int(total), "calls": dict(self.calls), "ttft_ms": list(self.ttft_ms),
-                "recursos": resources}
+                "recursos": resources, "first_answer_ms": self.first_answer_ms}
+
+    def answer_emitted(self) -> None:
+        """Tempo da admissão ao primeiro texto enviado ao barramento da interface."""
+        if self.first_answer_ms is None:
+            self.first_answer_ms = int(max(0.0, (time.perf_counter() - self.started) * 1000
+                                          + self.ms["queue"]))
 
     def first_text(self, call_started: float) -> None:
         if len(self.ttft_ms) < 32:

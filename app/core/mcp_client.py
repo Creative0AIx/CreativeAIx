@@ -231,8 +231,18 @@ class _Peer:
     def close(self):
         process = self.process
         if self.job is not None:
-            self.job.Close()
-            self.job = None
+            import win32job
+            try:
+                win32job.TerminateJobObject(self.job, 1)
+                until = time.monotonic() + 5
+                while win32job.QueryInformationJobObject(
+                        self.job, win32job.JobObjectBasicAccountingInformation)['ActiveProcesses']:
+                    if time.monotonic() >= until:
+                        raise McpError('A árvore MCP não confirmou encerramento.')
+                    time.sleep(0.025)
+            finally:
+                self.job.Close()
+                self.job = None
         elif process is not None and process.poll() is None:
             if os.name == 'nt':
                 process.kill()

@@ -193,6 +193,41 @@ class ScientificMemory:
                 stream.write(json.dumps(row, ensure_ascii=False) + "\n")
         return row
 
+    def record_holdout(self, run):
+        """Append a reserved-set result only for a tracked hypothesis and attested paired run."""
+        from core.lab import _evaluation_digest
+        if (run.get("split") != "holdout" or run.get("origin") != "real"
+                or self._lab._promotion_evidence.get(run.get("id")) != _evaluation_digest(run)):
+            return
+        rows = self.entries()
+        snapshots = {v["id"]: v["hash"] for v in run.get("version_snapshots", [])}
+        for hypothesis in reversed(rows):
+            candidate, baseline = hypothesis.get("candidate"), hypothesis.get("baseline")
+            if not hypothesis.get("hypothesis_fp") or candidate not in snapshots or baseline not in snapshots:
+                continue
+            if any(row.get("reserved_run") == run["id"] and row.get("candidate") == candidate for row in rows):
+                continue
+            try:
+                previous = self._lab.run_detail(hypothesis["run"])
+            except (KeyError, ValueError, FileNotFoundError):
+                continue
+            previous_versions = {v["id"]: v["hash"] for v in previous.get("version_snapshots", [])}
+            if any(previous_versions.get(v) != snapshots[v] for v in (candidate, baseline)):
+                continue
+            summary = run["summary"]
+            stats = [summary[v] for v in (baseline, candidate)]
+            complete = (stats[0]["cases"] == stats[1]["cases"] and all(
+                r["cases"] and r["valid"] == r["cases"] and not r["tool_failures"] for r in stats))
+            worse = complete and stats[1]["success_rate"] < stats[0]["success_rate"]
+            self.add({"agent": hypothesis["agent"], "dataset_hash": hypothesis["dataset_hash"],
+                      "hypothesis_fp": hypothesis["hypothesis_fp"], "candidate": candidate, "baseline": baseline,
+                      "run": hypothesis["run"], "reserved_run": run["id"],
+                      "reserved_dataset_hash": run["dataset_snapshot"]["hash"],
+                      "rates": {v: summary[v]["success_rate"] for v in (baseline, candidate)},
+                      "origin": "real", "result": "refutada" if worse else "inconclusiva",
+                      "reasons": ["Avaliação reservada pareada; promoção depende da avaliação independente."]})
+            break
+
     def refuted(self, agent: str, dataset_hash: str, hypothesis_fp: str) -> Optional[dict]:
         """A mesma hipótese, no mesmo agente e conjunto, já perdeu ou foi rejeitada: não gastar de novo."""
         for row in reversed(self.entries(for_prompt=True)):
@@ -331,13 +366,17 @@ def _run_round(lab, spec, propose, planner, cancel, on_event, limits):
         record = EvaluationRecord(candidate=variant["id"], baseline=base["id"], run=run["id"], origin=spec.origin,
                                   rates=rates, verdict_ok=bool(verdict.get("ok")), reasons=list(verdict.get("reasons", [])))
         report["evaluations"].append(record.model_dump())
-        better = (rates.get(variant["id"]) or 0) > (rates.get(base["id"]) or 0)
-        worse = (rates.get(variant["id"]) or 0) < (rates.get(base["id"]) or 0)
+        paired = (spec.origin == "real" and run.get("status") == "concluido"
+                  and all(rates[v] is not None and summary[v].get("cases")
+                          and summary[v].get("valid") == summary[v]["cases"]
+                          and not summary[v].get("tool_failures") for v in rates)
+                  and summary[variant["id"]]["cases"] == summary[base["id"]]["cases"])
+        worse = paired and rates[variant["id"]] < rates[base["id"]]
         memory.add({"agent": spec.agent, "dataset_hash": dataset_hash, "hypothesis_fp": hyp, "objective": spec.objective,
                     "category": spec.category, "candidate": variant["id"], "baseline": base["id"], "run": run["id"],
                     "origin": spec.origin, "rates": rates,
                     "result": ("aguardando decisão" if verdict.get("ok")
-                               else "refutada" if worse or (spec.origin == "real" and not better)
+                               else "refutada" if worse
                                else "inconclusiva"),
                     "reasons": record.reasons, "limitations": list(LIMITATIONS)})
         if verdict.get("ok"):

@@ -243,6 +243,17 @@ class PolicyAndPricingTests(unittest.TestCase):
 
 
 class ControllerChatTests(unittest.TestCase):
+    def test_independent_comment_reaches_chat_without_resolver_or_maestro(self):
+        from agents.chat_agent import ChatResult
+        controller = self.controller(chat_result=ChatResult("answer", "Vamos conversar."))
+        with patch("core.followup._default_llm", side_effect=AssertionError("resolvedor redundante")):
+            entry = self.run_task(controller, "estou cansado hoje")
+        self.assertTrue(entry["success"], entry.get("error"))
+        controller.chat.respond.assert_called_once()
+        self.assertFalse(controller.chat.respond.call_args.kwargs["allow_actions"])
+        controller.maestro.analyze.assert_not_called()
+        controller.engine.execute.assert_not_called()
+
     def test_retry_replaces_already_visible_text_and_history_matches_final(self):
         from agents.chat_agent import ChatAgent
         client = Mock()
@@ -316,6 +327,19 @@ class ControllerChatTests(unittest.TestCase):
             self.assertEqual(entry["evidence_level"], 4)
             self.assertTrue(Path(entry["artifacts"]["files"][0]).is_file())
             controller.maestro.analyze.assert_not_called()
+            self.assertEqual(entry["document_counts"], [1, 2])
+            reply_args = controller._after_turn.call_args.args
+            self.assertEqual(reply_args[2]["say"], "Planilha criada e conferida: 1 linha e 2 palavras.")
+            from desktop.controller_reply import ReplyMixin
+            controller._store_reply = Mock()
+            with patch("desktop.controller_reply.threading.Thread") as thread, \
+                    patch("desktop.controller_reply.bus.emit") as emit, \
+                    patch("core.reply.compose", side_effect=AssertionError("reformulação desnecessária")):
+                ReplyMixin._after_turn(controller, *reply_args)
+                thread.call_args.kwargs["target"]()
+            self.assertTrue(any(name == "assistant_message" and "1 linha e 2 palavras" in payload["text"]
+                                for name, payload in [call.args for call in emit.call_args_list]
+                                if name == "assistant_message"))
 
     def test_question_is_answered_by_the_chat_without_the_maestro(self):
         from agents.chat_agent import ChatResult

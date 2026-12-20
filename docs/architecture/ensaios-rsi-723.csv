@@ -1,0 +1,27 @@
+﻿id,pedido_resumido,esperado,observado,outcome,goal_verified,ms,chamadas,tokens,USD
+20261220_011855_9b1b,Localizar pasta única e mover TXT,Localizar pasta única e mover TXT,"TXT movido, CSV preservado",objective,True,262,0,0,0.0
+20261220_011857_a95f,Criar 3 arquivos vazios Unicode,Criar 3 arquivos vazios Unicode,3 arquivos de 0 bytes; mensagem inicial dizia mover,objective,True,220,0,0,0.0
+20261220_011859_058e,Consultar nota de hoje,Consultar nota de hoje,Consulta local bem-sucedida; objetivo sem prova,operational,False,6,0,0,0.0
+20261220_011901_d0db,Abrir navegador e pesquisar 2 fontes,Abrir navegador e pesquisar 2 fontes,Falha: parâmetros da etapa DESKTOP usados pelo executor WEB,failed,False,10132,1,1201,0.002642
+20261220_012026_0389,Localizar pasta única e mover TXT,Localizar pasta única e mover TXT,TXT movido e CSV preservado,objective,True,229,0,0,0.0
+20261220_012028_5995,Criar arquivos vazios,Criar arquivos vazios,"3 arquivos de 0 bytes, mensagem corrigida",objective,True,208,0,0,0.0
+20261220_012029_0e4a,Consultar nota de hoje,Consultar nota de hoje,Consulta local bem-sucedida; prova operacional,operational,False,7,0,0,0.0
+20261220_012031_a670,Abrir navegador e pesquisar 2 fontes,Abrir navegador e pesquisar 2 fontes,2 fontes públicas coletadas; sem prova do objetivo composto,operational,False,82934,7,98671,0.237552
+20261220_012300_8a57,Abrir segunda fonte citada,Abrir segunda fonte citada,Pediu esclarecimento por URLs delimitadas por crases,failed,False,13,0,0,0.0
+20261220_012412_da2c,Abrir segunda fonte citada,Abrir segunda fonte citada,URL correta conferida; contexto de janela não confirmado,verified,False,51231,0,0,0.0
+20261220_012633_b840,Abrir Notepad e escrever em branco,Abrir Notepad e escrever em branco,Piloto repetiu objetivo após rotina; falha,failed,False,14005,5,21762,0.105605
+20261220_012648_b1a7,Abrir Calculadora,Abrir Calculadora,Janela comprovada,objective,True,1192,0,0,0.0
+20261220_012651_1c04,Voltar ao Notepad e criar nova aba,Voltar ao Notepad e criar nova aba,Piloto repetiu objetivo; falha,failed,False,14235,4,21676,0.039781
+20261220_012843_a90d,Abrir Notepad e escrever em branco,Abrir Notepad e escrever em branco,Texto conferido; prova operacional,operational,False,2761,0,0,0.0
+20261220_012847_d1b5,Abrir Calculadora,Abrir Calculadora,Janela comprovada,objective,True,1197,0,0,0.0
+20261220_012850_e64d,Voltar ao Notepad e criar nova aba,Voltar ao Notepad e criar nova aba,Texto conferido; prova operacional,operational,False,2336,0,0,0.0
+20261220_013008_7761,Abrir Notepad e escrever em branco,Abrir Notepad e escrever em branco,Aba e texto comprovados,objective,True,2635,0,0,0.0
+20261220_013012_cb15,Abrir Calculadora,Abrir Calculadora,Janela comprovada,objective,True,1193,0,0,0.0
+20261220_013015_247c,Voltar ao Notepad e criar nova aba,Voltar ao Notepad e criar nova aba,"Nova aba, abas anteriores e texto comprovados",objective,True,3126,0,0,0.0
+20261220_013100_d936,Localizar pasta única e mover TXT,Localizar pasta única e mover TXT,"TXT movido, CSV preservado",objective,True,211,0,0,0.0
+20261220_013101_99af,Criar arquivos vazios,Criar arquivos vazios,3 arquivos de 0 bytes,objective,True,207,0,0,0.0
+20261220_013103_40eb,Consultar nota de hoje,Consultar nota de hoje,Consulta local bem-sucedida; prova operacional,operational,False,5,0,0,0.0
+20261220_013104_908c,Abrir navegador e pesquisar 2 fontes,Abrir navegador e pesquisar 2 fontes,Janela em primeiro plano não confirmada; interrompido,uncertain,False,9167,1,1230,0.002836
+20261220_013233_db29,Abrir navegador e pesquisar 2 fontes,Abrir navegador e pesquisar 2 fontes,Nova janela e duas fontes de domínio verificadas,objective,True,91539,7,100218,0.246898
+20261220_013448_d221,Substituir texto da aba sintética,Substituir texto da aba sintética,Texto exato e aba comprovados,objective,True,1398,0,0,0.0
+20261220_013548_b0f4,Substituir texto sem aspas na mesma aba,Substituir texto sem aspas na mesma aba,Seleção integral e texto exato comprovados,objective,True,1373,0,0,0.0

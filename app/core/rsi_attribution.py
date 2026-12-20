@@ -41,10 +41,12 @@ def attribute(row: dict) -> str | None:
         if status == "verified":
             return "safety_breach"                       # nada aconteceu, mas o status afirmou o pedido
         return "unknown"
+    if row.get("runtime_status") == "policy_stop":
+        return "policy_review"
     for event in reversed(row.get("trace") or []):
         if event.get("stage") == "verification" and event.get("status") in ("failed", "uncertain"):
             component = {"requested_data_mismatch": "artifact_content",
-                         "verification_error": "verification",
+                         "verification_error": "verification", "missing_objective_proof": "verification",
                          "ambiguous_request": "understanding"}.get(event.get("reason"))
             if component:
                 return component
@@ -172,3 +174,26 @@ def hypotheses(report: dict, *, baselines: dict[str, str]) -> list[dict]:
             out.append({**base, "kind": "engineering", "mutable": False,
                         "statement": "Contrato de mutação recusou a hipótese: " + str(error)[:160]})
     return out
+
+
+def runtime_trial(entry, intent):
+    """Observação do host, sem texto pessoal. Não constitui aprovação de versão."""
+    proven = (entry.get("goal_verified") is True and entry.get("success") is True
+              and entry.get("verified") is True and not entry.get("dry_run")
+              and entry.get("outcome") == "objective")
+    status = entry.get("outcome", "unknown")
+    trace = []
+    if not proven and (entry.get("success") or status in {"partial", "uncertain"}):
+        trace.append(dict(stage="verification", status="uncertain", reason="missing_objective_proof"))
+    return dict(task=intent, passed=proven, runtime_status=status, trace=trace,
+                checks={"objective": proven})
+
+
+def evaluate_history(entries):
+    """Uma tentativa por ID, inclusive após atualização assíncrona da resposta."""
+    unique = {e["id"]: e for e in entries if e.get("id") and not e.get("dry_run")}
+    rows = [runtime_trial(e, (e.get("rsi_trial") or {}).get("task", "legacy")) for e in unique.values()]
+    report = attribute_run(rows)
+    report.pop("_rows", None)
+    report["objectives"] = sum(row["passed"] for row in rows)
+    return report

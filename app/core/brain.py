@@ -149,6 +149,13 @@ def _redact(text: str) -> str:
         return text or ""
 
 
+def _trace_selection(kind, rel, reason):
+    if logger.isEnabledFor(10):
+        import hashlib
+        ref = hashlib.sha256(str(rel).encode("utf8")).hexdigest()[:16]
+        logger.debug("retrieval kind=%s ref=%s reason=%s", kind, ref, reason)
+
+
 class Brain:
     def __init__(self, vault_path: Optional[str] = None, personal_path: Optional[str] = None) -> None:
         if vault_path is None:
@@ -267,17 +274,28 @@ class Brain:
             index_rank = self._index_rank(task)
         scored = self._batched(lambda: self._reference_candidates(want, agent, retired, index_rank, base_only))
         scored.sort(key=lambda x: x[0], reverse=True)
-        return self._reference_ranking(task, scored)[:k]
+        selected = self._reference_ranking(task, scored)[:k]
+        return [row for row in selected if self.store.read_memory(row["note"]) == row.pop("_snapshot")]
+
+    def _allowed_reference(self, rel, agent):
+        if self.store.layer_of(rel) == "base":
+            return True
+        if not agent or not self.store.personal:
+            return False
+        from core.file_egress import granted_for_retrieval
+        from core.config import get_config
+        return granted_for_retrieval(self.store.personal / rel, get_config().get_model(agent))
 
     def _reference_candidates(self, want, agent, retired, index_rank, base_only):
         scored = []
         for folder in ("30 Tarefas de referencia", "10 Agentes"):
             for rel, f in self.store.files(folder):
-                if base_only and self.store.layer_of(rel) != "base":
+                if base_only and not self._allowed_reference(rel, agent):
+                    _trace_selection("reference", rel, "personal_excluded")
                     continue
                 if folder == '30 Tarefas de referencia' and rel[len(folder) + 1:] in retired:
                     continue
-                md = self.store.read_memory(rel)
+                md = self.store.read_memory(rel, track=False)
                 if not md:
                     continue
                 fm = _frontmatter(md)
@@ -296,12 +314,15 @@ class Brain:
                 path = _section(md, "Caminho") or _section(md, "Plano executado")
                 score = reference_score(want, have, _tokens(path[:REFERENCE_MAX_CHARS]), fm.get("sucessos"))
                 if path:
+                    if (len(want) == 1 and agent and agent.upper() in owners
+                            and fm.get("estado") == "curado" and want <= _tokens(fm.get("keywords", ""))):
+                        score = max(score, 0.21)
                     rank = index_rank.get(rel)
                     if rank is not None and score >= 0.2:
                         score += 0.08 / (1 + rank)
                     from core.memory_retrieval import prompt_text
                     scored.append((score, {"title": prompt_text(f.stem), "agent": fm.get("agente", ""),
-                                           "path": path[:REFERENCE_MAX_CHARS], "note": rel,
+                                           "path": path[:REFERENCE_MAX_CHARS], "note": rel, "_snapshot": md,
                                            "memory_kind": "procedural", "retrieval_mode": "fallback_lexical"}))
         return scored
 
@@ -379,7 +400,7 @@ class Brain:
                 parts.append(f"{label}:\n{body}")
         return "\n".join(parts)
 
-    def find_lessons(self, task: str, k: int = 3, *, index_rank=None) -> list[dict]:
+    def find_lessons(self, task: str, k: int = 3, *, index_rank=None, base_only=False) -> list[dict]:
         """Licoes aprendidas (60 Aprendizados) que tocam no pedido: cada falha real vira regra."""
         if not self.enabled or k <= 0:
             return []
@@ -387,14 +408,28 @@ class Brain:
         if not want:
             return []
         index_rank = self._index_rank(task) if index_rank is None else index_rank
-        scored = self._batched(lambda: self._lesson_candidates(want, index_rank))
+        scored = self._batched(lambda: self._lesson_candidates(want, index_rank, base_only))
         scored.sort(key=lambda x: x[0], reverse=True)
-        return [l for _, l in scored[:k]]
+        selected = []
+        checked = {}
+        for _, _, rel, _ in scored[k:]:
+            _trace_selection("lesson", rel, "rank")
+        for _, lesson, rel, snapshot in scored[:k]:
+            if rel not in checked:
+                checked[rel] = self.store.read_memory(rel) == snapshot
+            _trace_selection("lesson", rel, "selected" if checked[rel] else "changed")
+            if checked[rel]:
+                selected.append(lesson)
+        logger.debug("lessons candidates=%d selected=%d base_only=%s", len(scored), len(selected), base_only)
+        return selected
 
-    def _lesson_candidates(self, want, index_rank):
+    def _lesson_candidates(self, want, index_rank, base_only):
         scored = []
         for rel, f in sorted(self.store.files(LESSONS_DIR, recursive=False)):
-            md = self.store.read_memory(rel)
+            if base_only and self.store.layer_of(rel) != "base":
+                _trace_selection("lesson", rel, "personal_excluded")
+                continue
+            md = self.store.read_memory(rel, track=False)
             if not md:
                 continue
             for m in re.finditer(r"^>\s*\[!lesson\]\s*(.+)\n((?:>.*(?:\n|$))*)", md, re.MULTILINE):
@@ -408,7 +443,7 @@ class Brain:
                     bonus = 0.08 / (1 + rank) if rank is not None else 0
                     scored.append((len(hit) / len(want) + bonus, {
                         "title": title, "note": f.stem,
-                        "rule": re.sub(r"\s*·\s*\[\[.*$", "", (rule.group(1) if rule else body))[:240]}))
+                        "rule": re.sub(r"\s*·\s*\[\[.*$", "", (rule.group(1) if rule else body))[:240]}, rel, md))
         return scored
 
     def context_for(self, agent: str, task: str, compact: bool = False) -> str:
@@ -467,7 +502,8 @@ class Brain:
             you, you_used = you_block(self.store, compact=compact)
             if you:
                 blocks.append((you, [f"Você/{n}" for n in you_used]))
-            diary, diary_used = self.journal.context_block(task, compact=compact)
+            from core.config import get_config
+            diary, diary_used = self.journal.context_block(task, compact=compact, model=get_config().get_model(agent))
             if diary:
                 blocks.append((diary, diary_used))
         except Exception as e:
@@ -478,12 +514,12 @@ class Brain:
         if sk_text:
             blocks.append(("Skills (catálogo AIWorkbench — aplique neste pedido):\n" + sk_text, sk_names))
         index_rank = self._index_rank(task)
-        refs = self.find_references(task, k=2, agent=agent, index_rank=index_rank)
+        refs = self.find_references(task, k=2, agent=agent, index_rank=index_rank, base_only=True)
         if refs:
             blocks.append(("Playbooks curados e referências verificadas:\n" + "\n".join(
                 f"- {r['title']}: {r['path'][:300 if compact else REFERENCE_MAX_CHARS]}" for r in refs),
                 [r["title"] for r in refs]))
-        lessons = self.find_lessons(task, k=2 if compact else 3, index_rank=index_rank)
+        lessons = self.find_lessons(task, k=2 if compact else 3, index_rank=index_rank, base_only=True)
         if lessons:
             blocks.append(("Lições aprendidas (falhas reais que viraram regra):\n" + "\n".join(
                 f"- {l['title']}: {l['rule']}" for l in lessons), sorted({l["note"] for l in lessons})))

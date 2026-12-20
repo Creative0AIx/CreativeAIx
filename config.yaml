@@ -161,6 +161,7 @@ voice:
 # fluxo antigo. Le so a pasta do usuario e pastas que voce citar; AppData, .env, chaves: nunca.
 chat:
   enabled: true
+  direct_comments: true    # comentários independentes seguem ao chat sem chamada ao resolvedor
   voice: true              # pedidos falados tambem (resposta curta, para ser lida em voz alta)
   web_search: true         # busca na web da Anthropic para fatos atuais, com fontes (US$ 0,01 por busca, max 5)
   max_tool_rounds: 12      # consultas (listar/ler/buscar) por resposta antes de parar e avisar

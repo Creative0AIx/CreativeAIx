@@ -1,0 +1,12 @@
+{
+  "python_tests_run": 1805,
+  "python_tests_skipped": 2,
+  "focused_tests_passed": 42,
+  "native_workbook_trials": 6,
+  "native_workbook_passed": 6,
+  "native_workbook_model_calls": 0,
+  "native_workbook_cost_usd": 0,
+  "main_ready": true,
+  "human_rated_cases": 3,
+  "human_ratings_pending": 4
+}

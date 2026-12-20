@@ -50,10 +50,10 @@ def observe_web(session: Session, expect_url: str = "") -> bool:
     snap = B.snapshot(win)
     if snap is None or not snap.url or snap.url.startswith(("about:", "edge://", "chrome://")):
         return False
-    want = _domain(expect_url)
-    if want and not ("google." in want and "google." in _domain(snap.url)) \
-            and want not in _domain(snap.url) and _domain(snap.url) not in want:
-        return False
+    if expect_url:
+        from core.web_read import _same_page
+        if not _same_page(expect_url, snap.url):
+            return False
     session.remember_web(win.handle, snap.url, snap.title, _visible_items(snap))
     return True
 
@@ -103,8 +103,14 @@ def observe(agent: str, params: dict, extracted: dict, session: Session) -> str:
     try:
         cont = params.get("continue") or {}
         if agent == "WEB":
+            if params.get("action_type") in ("research", "read_page"):
+                return "web: fontes coletadas em leitor isolado; janela interativa preservada"
             expect = "" if cont.get("type") == "web" else (extracted.get("url") or params.get("url") or "")
-            return "web: aba anotada" if observe_web(session, expect) else "web: aba não confirmada (não anotada)"
+            if observe_web(session, expect):
+                return "web: aba anotada"
+            if session.focus == "web":
+                session.focus = None
+            return "web: aba não confirmada (não anotada)"
 
         if agent == "DESKTOP":
             from core.lexicon import get_lexicon
@@ -128,6 +134,11 @@ def observe(agent: str, params: dict, extracted: dict, session: Session) -> str:
                 key = get_lexicon().app_key(title.split(" - ")[-1]) or title.split(" - ")[-1]
             session.remember_app(key, hwnd, title,
                                  (prev + "\n" + text).strip() if text else prev)
+            if key == "notepad":
+                from core.desktop_identity import selected_tab
+                identity = selected_tab(hwnd)
+                if identity:
+                    session.apps[key]["tab_identity"] = identity
             return f"app: {title[:40]}"
 
         created = list(extracted.get("files") or [])

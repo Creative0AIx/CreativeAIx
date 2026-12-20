@@ -150,11 +150,12 @@ TaskLedger(ROOT).begin('signed-app-fixture', 'fixture de módulo real')
         package = self.package()
         common = ['-Store', str(self.store), '-PythonExecutable', sys.executable,
                   '-PublicModulusBase64', base64.b64encode(self.modulus).decode(), '-TrustSha256', self.pin]
+        # PowerShell e o processo filho podem usar codificações diferentes. Preserve os bytes de diagnóstico.
         install = subprocess.run([self.pwsh, '-NoProfile', '-NonInteractive', '-File', str(ROOT / 'scripts/install_release.ps1'),
-                                  *common, '-PackageDirectory', str(package)], capture_output=True, text=True, timeout=60)
+                                  *common, '-PackageDirectory', str(package)], capture_output=True, timeout=60)
         self.assertEqual(install.returncode, 0, install.stderr)
         launch = subprocess.run([self.pwsh, '-NoProfile', '-NonInteractive', '-File', str(ROOT / 'scripts/launch_release.ps1'),
-                                 *common], capture_output=True, text=True, timeout=60)
+                                 *common], capture_output=True, timeout=60)
         self.assertEqual(launch.returncode, 0, launch.stderr)
         state = self.manager.status()
         self.assertTrue((self.read_data(state) / 'launched.json').is_file())
@@ -162,7 +163,7 @@ TaskLedger(ROOT).begin('signed-app-fixture', 'fixture de módulo real')
         code = self.store / 'releases' / state['active']['release'] / 'content/main.py'
         code.write_text('raise SystemExit(0)', encoding='utf-8')
         refused = subprocess.run([self.pwsh, '-NoProfile', '-NonInteractive', '-File', str(ROOT / 'scripts/launch_release.ps1'),
-                                  *common], capture_output=True, text=True, timeout=60)
+                                  *common], capture_output=True, timeout=60)
         self.assertNotEqual(refused.returncode, 0)
 
     def test_crashes_at_staging_backup_migration_and_switch_restore_pair(self):

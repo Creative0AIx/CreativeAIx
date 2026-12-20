@@ -18,6 +18,8 @@ class GateMixin:
             deadline = getattr(self, "_effect_deadline", 0)
             if deadline and time.monotonic() >= deadline:
                 return False
+            if deadline and getattr(self, "_effect_run_id", self._run_id) != self._run_id:
+                return False
             self._plan_token = ""
             self._plan_ok = bool(ok)
             self._plan_gate.set()
@@ -40,6 +42,8 @@ class GateMixin:
         with self._lock:
             if not self._alive():
                 return False
+            origin_run = self._run_id
+            self._effect_run_id = origin_run
             token = secrets.token_hex(16)
             self._plan_token = token
             self._effect_sequence += 1
@@ -52,15 +56,31 @@ class GateMixin:
                                       "spoken_code": self._effect_code,
                                       "plan": {"steps": [question]}})
             from core.phase_timing import timed
-            signaled = timed("user_wait")(self._plan_gate.wait)(timeout)
+            def wait_active():
+                while (self._alive() and self._run_id == origin_run
+                       and self._plan_token in (token, "")):
+                    remaining = self._effect_deadline - time.monotonic()
+                    if remaining <= 0:
+                        return False
+                    if self._plan_gate.wait(min(0.1, remaining)):
+                        return True
+                return False
+            signaled = timed("user_wait")(wait_active)()
             with self._lock:
-                approved = signaled and self._plan_ok and time.monotonic() < self._effect_deadline and self._alive()
+                approved = (signaled and self._plan_ok and self._run_id == origin_run
+                            and self._plan_token in (token, "")
+                            and time.monotonic() < self._effect_deadline and self._alive())
             from core.panorama import activity
             activity("decision", status="completed" if approved else "blocked", action="effect_approval")
             return approved
         finally:
             with self._lock:
-                self._plan_token = ""
-                self._effect_deadline = 0.0
-                self._effect_code = ""
-            self._emit("plan_review", {})
+                same_run = self._run_id == origin_run
+                own_gate = self._plan_token == token or (same_run and not self._plan_token)
+                if own_gate:
+                    self._plan_token = ""
+                    self._effect_deadline = 0.0
+                    self._effect_code = ""
+                    self._effect_run_id = None
+            if own_gate and same_run:
+                self._emit("plan_review", {})

@@ -1,0 +1,10 @@
+{
+  "settled_usd": 5.756834,
+  "retained_preexisting_reservations_usd": 0.247605,
+  "campaign_total_usd": 6.004439,
+  "this_stage_usd": 0.507367,
+  "final_matrix_usd": 0.091924,
+  "diagnostics_usd": 0.415443,
+  "campaign_cap_usd": 10,
+  "conservative_margin_for_history_outside_journal_usd": 1.5
+}

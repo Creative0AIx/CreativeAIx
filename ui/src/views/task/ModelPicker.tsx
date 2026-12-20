@@ -3,12 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Icon } from "../../components/ui";
 import { cn } from "../../lib/cn";
 import { core } from "../../lib/host";
+import { mcpPromptArgument, modelId, type ChatResponse, type McpResponseTool } from "../../lib/chatResponse";
 
-type Brain = "app";
-interface Provider { name: string; label: string; configured: boolean; example: string }
-interface Catalog { catalog: Provider[]; models: { strong: { chosen: string; default: string } } }
-
-// Modelos da Anthropic pela API (o /models dela pede chave; a lista fica aqui, curta)
+interface Provider { name: string; label: string; configured: boolean; example: string; local?: boolean }
+interface Catalog { catalog: Provider[] }
+interface McpChoice { server: string; tool: string }
 const ANTHROPIC = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 
 export function shortModel(id: string): string {
@@ -16,106 +15,104 @@ export function shortModel(id: string): string {
   return bare.length > 26 ? bare.slice(0, 25) + "…" : bare;
 }
 
+/** Preferência própria: nunca grava models.strong ou troca os modelos dos executores. */
 export function ModelPicker({ disabled }: { disabled?: boolean }) {
-  const [brain, setBrain] = useState<Brain>("app");
-  const [strong, setStrong] = useState("");
+  const [selection, setSelection] = useState<ChatResponse>({ mode: "platform" });
   const [providers, setProviders] = useState<Provider[]>([]);
-  const [lists, setLists] = useState<Record<string, string[] | "loading" | string>>({});
-  const [loaded, setLoaded] = useState(false);
+  const [mcp, setMcp] = useState<McpChoice[]>([]);
+  const [lists, setLists] = useState<Record<string, string[] | string>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [mcpError, setMcpError] = useState("");
 
   const load = useCallback(() => {
+    setLoading(true);
+    setMcpError("");
     void Promise.all([core().call("getSettings"), core().call("providerStatus")])
       .then(([settings, status]) => {
-        const s = settings as { chat_brain?: Brain };
-        const c = status as Catalog;
-        setBrain(s.chat_brain ?? "app");
-        setStrong(c.models?.strong?.chosen || c.models?.strong?.default || "");
-        setProviders((c.catalog ?? []).filter((p) => p.configured));
-        setLoaded(true);
-      })
-      .catch((e: Error) => setError(e.message));
+        setSelection((settings as { chat_response?: ChatResponse }).chat_response ?? { mode: "platform" });
+        setProviders(((status as Catalog).catalog ?? []).filter((p) => p.configured));
+      }).catch(() => setError("Não foi possível carregar as fontes de resposta."))
+      .finally(() => setLoading(false));
+    void core().call("mcpClients").then(async (result) => {
+      const servers = ((result as { servers?: Array<{ id: string; status: string }> } | null)?.servers ?? []).filter((s) => s.status === "conectado");
+      const results = await Promise.allSettled(servers.map(async (server) => {
+        const result = await core().call("mcpClientTools", server.id) as { tools?: McpResponseTool[] };
+        return (result.tools ?? []).filter((tool) => mcpPromptArgument(tool)).map((tool) => ({ server: server.id, tool: tool.name }));
+      }));
+      setMcp(results.flatMap((r) => r.status === "fulfilled" ? r.value : []));
+      if (results.some((r) => r.status === "rejected")) setMcpError("Uma conexão não pôde ser consultada.");
+    }).catch(() => { setMcp([]); setMcpError("Não foi possível consultar as conexões MCP."); });
   }, []);
-
-  // Carrega ao montar (rótulo) e de novo a cada abertura (pode ter mudado em Configurações)
   useEffect(load, [load]);
 
   const fetchModels = (p: Provider) => {
-    if (p.name === "anthropic" || lists[p.name]) return;
     setLists((l) => ({ ...l, [p.name]: "loading" }));
-    core()
-      .call("providerModels", p.name)
-      .then((r) => {
-        const v = r as { ok?: boolean; models?: string[]; error?: string };
-        setLists((l) => ({ ...l, [p.name]: v.ok ? (v.models ?? []).slice(0, 40) : v.error || "Não listou." }));
-      })
-      .catch((e: Error) => setLists((l) => ({ ...l, [p.name]: e.message })));
+    void core().call("providerModels", p.name).then((result) => {
+      const r = result as { ok?: boolean; models?: string[]; error?: string };
+      setLists((l) => ({ ...l, [p.name]: r.ok ? (r.models ?? []).slice(0, 80) : r.error || "Não foi possível listar os modelos." }));
+    }).catch(() => setLists((l) => ({ ...l, [p.name]: "Falha ao listar. Tente novamente." })));
   };
-
-  const choose = (next: Brain, model?: string) => {
+  const choose = (next: ChatResponse) => {
+    setSaving(true);
     setError("");
-    const payload: Record<string, unknown> = { chat_brain: next };
-    if (model) payload.models = { strong: model };
-    core()
-      .call("saveSettings", JSON.stringify(payload))
-      .then((r) => {
-        const v = r as { ok?: boolean };
-        if (!v.ok) return setError("Não deu para trocar o modelo.");
-        setBrain(next);
-        if (model) setStrong(model);
-      })
-      .catch((e: Error) => setError(e.message));
+    void core().call("saveSettings", JSON.stringify({ chat_response: next }))
+      .then((result) => {
+        if (!(result as { ok?: boolean }).ok) throw new Error();
+        setSelection(next);
+      }).catch(() => setError("Não foi possível trocar a fonte. A escolha anterior foi mantida."))
+      .finally(() => setSaving(false));
   };
+  const label = selection.mode === "platform" ? "Agentes da plataforma" : selection.mode === "api" ? shortModel(selection.model) : `${selection.server} · MCP`;
+  const check = (yes: boolean) => <Icon name="check" size={13} className={cn("shrink-0", yes ? "text-accent-ink" : "opacity-0")} />;
 
-  const label = shortModel(strong) || "Modelo";
-  const item = "flex h-8 cursor-default items-center gap-2 rounded-r2 px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-row-hover";
-  const check = (on: boolean) => <Icon name="check" size={13} className={cn("shrink-0", on ? "text-accent-ink" : "opacity-0")} />;
-  const models = (p: Provider): string[] => {
-    if (p.name === "anthropic") return ANTHROPIC;
-    const list = lists[p.name];
-    const base = [p.example, strong.startsWith(p.name + ":") ? strong : ""].filter(Boolean);
-    return [...new Set([...base, ...(Array.isArray(list) ? list : [])])];
-  };
-
-  return (
-    <Menu.Root onOpenChange={(open) => open && load()}>
-      <Menu.Trigger asChild disabled={disabled}>
-        <button type="button" aria-label={`Modelo da conversa: ${label}`} title="Escolher o modelo da conversa"
-          className="press motion-fast inline-flex h-7 max-w-[180px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-sm text-fg-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-40">
-          <Icon name={brain === "app" ? "sparkle" : "bolt"} size={13} className="text-accent-ink" />
-          <span className="truncate">{label}</span>
-          <Icon name="chevron-down" size={12} />
-        </button>
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Content sideOffset={6} align="end" collisionPadding={12}
-          className="animate-enter z-50 max-h-[min(70vh,520px)] w-72 overflow-y-auto rounded-r3 border border-edge bg-glass-hi p-1 shadow-[0_12px_32px_var(--shadow)] backdrop-blur-2xl">
-          {providers.map((p) => (
-            <Menu.Group key={p.name}>
-              <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />
-              <Menu.Label className="flex items-center px-2.5 pb-1 pt-1.5 text-[11px] uppercase tracking-[0.08em] text-fg-subtle">
-                {p.label} · API
-                {p.name !== "anthropic" && !lists[p.name] && (
-                  <button type="button" className="ml-auto normal-case tracking-normal text-accent-ink hover:underline" onClick={() => fetchModels(p)}>ver todos</button>
-                )}
-                {lists[p.name] === "loading" && <span className="ml-auto normal-case tracking-normal">carregando…</span>}
-              </Menu.Label>
-              {typeof lists[p.name] === "string" && lists[p.name] !== "loading" && (
-                <p className="px-2.5 pb-1 text-xs text-bad-ink">{lists[p.name] as string}</p>
-              )}
-              {models(p).map((m) => (
-                <Menu.Item key={m} className={item} onSelect={() => choose("app", m)}>
-                  {check(brain === "app" && strong === m)} <span className="truncate">{shortModel(m)}</span>
-                </Menu.Item>
-              ))}
-            </Menu.Group>
-          ))}
-          {providers.length === 0 && loaded && (
-            <p className="px-2.5 py-2 text-xs text-fg-muted">Nenhum provedor de API com chave. Adicione em Configurações › Modelos e chaves.</p>
-          )}
-          {error && <p role="alert" className="px-2.5 py-2 text-xs text-bad-ink">{error}</p>}
-        </Menu.Content>
-      </Menu.Portal>
-    </Menu.Root>
-  );
+  return <Menu.Root onOpenChange={(open) => open && load()}>
+    <Menu.Trigger asChild disabled={disabled || saving}>
+      <button type="button" aria-label={`Quem responde: ${label}`} title="Escolher quem responde ao chat" className="composer-source">
+        <Icon name={selection.mode === "platform" ? "layers" : selection.mode === "mcp" ? "globe" : "sparkle"} size={14} />
+        <span>{saving ? "Salvando…" : label}</span><Icon name="chevron-down" size={12} />
+      </button>
+    </Menu.Trigger>
+    <Menu.Portal><Menu.Content side="top" sideOffset={10} align="start" collisionPadding={12} className="composer-menu" aria-label="Fontes de resposta">
+      <Menu.Label className="composer-menu-label">Plataforma</Menu.Label>
+      <Menu.Item className="composer-menu-item" onSelect={() => choose({ mode: "platform" })}>
+        {check(selection.mode === "platform")}<Icon name="layers" size={14} /> Agentes da plataforma
+      </Menu.Item>
+      <p className="composer-menu-note">Conversa e planejamento nativos, com os modelos configurados dos agentes.</p>
+      <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />
+      <Menu.Label className="composer-menu-label">Conexões MCP · resposta externa</Menu.Label>
+      {mcp.map((choice) => <Menu.Item key={`${choice.server}/${choice.tool}`} className="composer-menu-item" onSelect={() => choose({ mode: "mcp", ...choice })}>
+        {check(selection.mode === "mcp" && selection.server === choice.server && selection.tool === choice.tool)}
+        <span className="min-w-0 truncate">{choice.server} / {choice.tool}</span>
+      </Menu.Item>)}
+      {mcp.length === 0 && <>
+        <Menu.Item disabled className="composer-menu-item"><Icon name="globe" size={14} /> Claude · MCP <span className="ml-auto text-xs">Sem resposta conectada</span></Menu.Item>
+        <Menu.Item disabled className="composer-menu-item"><Icon name="globe" size={14} /> ChatGPT · MCP <span className="ml-auto text-xs">Sem resposta conectada</span></Menu.Item>
+      </>}
+      <p className="composer-menu-note">Envia só esta mensagem, sem histórico ou conteúdo dos anexos. Custo externo não medido.</p>
+      {mcpError && <p className="composer-menu-note">{mcpError}</p>}
+      {providers.map((p) => {
+        const list = lists[p.name];
+        const current = selection.mode === "api" && (selection.model.startsWith(p.name + ":") || p.name === "anthropic" && !selection.model.includes(":")) ? selection.model : "";
+        const models = [...new Set([p.example, current, ...(p.name === "anthropic" ? ANTHROPIC : []), ...(Array.isArray(list) ? list : [])].filter(Boolean).map((m) => modelId(p.name, m)))];
+        return <Menu.Group key={p.name}>
+          <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />
+          <Menu.Label className="composer-menu-label">{p.label} · {p.local ? "API local" : "API"}</Menu.Label>
+          {models.map((m) => <Menu.Item key={m} className="composer-menu-item" onSelect={() => choose({ mode: "api", model: m })}>
+            {check(selection.mode === "api" && selection.model === m)}<span className="min-w-0 truncate">{shortModel(m)}</span>
+          </Menu.Item>)}
+          {p.name !== "anthropic" && <Menu.Item className="composer-menu-item" disabled={list === "loading"} onSelect={(e) => { e.preventDefault(); fetchModels(p); }}>
+            {list === "loading" ? "Carregando modelos…" : "Buscar modelos disponíveis"}
+          </Menu.Item>}
+          {typeof list === "string" && list !== "loading" && <p role="alert" className="composer-menu-note">{list}</p>}
+        </Menu.Group>;
+      })}
+      {loading && <p role="status" className="composer-menu-note">Carregando fontes…</p>}
+      {!loading && !providers.length && <p className="composer-menu-note">Configure uma API em Configurações › Modelos e chaves.</p>}
+      <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />
+      <p className="composer-menu-note">Ações no computador continuam sob as políticas e confirmações do app.</p>
+    </Menu.Content></Menu.Portal>
+    {error && <span role="alert" className="max-w-44 text-xs text-bad-ink">{error}</span>}
+  </Menu.Root>;
 }

@@ -13,6 +13,12 @@ from core.resumable_reads import _plain_source
 _qt_app = None
 
 
+def requires_web_source(task):
+    """Artefato dependente de uma página precisa de leitura antes do atalho de geração."""
+    return bool(requested_format(task) and re.search(r"https?://\S+", task, re.I) and
+                re.search(r"\b(?:com base|a partir|basead\w*|usando|perfil|leia|p[aá]gina)\b", task, re.I))
+
+
 def requested_format(task):
     from core.inventory_plan import parse as inventory_request
     inventory = inventory_request(task)
@@ -602,7 +608,7 @@ def artifact_route(said: str, sources=()) -> "dict | None":
     MCP): no headless o Maestro mandava docx/pdf/markdown ao agente de Arquivos, que não propõe passo nenhum.
     Pedido que lê uma origem segue o Maestro, salvo relatório de origem (pdf/docx)."""
     fmt = requested_format(said)
-    if not fmt:
+    if not fmt or requires_web_source(said):
         return None
     from core.source_report import request as source_request
     if sources and not (fmt in ("pdf", "docx") and source_request(said) is not None):

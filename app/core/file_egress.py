@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 import hashlib
+import logging
 import json
 import os
 from pathlib import Path
@@ -104,6 +105,7 @@ def track(path, *, identity=None, content_digest=None, expected_text=None):
             if len(versions) >= 20:
                 raise EgressDenied('Limite de versões privadas atingido; inicie outra conversa.')
             versions.append(current)
+            logging.getLogger(__name__).debug("file_egress source=%s reason=tracked", current[:16])
 
 
 def grant(session, path, model, *, approved=False):
@@ -116,6 +118,29 @@ def grant(session, path, model, *, approved=False):
     with _lock:
         _grants[(session.id, provider.name, provider.base_url, path, identity)] = monotonic() + TTL
     return True
+
+
+def granted_for_retrieval(path, model):
+    """Consulta sem registrar uma fonte ou ampliar a permissão."""
+    from core.provider_registry import provider_of
+    from core.memory_types import _ACCESS
+    bound = _scope.get()
+    session_id, personal = _ACCESS.get()
+    if not personal or not bound or not session_id or session_id != getattr(bound[0], "id", None):
+        return False
+    provider = provider_of(model)
+    path = os.path.normcase(os.path.abspath(path))
+    with _lock:
+        versions = tuple(getattr(bound[0], "local_file_sources", {}).get(path, ()))
+        if not versions:
+            return False
+    try:
+        identity = _identity(path)
+    except (OSError, ValueError, EgressDenied):
+        return False
+    with _lock:
+        return identity in versions and _grants.get(
+            (session_id, provider.name, provider.base_url, path, identity), 0) > monotonic()
 
 
 def revoke(session, path=None):

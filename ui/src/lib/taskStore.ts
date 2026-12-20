@@ -134,6 +134,10 @@ export type TaskAction =
 type P = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
 const norm = (s: string) => s.trim().toLowerCase().replace(/[.!?,]/g, "");
+const terminalPhase = (status: TaskStatus): string | undefined => ({
+  done: "Concluído", failed: "Não deu certo", cancelled: "Interrompido",
+  clarify: "Preciso de uma informação", limited: "Limite encontrado",
+} as Partial<Record<TaskStatus, string>>)[status];
 
 export function parseAgent(desc: string): { agent: string; text: string } {
   const m = /^\[(\w+)\]\s*/.exec(desc || "");
@@ -209,6 +213,11 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
       return { ...s, cognitive: [...s.cognitive, event] };
     }
     case "phaseChanged": {
+      // Parar pode chegar antes da primeira fase. Vincular o id permite receber
+      // o encerramento do backend, sem reabrir a tarefa cancelada.
+      if (s.busy && s.status === "cancelled" && s.runId === null && id !== null && id > s.lastRunId) {
+        return { ...s, runId: id, lastRunId: id };
+      }
       // Só a primeira fase nova vincula o pedido. Uma fase atrasada não reabre execução encerrada.
       if (s.status !== "running" || (id !== null && (s.runId !== null
           ? id !== s.runId : id <= s.lastRunId))) return s;
@@ -296,30 +305,36 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
     case "contextExtracted":
       return { ...s, artifacts: mergeArtifacts(s.artifacts, p) };
     case "taskDone":
-      return { ...s, progress: 100, phaseMsg: "Finalizando" };
-    case "executionFinished":
-      return { ...s, busy: false, review: null, finishedMs: s.finishedMs ?? (s.startedAt ? now - s.startedAt : null) };
+      return { ...s, progress: 100, phaseMsg: terminalPhase(s.status) ?? "Finalizando" };
+    case "executionFinished": {
+      const status = s.status === "running" && typeof p.success === "boolean"
+        ? p.status === "cancelled" ? "cancelled" : p.success ? "done" : "failed" : s.status;
+      return { ...s, status, busy: false, review: null, phaseMsg: terminalPhase(status) ?? "Encerrado",
+        finishedMs: s.finishedMs ?? (s.startedAt ? now - s.startedAt : null) };
+    }
     case "reportReady":
       return { ...s, reportSummary: str((p.report as P | undefined)?.summary) };
     case "planReview": {
       const plan = (p.plan as P | undefined) ?? {};
       const token = str(p.token);
+      if (token && (!s.busy || s.status !== "running")) return s;
       const effect = !!p.effect;
       const closingEffect = !!s.review?.effect && !token;
       let steps = ((plan.steps as unknown[]) ?? []).map(str);
       // Código falado só em pedido por voz: num pedido digitado ele parecia instrução e a pessoa digitava
       // "confirmo 1 0 0 1" na conversa em vez de clicar em Confirmar (chat real de 15/12/2026, C8)
       if (effect && p.voice && p.spoken_code) steps = [...steps, `Por voz, diga: confirmo ${str(p.spoken_code)}`];
-      const phaseMsg = token ? "Aguardando sua aprovação" : closingEffect && s.busy ? "Executando" : s.phaseMsg;
+      const phaseMsg = terminalPhase(s.status) ?? (token ? "Aguardando sua aprovação" : closingEffect && s.busy ? "Executando" : s.phaseMsg);
       return { ...s, review: token ? { token, effect, summary: str(plan.summary), steps } : null, phaseMsg };
     }
     case "cancelled":
-      return { ...s, review: null, status: s.status === "running" ? "cancelled" : s.status };
+      return { ...s, review: null, phaseMsg: terminalPhase(s.status === "running" ? "cancelled" : s.status) ?? s.phaseMsg,
+        status: s.status === "running" ? "cancelled" : s.status };
     case "errorRaised": {
       const kind = str(p.kind);
-      if (kind === "clarification") return { ...s, question: str(p.msg) || "Pode dar mais detalhes?", status: "clarify" };
-      if (kind === "limitation") return { ...s, question: str(p.msg) || "Não posso fazer isso como pedido.", status: "limited" };
-      return { ...s, errorMsg: str(p.msg) || "Erro desconhecido", status: "failed" };
+      if (kind === "clarification") return { ...s, review: null, phaseMsg: terminalPhase("clarify")!, question: str(p.msg) || "Pode dar mais detalhes?", status: "clarify" };
+      if (kind === "limitation") return { ...s, review: null, phaseMsg: terminalPhase("limited")!, question: str(p.msg) || "Não posso fazer isso como pedido.", status: "limited" };
+      return { ...s, review: null, phaseMsg: terminalPhase("failed")!, errorMsg: str(p.msg) || "Erro desconhecido", status: "failed" };
     }
     case "resolved":
       return p.said === s.task && p.task !== p.said ? { ...s, resolvedText: str(p.task) } : s;
@@ -351,6 +366,8 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
       return {
         ...s,
         status,
+        review: terminalPhase(status) ? null : s.review,
+        phaseMsg: terminalPhase(status) ?? s.phaseMsg,
         errorMsg,
         finalMetrics: (entry.metrics as TaskState["finalMetrics"]) ?? null,
         finishedMs: Number(entry.duration_ms) || s.finishedMs,

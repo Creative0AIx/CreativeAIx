@@ -195,6 +195,9 @@ class AppPilot:
             sig = (act, d.get("id"), d.get("text"), view)
             repeats = repeats + 1 if sig == last_sig else 0
             last_sig = sig
+            if repeats >= 1 and act in ("type", "write", "click", "press", "hotkey", "vision_click"):
+                return {"ok": False, "status": "uncertain", "turns": turn, "trail": trail,
+                        "result": "A interação já foi enviada e não houve mudança observável. Parei antes de repetir."}
             if repeats >= 2:
                 history.append(f"{act} repetido sem efeito — escolha outro caminho")
                 continue
@@ -283,6 +286,14 @@ class AppPilot:
             except Exception as e:
                 raise UncertainEffect("O clique foi tentado e seu resultado precisa ser conferido.") from e
             changed = _changed(win, before)
+            if el.role == "aba":
+                try:
+                    selected = bool(w.iface_selection_item.CurrentIsSelected)
+                except Exception:
+                    selected = None
+                if selected is not True or not same_window():
+                    raise UncertainEffect("Não confirmei a seleção da aba. Confira a janela antes de repetir.")
+                return "aba selecionada por UI Automation", label
             if sensitive and not changed:
                 raise UncertainEffect("O clique foi tentado e a janela não confirmou o resultado.")
             return ("janela mudou" if changed else "sem mudança visível"), label
@@ -291,7 +302,7 @@ class AppPilot:
             text = str(d.get("text", ""))
             if el is None or not text:
                 return "campo ou texto ausente", f"type #{d.get('id')}"
-            label = f"type '{text[:40]}' em '{el.name[:30] or el.role}'"
+            label = f"preencher {el.role}"
             submit = bool(d.get("submit"))
             state = B.element_state(el.elem)
             def target():
@@ -308,12 +319,25 @@ class AppPilot:
                     return "digitação bloqueada: o campo perdeu o foco", label
                 pyautogui.hotkey("ctrl", "a")
                 _paste(text)
+                for _ in range(5):
+                    time.sleep(.08)
+                    actual = B.focused_state()
+                    if not same_window() or not actual or actual[0] != state[0]:
+                        raise UncertainEffect("O foco mudou após preencher. Não confirmei o conteúdo.")
+                    if actual[-1] == text:
+                        break
+                else:
+                    raise UncertainEffect("Não confirmei o valor do campo. Não pressionei Enter.")
                 if submit:
                     time.sleep(0.2)
                     focus = B.focused_state()
                     if not same_window() or focus is None or focus[0] != state[0]:
                         return "envio bloqueado: o campo perdeu o foco", label
+                    if focus[-1] != text:
+                        raise UncertainEffect("O valor mudou antes do envio.")
                     pyautogui.press("enter")
+            except UncertainEffect:
+                raise
             except Exception as e:
                 return f"erro: {str(e)[:60]}", label
             return ("janela mudou" if _changed(win, before) else "digitado"), label

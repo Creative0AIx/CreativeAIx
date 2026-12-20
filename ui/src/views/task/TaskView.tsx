@@ -137,7 +137,7 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
             </p>
           </div>
           <div>
-            <Composer home running={false} onSubmit={submitDraft} autoFocus prefill={prefill} placeholder="Escreva um pedido ou digite / para selecionar um agente" />
+            <Composer home running={false} onSubmit={submitDraft} autoFocus prefill={prefill} placeholder="Pergunte algo ou descreva uma tarefa…" />
           </div>
           <div className="chat-examples mt-5 flex flex-wrap justify-center gap-2">
             {[
@@ -245,7 +245,7 @@ function BrandDot() {
 /** Resposta do assistente em Markdown (listas, codigo, tabelas); links abrem fora pelo host. */
 function Answer({ markdown }: { markdown: string }) {
   return (
-    <div className="min-w-0">
+    <div data-chat-answer className="min-w-0">
     <Suspense fallback={<p className="select-text whitespace-pre-wrap">{markdown}</p>}>
       <Prose markdown={markdown} className="prose-chat" onLink={(href) => void openExternal(href)} />
     </Suspense>
@@ -279,7 +279,7 @@ function Current({ s, onDraft }: { s: TaskState; onDraft: (text: string, mode: D
   const ms = s.busy ? elapsed : (s.finishedMs ?? elapsed);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div data-chat-current data-chat-run={s.runId ?? ""} className="flex flex-col gap-3">
       <UserBubble
         text={s.task}
         sub={[s.heardText && `Ouvi: “${s.heardText}”`, s.resolvedText && `Entendi: ${s.resolvedText}`].filter(Boolean).join(" · ") || undefined}
@@ -409,7 +409,7 @@ function Outcome({ s }: { s: TaskState }) {
     return (
       <div className="flex max-w-[85%] items-start gap-2.5">
         <StatusDot status={s.status} />
-        <p className="text-md text-fg">{s.question}</p>
+        <p data-chat-feedback className="text-md text-fg">{s.question}</p>
       </div>
     );
   }
@@ -419,11 +419,11 @@ function Outcome({ s }: { s: TaskState }) {
         <p className="flex items-center gap-2 text-md font-medium text-bad-ink">
           <Icon name="alert-circle" size={15} /> Não deu certo
         </p>
-        <p className="mt-1 text-md text-fg">{s.errorMsg}</p>
+        <p data-chat-feedback className="mt-1 text-md text-fg">{s.errorMsg}</p>
       </div>
     );
   }
-  if (s.status === "cancelled") return <p className="text-md text-fg-muted">Execução interrompida.</p>;
+  if (s.status === "cancelled") return <p data-chat-feedback className="text-md text-fg-muted">Execução interrompida.</p>;
   const answer = s.assistantText || s.reportSummary || s.streamText;
   const files = s.artifacts.files;
   if (s.status !== "done" && !answer && !s.artifacts.documents?.length) return null;

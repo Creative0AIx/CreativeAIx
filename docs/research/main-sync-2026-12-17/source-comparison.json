@@ -1,0 +1,8 @@
+{
+  "files_compared": 599,
+  "normalized_workspace_sha256": "76673ea4ef4e85f899fad98a9f66a9dc6f60ebc20295c67261ef36434f094ee3",
+  "differences_to_gate_copy": [
+    "app/scripts/native_completion_probe.py"
+  ],
+  "note": "A prova native_completion_probe foi adaptada e validada separadamente na UI real após iniciar o gate."
+}

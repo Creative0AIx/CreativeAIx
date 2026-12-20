@@ -197,7 +197,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
     def execute_task(self, task: str, dry_run: bool = False,
                      generate_report: bool = True, *, source: str = "text", heard: str = "",
                      session_id: Optional[str] = None, external_plan: Optional[dict] = None,
-                     tool: str = "", folder: str = "") -> bool:
+                     tool: str = "", folder: str = "", voice_usage=None) -> bool:
         """Dispara a execução nativa ou um plano MCP aprovado."""
         if tool:
             return False
@@ -235,6 +235,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         def run():
             from core.ai_client import block_models
             self._tls.voice = source == "voice"
+            self._tls.voice_usage = voice_usage if self._tls.voice else None
             self._tls.queued_at = queued_at          # C6: tempo de fila até a thread começar
             # Plano externo (Claude pelo MCP, core/external_plan.py): o cérebro é o cliente; o app valida e executa
             # sem chamar modelo nenhum nesta thread (uma chamada escondida falha em vez de gastar API).
@@ -437,6 +438,10 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
 
     def _absorb_step_artifacts(self, result, entry, si, agent_name):
         """Só artefato com conferência independente aprovada entra no histórico da tarefa."""
+        if result.get("success") is True and result.get("web_sources"):
+            from core.web_research import remember_sources
+            remember_sources(self.session, result["web_sources"])
+            entry["web_reading"] = result.get("reading", {})
         artifacts = result.get("artifacts")
         if not isinstance(artifacts, dict) or (result.get("independent_check") or {}).get("ok") is not True:
             return
@@ -468,6 +473,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         engine.authorized_task = said
         engine.effect_scope = task_id      # cada efeito no maximo uma vez nesta tarefa
         engine.effect_session = self.session.id
+        engine.document_tabs = {v["hwnd"]: v["tab_identity"] for v in self.session.apps.values()
+                                if isinstance(v, dict) and v.get("hwnd") and v.get("tab_identity")}
         engine.document_parent = document_parent
         engine.confirm_effect = lambda question: self._wait_effect(question, from_voice)
 
@@ -484,6 +491,17 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
 
     def _report_step_done(self, result, agent_name, action, desc, step_n, *, total, progress, capture):
         cap = None
+        displayed_result = result.get("result", "")
+        reading = result.get("reading") or {}
+        if (action == "browser_task" and result.get("success") is True and isinstance(reading, dict)
+                and type(reading.get("chars")) is int and reading["chars"] > 0):
+            # O resumo completo continua no resultado/recibo e na resposta principal.
+            # A linha de atividade mostra só o que esta etapa observou, sem duplicar Markdown cru.
+            count = f"{reading['chars']:,}".replace(",", ".")
+            displayed_result = f"Texto acessível extraído: {count} caracteres. Resumo na resposta abaixo."
+            if reading.get("method") == "public_browser_multimodal":
+                displayed_result = (f"{reading.get('pages', 1)} fontes consultadas; "
+                                    f"{reading.get('visual_views', 0)} vistas visuais analisadas. Cobertura detalhada na resposta.")
         if capture and self._config.get("privacy.capture_enabled", False) and action not in NO_SCREENSHOT:
             try:
                 cap = self.capture.capture_step(step_n, desc, action, result.get("result", ""))
@@ -494,7 +512,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             "ok": result.get("success", False),
             "verified": result.get("verified") is True,
             "outcome": result["outcome"],
-            "result": result.get("result", ""),
+            "result": displayed_result,
             "desc": f"[{agent_name}] {desc}",
             "action": action,
             "screenshot": cap.get("filename") if cap and cap.get("filename") else None,
@@ -560,6 +578,11 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
 
     def _emit(self, event: str, payload: Any = None) -> None:
         if self._is_current():
+            clock = getattr(self._tls, "phase_clock", None)
+            if clock is not None and event in ("answer_delta", "answer") and isinstance(payload, dict):
+                text = payload.get("text" if event == "answer_delta" else "msg", "")
+                if isinstance(text, str) and text.strip():
+                    clock.answer_emitted()
             from core.panorama import capture_event
             capture_event(event, payload)
             self._touch()                  # qualquer evento da tarefa conta como avanco para o vigia
@@ -597,8 +620,16 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                             parent_journal=parent_journal) if usd > 0 else outer_budget
             deadline = budget.deadline if budget else time.monotonic() + timeout if timeout > 0 else None
             from core.file_contracts import conversation_roots
-            run = RunContext(task, cancelled, deadline, budget, dry_run=dry_run,
-                             file_roots=tuple(conversation_roots(self.session)))
+            roots = tuple(conversation_roots(self.session))
+            self._tls.folder_lookup = None
+            if not self._tls.resume and getattr(self._tls, "external_plan", None) is None and not dry_run:
+                from core.file_objective import resolve_named
+                lookup = resolve_named(task, roots)
+                if lookup:
+                    self._tls.folder_lookup = (task, lookup[1])
+                    if lookup[0]:
+                        task = lookup[0]
+            run = RunContext(task, cancelled, deadline, budget, dry_run=dry_run, file_roots=roots)
             from core.effect_observation import EffectObserver
             run.effect_observer = EffectObserver(self.engine)
             from core.egress import offline
@@ -640,7 +671,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             from core.memory_types import access_scope
             from core.file_egress import scope as file_egress_scope
             from core.compute_policy import scope as compute_scope
-            with file_egress_scope(self.session, lambda question: self._wait_effect(question, False)), \
+            from core.usage_meter import metering
+            with metering() as run.usage, file_egress_scope(self.session, lambda question: self._wait_effect(question, False)), \
                     budget_scope(run.budget), activity_scope(trace), phase_scope(clock), access_scope(
                     self.session.id, allow_personal=config.get('memory.allow_personal_retrieval', False) is True), \
                     compute_scope(task):
@@ -751,9 +783,19 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             from core.followup import from_hint, resolve
             # So a origem real conta: um texto digitado igual a uma dica de voz recente pulava a revisao do plano
             from_voice = voice_source
+            if external_plan is None and not dry_run:
+                from core.goal import project_preflight
+                refusal = project_preflight(said)
+                if refusal:
+                    entry.update(success=False, status="policy_stop", error=refusal,
+                                 route="preflight", artifact_delivery_error=refusal)
+                    turn["summary"] = refusal
+                    self._emit("error", {"msg": refusal})
+                    return
             from core import document_workbook, resumable_reads
-            from core.document_artifact import requested_format
+            from core.document_artifact import requested_format, requires_web_source
             artifact_format = requested_format(said)
+            artifact_waits_for_web = requires_web_source(said)
             document_request = document_workbook.request(said)
             read_request = resumable_reads.parse(said)
             if said.lstrip().startswith("/planilha-documento") and not document_request:
@@ -780,16 +822,74 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 self._ledger_call(ledger.note, task_id, "resumes", source=resume.task_id,
                                   done=sorted(resume.done), rerun=sorted(resume.rerun))
                 self._log("INFO", "MAESTRO", f"Retomando {resume.task_id}: {resume.summary()}")
-            from core.chat_targets import resolve_native
+            lookup = getattr(self._tls, "folder_lookup", None)
+            if lookup:
+                entry["input_task"] = lookup[0]
+                if lookup[1]:
+                    entry["error"] = "clarification_required"
+                    self.session.set_pending(lookup[1], lookup[0], None)
+                    turn["recorded"] = True
+                    self._emit("error", {"msg": lookup[1], "kind": "clarification"})
+                    return
+                self._emit("resolved", {"said": lookup[0], "task": task, "kind": "new", "target": ""})
+            if external_plan is None and resume is None and not dry_run:
+                from core.brain import get_brain
+                # Avoid initializing the personal store for unrelated requests.
+                from core.lexicon import norm
+                if "diario" in norm(said) or "nota do dia" in norm(said):
+                    diary = get_brain().journal.local_answer(said)
+                    if diary is not None:
+                        ok, message = diary
+                        entry["route"] = "diario_local"
+                        entry["success"] = ok
+                        if not ok:
+                            entry["error"] = message
+                        turn["kind"] = "question"
+                        turn["summary"] = "Consulta local ao diário." if ok else message
+                        turn["recorded"] = True
+                        self._emit("answer", {"msg": message, "run_id": self._tls.run_id})
+                        return
+            from core.chat_targets import resolve_native, desktop_plan
+            from core.web_read import literal_read_plan, literal_research_plan
+            from agents.maestro import fast_file_plan
+            from core.chat_targets import replace_notepad
+            replacement = replace_notepad(said) if external_plan is None and resume is None else None
+            replace_plan = None
+            if replacement is not None:
+                target_doc = self.session.target("app:notepad")
+                from core.lexicon import norm
+                explicit_editor = "bloco de notas" in norm(said)
+                if target_doc and target_doc.get("tab_identity") and (explicit_editor or self.session.focus == "app:notepad"):
+                    replace_plan = {"analysis": "Substituir o texto da aba confirmada", "fast_path": "notepad_replace", "skills": [],
+                                    "subtasks": [{"agent": "DESKTOP", "task": said, "original_task": said,
+                                                  "params": {"app": "notepad", "replace_document": replacement,
+                                                             "continue": target_doc}}]}
+                else:
+                    replace_plan = {"needs_clarification": True, "question": "Qual aba do Bloco de Notas devo editar? Não tenho identidade confirmada do documento."}
+            from core.web_research import cited_source_request
+            citation_plan = cited_source_request(said, self.session) if external_plan is None and resume is None else None
+            direct_plan = replace_plan or citation_plan or ((fast_file_plan(said) if run.selection else None) or desktop_plan(said) or literal_read_plan(said) or literal_research_plan(said)) if external_plan is None and resume is None else None
+            if not direct_plan and external_plan is None and resume is None:
+                import re as route_re
+                if route_re.fullmatch(r"(?:abra|abre|abrir) o site do projeto(?: desta conversa)?[.!]?", said.strip(), route_re.I):
+                    from core.existing_targets import existing_plan as project_plan
+                    direct_plan = project_plan(said, self.session)
             native = None if external_plan is not None or resume else resolve_native(said, self.session, run.file_roots)
-            if native and not (document_request or read_request or artifact_format):
+            if direct_plan and direct_plan.get("fast_path") == "notepad_literal" and said.casefold().startswith("volte"):
+                confirmed = self.session.target("app:notepad")
+                if confirmed:
+                    direct_plan["subtasks"][0]["params"]["continue"] = confirmed
+            if direct_plan:
+                res = {"kind": "new", "target": "", "task": said, "via": direct_plan.get("fast_path", "ler_link")}
+            elif native and not (document_request or read_request or artifact_format):
                 res = native
                 artifact_format = None
             elif external_plan is not None or document_request or read_request or artifact_format or resume:
                 res = {"kind": "new", "target": "", "task": said}
             else:
                 res = from_hint(said, self.session, self._voice_hints.pop(said.strip(), None)) \
-                    or resolve(said, self.session)
+                    or resolve(said, self.session, chat_enabled=self._chat_enabled(dry_run, from_voice)
+                               and not from_voice and self._config.get("chat.direct_comments", True) is True)
             self._emit_usage()
             lap("resolve")
             kind, target = res["kind"], res.get("target")
@@ -811,7 +911,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             # Pergunta que o resolvedor respondeu so com o resumo da conversa: com a conversa ligada, quem
             # responde e ela (historico inteiro + leitura de arquivos). Papo e confirmacao seguem sem modelo.
             chat_on = self._chat_enabled(dry_run, from_voice)
-            if external_plan is None and kind != "undo" and not (document_request or read_request or artifact_format) and self._answer_without_running(res, said, task, target, entry, turn, ledger, task_id, dry_run,
+            if external_plan is None and not direct_plan and kind != "undo" and not (document_request or read_request or artifact_format) and self._answer_without_running(res, said, task, target, entry, turn, ledger, task_id, dry_run,
                                             from_voice, chat_on):
                 entry.setdefault("route", "resposta")          # panorama do harness (core/panorama.py)
                 return
@@ -864,7 +964,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             elif res.get("via") == "folder":
                 from agents.maestro import fast_file_plan
                 native_plan = fast_file_plan(task)
-            plan = external_plan or native_plan or resume_plan or undo_plan or (inventory.plan(said) if inventory else None) or (resumable_reads.plan(read_request[1]) if read_request else None) \
+            plan = external_plan or direct_plan or native_plan or resume_plan or undo_plan or (inventory.plan(said) if inventory else None) or (resumable_reads.plan(read_request[1]) if read_request else None) \
                 or (document_workbook.plan() if document_request else None) or artifact_plan \
                 or preferred_workflow_plan or vault_plan(route_task) or rsi_route or existing_plan(route_task, self.session) \
                 or continue_plan(route_task, kind, target, self.session) \
@@ -874,7 +974,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 learned_workflow = None
             # Sem atalho nem plano aprendido: a conversa responde (pergunta, analise, leitura de pastas) ou devolve
             # um pedido de acao para o Maestro. "continue" age no que esta aberto e segue direto para os agentes.
-            if not plan and chat_on and not artifact_format and kind in ("new", "question"):
+            if not plan and chat_on and (not artifact_format or artifact_waits_for_web) and kind in ("new", "question"):
                 # "abre o bloco de notas", "abre a pasta X", "pesquisa X no Google": sem modelo nenhum
                 from agents.maestro import profile_plan, shortcut_open_plan
                 plan = shortcut_open_plan(route_task, target or "")
@@ -882,7 +982,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 if not plan and kind == "new" and not target:
                     plan = profile_plan(route_task)
             handed_by_chat = False
-            if not plan and chat_on and not artifact_format and kind in ("new", "question"):
+            if not plan and chat_on and (not artifact_format or artifact_waits_for_web) and kind in ("new", "question"):
                 lap("resolve")
                 # So pedido novo pode virar acao; pergunta/comentario a conversa apenas responde
                 chat = self._run_chat(said, task, entry, spoken=from_voice, allow_actions=kind == "new")
@@ -907,12 +1007,30 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     return
                 if chat is not None and chat.kind == "answer":
                     entry["route"] = "conversa"
-                    entry["answer"] = chat.text[:ANSWER_KEEP]
-                    self._emit("answer", {"msg": chat.text, "run_id": self._tls.run_id})
+                    from core.goal import normalize_numeric_reply
+                    answer = normalize_numeric_reply(run.contract.original, chat.text)
+                    entry["answer"] = answer[:ANSWER_KEEP]
+                    run.numeric_reply = answer
+                    from core.goal import check_numeric_reply
+                    verdict = check_numeric_reply(run.contract.original, answer)
+                    if verdict is not None:
+                        entry["numeric_check"] = verdict
+                    from core.goal import check_json_shape
+                    shape = check_json_shape(run.contract.original, answer)
+                    if shape is not None:
+                        entry["json_format_check"] = shape
+                    if verdict is False or shape is False:
+                        entry["error"] = ("JSON inválido ou sem os campos pedidos." if shape is False else
+                                          "Resposta divergente do cálculo ou do formato solicitado.")
+                        self._emit("error", {"msg": entry["error"]})
+                        turn["kind"], turn["summary"] = "question", entry["error"]
+                        entry["success"] = False
+                        return
+                    self._emit("answer", {"msg": answer, "run_id": self._tls.run_id})
                     turn["kind"] = "question"
-                    turn["summary"] = chat.text
-                    entry["success"] = bool(chat.text)
-                    if not chat.text:
+                    turn["summary"] = answer
+                    entry["success"] = bool(answer)
+                    if not answer:
                         entry["error"] = "conversa sem resposta"
                     return
                 if chat is not None and chat.kind == "act":
@@ -928,7 +1046,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             if not plan:
                 from core.panorama import activity
                 activity("planning", agent="MAESTRO", status="started")
-                plan = self.maestro.analyze(route_task, conversation=conversation, continue_in=target or "")
+                from core.chat_response import selected_planner
+                plan = selected_planner(self.maestro).analyze(route_task, conversation=conversation, continue_in=target or "")
             if plan.get("learned_key"):
                 self._log("INFO", "MAESTRO", plan.get("analysis", "Plano aprendido"))
             # Por onde o pedido passou: o panorama do harness mostra ao vivo e soma o trafego no historico
@@ -1068,8 +1187,14 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     self._emit("phase", {"msg": f"Checkpoint do documento: {token}", "run_id": self._tls.run_id})
                 report = document_workbook.execute(run, ledger, source, session=self.session.id,
                                                    resume=resume, notify=checkpoint_ready)
-                entry.update(success=True, evidence_level=report["evidence_level"], artifacts=report["artifacts"])
-                turn["summary"] = "Planilha de contagens conferida: " + report["artifacts"]["files"][0]
+                entry.update(success=True, evidence_level=report["evidence_level"], artifacts=report["artifacts"],
+                             document_counts=list(report["counts"]))
+                lines, words = report["counts"]
+                turn["summary"] = (f"Planilha criada e conferida: {lines} " + ("linha" if lines == 1 else "linhas")
+                                   + f" e {words} " + ("palavra" if words == 1 else "palavras") + ".")
+                # A contagem já foi verificada pelo motor. Uma reformulação externa
+                # não acrescenta evidência e poderia pedir consentimento após o fim.
+                turn["say"] = turn["summary"]
                 self._emit("answer", {"msg": turn["summary"], "run_id": self._tls.run_id})
                 return
             self.capture.clear_records()
@@ -1223,7 +1348,10 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 sub_ok = True
                 is_desktop = agent_name == "DESKTOP"
                 ws_snapshot = dict(self.engine.workspace)
-                self._arm_engine(run, agent_name, said, task_id, ledger, from_voice, dry_run,
+                authorized = said
+                if citation_plan and not citation_plan.get("needs_clarification") and agent_name == "WEB":
+                    authorized = citation_plan["subtasks"][0]["original_task"]
+                self._arm_engine(run, agent_name, authorized, task_id, ledger, from_voice, dry_run,
                                  document_parent if not document_parent_missing else None, lambda: step_n)
 
                 from core.conventional_resume import READ_ONLY
@@ -1338,7 +1466,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                         return StageOutcome.HALTED
 
                     # frase final do piloto; so vale se ele foi o ULTIMO passo do pedido
-                    turn["say"] = getattr(self.engine, "last_say", "") or ""
+                    from desktop.controller_reply import step_reply
+                    step_reply(turn, result, getattr(self.engine, "last_say", ""))
 
                     if not result.get("success", True):
                         all_success = False
@@ -1469,10 +1598,23 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 except Exception:
                     pass
 
-            self._learn_from_run(task, subtasks, run, entry, all_success=all_success, skipped=bool(skipped_steps),
-                                 learn_source=learn_source, records=all_records, task_id=task_id,
-                                 goal_verified=all_success and not skipped_steps and assess(run, True).goal_verified,
-                                 workflow_steps=workflow_steps, workflow=learned_workflow)
+            from core.project_tests import required, run_tests, MESSAGES
+            if (all_success and not skipped_steps and not dry_run and getattr(run, "project_manifest", None)
+                    and required(run.contract.original)):
+                run.test_status = run_tests(run.project_manifest, self._config.get("sandbox.python_image", ""),
+                                            lambda q: self._wait_effect(q, from_voice), run.interrupted)
+                entry["project_tests"] = run.test_status
+                if run.test_status != "reported_pass":
+                    entry["error"] = MESSAGES[run.test_status]
+            checked = assess(run, all_success, skipped=bool(skipped_steps))
+            if all_success and not checked.success:
+                all_success = False
+                entry["error"] = turn["summary"] = entry.get("error") or "Entrega incompleta. Confira os arquivos e o destino solicitado antes de repetir."
+            if checked.outcome not in {"partial", "uncertain"}:
+                self._learn_from_run(task, subtasks, run, entry, all_success=all_success, skipped=bool(skipped_steps),
+                                     learn_source=learn_source, records=all_records, task_id=task_id,
+                                     goal_verified=checked.goal_verified,
+                                     workflow_steps=workflow_steps, workflow=learned_workflow)
 
             # NB: o registro de execucoes vive em desktop/history_store.py
             # (gravado no finally desta funcao). Aprendizado de rotas vive
@@ -1528,6 +1670,31 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                                  error="parado: a tarefa ficou sem avançar" if idle else "cancelado pelo usuario")
                 outcome = assess(run, entry.get("success"), skipped=bool(skipped_steps), stop_reason=entry.get("status"))
                 entry.update(asdict(outcome))
+                from core.goal import project_delivery
+                delivery = project_delivery(run, outcome)
+                if run.selection and outcome.outcome == "partial":
+                    entry["artifact_delivery_error"] = turn["summary"] = (
+                        "Não confirmei toda a seleção e os arquivos preservados. Confira a pasta antes de repetir.")
+                if run.selection and outcome.goal_verified:
+                    names = ", ".join(run.selection.files)
+                    from core.file_objective import EmptySelection
+                    if isinstance(run.selection, EmptySelection):
+                        delivery = f"Criei {names} em {run.selection.target}. Conferi que todos estão vazios."
+                    else:
+                        delivery = (f"Movi {names} para {run.selection.target}. Conferi os conteúdos e a preservação dos demais arquivos."
+                                    if names else f"Criei e conferi a pasta {run.selection.target}.")
+                if run.contract.intent == "notepad_replace" and outcome.goal_verified:
+                    delivery = "Substituí o texto da aba do Bloco de Notas confirmada na conversa e conferi o conteúdo final."
+                if run.contract.intent == "notepad_literal" and outcome.goal_verified:
+                    delivery = ("Escrevi o texto solicitado em um documento em branco do Bloco de Notas. "
+                                "Conferi o conteúdo final e a identidade da aba.")
+                if entry.get("project_tests"):
+                    from core.project_tests import MESSAGES
+                    delivery = "Projeto gerado. " + MESSAGES[entry["project_tests"]]
+                    if not outcome.success:
+                        entry["artifact_delivery_error"] = delivery
+                if delivery:
+                    entry["artifact_delivery_summary"] = turn["summary"] = turn["say"] = delivery
                 if run.contract.intent == "deliver_artifact" and outcome.success:
                     names = [os.path.basename(path) for path in entry.get("artifacts", {}).get("files", [])]
                     entry["artifact_delivery_summary"] = "Arquivos gerados e conferidos: " + ", ".join(names)
@@ -1564,9 +1731,19 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                                   else "cancelled" if entry.get("status") == "cancelled"
                                   else "completed" if entry.get("success") else "failed",
                                   verified=entry["verified"], outcome=outcome, error=entry.get("error"))
-                # Metricas REAIS desta execucao (delta do AIClient)
-                entry["metrics"] = self._metrics_delta(
-                    metrics_before, self._ai_client.metrics)
+                # Respostas de outras execuções podem chegar durante esta tarefa.
+                usage = getattr(run, "usage", None)
+                entry["metrics"] = (usage.merge({}) if usage is not None else
+                                    self._metrics_delta(metrics_before, self._ai_client.metrics))
+                from core.rsi_attribution import runtime_trial
+                entry["rsi_trial"] = runtime_trial(entry, "numeric" if "numeric_check" in entry else run.contract.intent)
+                entry["completion"] = ("objective" if outcome.goal_verified else
+                                       "action_only" if outcome.success else outcome.outcome)
+                voice_usage = getattr(self._tls, "voice_usage", None)
+                if voice_usage is not None:
+                    entry["metrics"] = voice_usage.merge(entry["metrics"])
+                if (entry.get("chat_response") or {}).get("mode") == "mcp":
+                    entry["metrics"]["external_cost_known"] = False
                 from core.source_revision import current_revision
                 entry["revision"] = current_revision()       # versão exibida no Panorama
                 from core.compute_policy import current as compute_decision

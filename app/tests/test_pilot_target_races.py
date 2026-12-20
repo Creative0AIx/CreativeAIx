@@ -13,6 +13,35 @@ from core.step_runtime import UncertainEffect
 
 
 class PilotTargetRaces(TestCase):
+    def test_desktop_postconditions(self):
+        win = SimpleNamespace(handle=123, window_text=lambda: "Editor")
+        el = SimpleNamespace(id=1, name="Busca", role="aba", elem=object())
+        snap = SimpleNamespace(title="Editor", elements=[el])
+        pilot = app_pilot.AppPilot.__new__(app_pilot.AppPilot)
+        pilot._check = Mock(return_value=False)
+        wrapper = Mock()
+        state = ((1,), "Busca", 50000, "")
+        def act(action):
+            return pilot._act(action, {"id": 1, "text": "consulta", "submit": True}, snap, win, ())
+        with patch("core.automation._is_front", return_value=True), \
+                patch.object(app_pilot.B, "wrap", return_value=wrapper), \
+                patch.object(app_pilot.B, "element_state", return_value=state), \
+                patch.object(app_pilot.B, "focused_state", return_value=state) as focused, \
+                patch("core.app_pilot._changed", return_value=True), patch("core.app_pilot._paste"), \
+                patch("pyautogui.hotkey"), patch("pyautogui.press") as press:
+            wrapper.iface_selection_item.CurrentIsSelected = False
+            with self.assertRaises(UncertainEffect):
+                act("click")
+            wrapper.iface_selection_item.CurrentIsSelected = True
+            self.assertIn("selecionada", act("click")[0])
+            el.role = "campo"
+            with self.assertRaises(UncertainEffect):
+                act("type")
+            press.assert_not_called()
+            focused.side_effect = [state, (*state[:3], "consulta"), (*state[:3], "consulta")]
+            act("type")
+            press.assert_called_once_with("enter")
+
     def run_action(self, module, action, mutation):
         state = {'front': True, 'element': ((1,), 'Pesquisar', 50000, '')}
         window = SimpleNamespace(handle=123, window_text=lambda: 'Página')

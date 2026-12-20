@@ -80,6 +80,13 @@ def report(rows: list, since: str = "", last: int = 0) -> str:
         out.append(f"{name:16} {len(g):>4} {statistics.median(secs):7.1f}s {pct(secs, .95):6.1f}s "
                    f"{statistics.mean(calls):9.1f} {ok:8.0%}")
 
+    first_answers = [(r.get("phases_ms") or {}).get("first_answer_ms") for r in rows]
+    first_answers = [v for v in first_answers if type(v) in (int, float) and v >= 0]
+    if first_answers:
+        out += ["", f"Primeiro texto enviado à interface (n={len(first_answers)}): "
+                f"p50 {statistics.median(first_answers) / 1000:.2f}s; "
+                f"p95 {pct(first_answers, .95) / 1000:.2f}s"]
+
     timed = [r for r in rows if r.get("timing")]
     if timed:
         out += ["", f"Onde o tempo foi ({len(timed)} execucoes com medicao por fase, mediana em s):"]

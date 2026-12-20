@@ -1,0 +1,255 @@
+[
+  {
+    "family": "simple",
+    "direct": true,
+    "trial": 1,
+    "click_to_frame_ms": 1355.4,
+    "dom_frame_ms": 1173,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 4315.9,
+    "backend_idle_ms": 4315.9,
+    "cancel_to_idle_ms": null,
+    "tool_calls": {},
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.004805,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1,
+    "human_review": {
+      "acceptable": true,
+      "feedback": ""
+    },
+    "model_call_attempts": {
+      "CHAT": 1
+    },
+    "metered_api_calls": 1,
+    "operator": "user",
+    "source_directory": "app\\reports\\evals\\chat-uso-real-01",
+    "task_duration_ms": 3933,
+    "background_wait_observed": false
+  },
+  {
+    "family": "continuity",
+    "direct": true,
+    "trial": 1,
+    "click_to_frame_ms": 1192.8,
+    "dom_frame_ms": 976,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1544.8,
+    "backend_idle_ms": 1544.8,
+    "cancel_to_idle_ms": null,
+    "tool_calls": {},
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.00525,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1,
+    "human_review": {
+      "acceptable": true,
+      "feedback": ""
+    },
+    "model_call_attempts": {
+      "CHAT": 1
+    },
+    "metered_api_calls": 1,
+    "operator": "user",
+    "source_directory": "app\\reports\\evals\\chat-uso-real-01",
+    "task_duration_ms": 1136,
+    "background_wait_observed": false
+  },
+  {
+    "family": "read",
+    "direct": true,
+    "trial": 1,
+    "click_to_frame_ms": 1181.0,
+    "dom_frame_ms": 983.5,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 6001.1,
+    "backend_idle_ms": 6001.1,
+    "cancel_to_idle_ms": null,
+    "tool_calls": {
+      "ler_arquivo": 1
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.006655,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1,
+    "human_review": {
+      "acceptable": true,
+      "feedback": "ter uma resposta mais completa e entendimento do arquivo/pasta"
+    },
+    "model_call_attempts": {
+      "CHAT": 2
+    },
+    "metered_api_calls": 2,
+    "operator": "user",
+    "source_directory": "app\\reports\\evals\\chat-uso-real-01",
+    "task_duration_ms": 5760,
+    "background_wait_observed": false
+  },
+  {
+    "family": "workbook",
+    "direct": true,
+    "trial": 1,
+    "submit_kind": "click",
+    "click_to_frame_ms": 930.3,
+    "dom_frame_ms": 562.8999999761581,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 180520.2,
+    "backend_idle_ms": 180520.2,
+    "cancel_to_idle_ms": null,
+    "tool_calls": {
+      "read_file": 1,
+      "create_workbook": 1
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 1,
+    "model_call_attempts": {
+      "REPLY": 1
+    },
+    "metered_api_calls": 0,
+    "operator": "user",
+    "raw_dialog_result": {
+      "acceptable": false,
+      "feedback": "Intervenção do assistente para prosseguir. Diálogo dispensado; opinião humana não informada. Planilha reaberta e conferida: 2 linhas e 3 palavras. Resposta em segundo plano aguardou aproximadamente 180 segundos."
+    },
+    "human_review": null,
+    "review_status": "human opinion pending; dialog dismissed by assistant",
+    "source_directory": "app\\reports\\evals\\chat-uso-real-01-retomada",
+    "task_duration_ms": 311,
+    "background_wait_observed": true
+  },
+  {
+    "family": "composed",
+    "direct": true,
+    "trial": 1,
+    "submit_kind": "click",
+    "click_to_frame_ms": 2402.3,
+    "dom_frame_ms": 1910.5,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 2402.3,
+    "backend_idle_ms": 2029.9,
+    "cancel_to_idle_ms": null,
+    "tool_calls": {
+      "read_file": 0,
+      "create_workbook": 1,
+      "create_folder": 22
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": true,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0,
+    "model_call_attempts": {
+      "REPLY": 0
+    },
+    "metered_api_calls": 0,
+    "operator": "assistant",
+    "raw_dialog_result": {
+      "acceptable": false,
+      "feedback": "Operação pelo assistente a pedido do usuário; avaliação humana não informada. A interface entregou Inventario.xlsx e os 22 passos de criação. Conferência de pastas e linhas realizada pelo verificador independente."
+    },
+    "human_review": null,
+    "review_status": "human opinion pending; dialog dismissed by assistant",
+    "source_directory": "app\\reports\\evals\\chat-uso-real-01-retomada",
+    "task_duration_ms": 1689,
+    "background_wait_observed": false
+  },
+  {
+    "family": "clarification",
+    "direct": true,
+    "trial": 1,
+    "submit_kind": "keyboard",
+    "click_to_frame_ms": 638.1,
+    "dom_frame_ms": 355.10000002384186,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 638.1,
+    "backend_idle_ms": 157.3,
+    "cancel_to_idle_ms": null,
+    "tool_calls": {
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 0
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0,
+    "model_call_attempts": {
+      "REPLY": 0
+    },
+    "metered_api_calls": 0,
+    "operator": "assistant",
+    "raw_dialog_result": {
+      "acceptable": false,
+      "feedback": "Operação pelo assistente, com envio por Enter. O aplicativo pediu esclarecimento e não executou uma tarefa inventada. Avaliação humana não informada; diálogo dispensado pelo operador."
+    },
+    "human_review": null,
+    "review_status": "human opinion pending; dialog dismissed by assistant",
+    "source_directory": "app\\reports\\evals\\chat-uso-real-01-retomada",
+    "task_duration_ms": 69,
+    "background_wait_observed": false
+  },
+  {
+    "family": "cancel",
+    "direct": true,
+    "trial": 1,
+    "submit_kind": "keyboard",
+    "click_to_frame_ms": 1933.6,
+    "dom_frame_ms": 1421.800000011921,
+    "native_text_pixels_verified": true,
+    "compositor_frame_marker_verified": true,
+    "completion_ms": 1933.6,
+    "backend_idle_ms": 1416.1,
+    "cancel_to_idle_ms": 442.19999998807907,
+    "tool_calls": {
+      "read_file": 0,
+      "create_workbook": 0,
+      "create_folder": 15
+    },
+    "tool_count_scope": "RunContext.execute_step admissions and ChatAgent.run_tool invocations; no double counting of engine dispatch",
+    "cost_usd": 0.0,
+    "runtime_success": false,
+    "automated_approvals": 0,
+    "passed": true,
+    "first_text_observed": true,
+    "calls_before_frame_upper_bound": 0,
+    "model_call_attempts": {
+      "REPLY": 0
+    },
+    "metered_api_calls": 0,
+    "operator": "assistant",
+    "raw_dialog_result": {
+      "acceptable": false,
+      "feedback": "Operação pelo assistente. Enviei por Enter e cliquei em Parar (Esc) durante a criação de pastas. A interface exibiu Execução interrompida e liberou o compositor. Avaliação humana não informada; resultado técnico conferido separadamente."
+    },
+    "human_review": null,
+    "review_status": "human opinion pending; dialog dismissed by assistant",
+    "source_directory": "app\\reports\\evals\\chat-uso-real-01-retomada",
+    "task_duration_ms": 1015,
+    "background_wait_observed": false
+  }
+]

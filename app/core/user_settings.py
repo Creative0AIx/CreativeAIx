@@ -25,7 +25,8 @@ PATH = state_path("desktop/settings.json", Path(__file__).resolve().parent.paren
 INSTRUCTIONS_MAX = 1500
 DEFAULTS: dict[str, Any] = {"instructions": "", "plan_review": False, "barge_in": True, "earcon": True,
                             "live_conversation": True, "splash": True, "mini_chat": True,
-                            "coding_mcp": True, "models": {}, "custom_providers": {}, "chat_brain": "app"}
+                            "coding_mcp": True, "models": {}, "custom_providers": {}, "chat_brain": "app",
+                            "chat_response": {"mode": "platform"}}
 MODEL_TIERS = ("fast", "strong")
 CHAT_BRAINS = ("app",)
 _lock = threading.Lock()
@@ -44,6 +45,12 @@ def load(path: Path | None = None) -> dict:
                     data[key] = _models(value, strict=False)
                 elif key == "custom_providers" and isinstance(value, dict):
                     data[key] = _custom_rows(value, strict=False)
+                elif key == "chat_response":
+                    from core.chat_response import validate_selection
+                    try:
+                        data[key] = validate_selection(value)
+                    except ValueError:
+                        pass
                 elif key == "chat_brain" and value in CHAT_BRAINS:
                     data[key] = value
                 elif key in DEFAULTS and isinstance(value, bool):
@@ -76,6 +83,9 @@ def save(updates: dict, path: Path | None = None) -> dict:
                     raise ValueError("provedores inválidos")
                 merged = {**data.get("custom_providers", {}), **v}
                 data[k] = _custom_rows({n: r for n, r in merged.items() if r}, strict=True)
+            elif k == "chat_response":
+                from core.chat_response import validate_selection
+                data[k] = validate_selection(v)
             elif k == "chat_brain":
                 if v not in CHAT_BRAINS:
                     raise ValueError("cérebro da conversa desconhecido")

@@ -83,6 +83,8 @@ def _build_steps(app, params):
     if app in ("notepad", "bloco de notas"):
         add("app_search", {"name": "Bloco de Notas"}, "Abrir Notepad")
         add("wait", {"seconds": 3}, "Aguardar")
+        if only_open:
+            return steps
         # Notepad do Windows 11 reaproveita a janela aberta (com abas): sem
         # isto o texto caia no documento que o usuario ja estava editando.
         add("blank_document", {"app": "notepad"}, "Garantir documento em branco")
@@ -226,7 +228,7 @@ def settings_steps(task_text: str):
 
 
 _DO_MORE = re.compile(r"\b(escrev\w*|digit\w*|preench\w*|anot\w*|coloc\w*|bot[ae]|insir\w*|cri[ae]\w* uma? "
-                      r"(?:tabela|lista|planilha)|calcul\w*|clic\w*|selecion\w*|toc\w*|pesquis\w*|procur\w*|"
+                      r"(?:tabela|lista|planilha)|calcul(?:e|a|ar|ando)|clic\w*|selecion\w*|toc\w*|pesquis\w*|procur\w*|"
                       r"desenh\w*|mand\w*|envi\w*)\b")
 TYPING_ACTIONS = ("app_type", "type_text", "vision_type", "uia_type", "app_task")
 
@@ -289,7 +291,7 @@ def continue_steps(cont: dict, task_text: str, params: dict) -> list:
              "description": f"Voltar para {title[:40]}", "agent": "DESKTOP"},
             {"step": 2, "action": "app_type",
              "params": {"window_title": title, "hwnd": cont.get("hwnd"), "text": text,
-                        "expect_title": title},
+                        "expect_title": title, "tab_identity": cont.get("tab_identity")},
              "description": "Digitar", "agent": "DESKTOP"}]
 
 
@@ -383,7 +385,7 @@ PROMPT_FALLBACK = (
 class DesktopAgent:
     def __init__(self):
         self._config = get_config()
-        self._client = get_client()
+        self._client = None
         self.model = self._config.get_model("desktop")
         self.effort = self._config.get_effort("desktop")
         self.name = "DESKTOP"
@@ -399,6 +401,10 @@ class DesktopAgent:
             params = dict(context)
         task_text = task.get("task", "") if isinstance(task, dict) else str(task)
 
+        from core.chat_targets import browser_plan
+        if browser_plan(task_text):
+            return {"agent": "DESKTOP", "steps": [{"step": 1, "agent": "DESKTOP", "action": "app_search",
+                    "params": {"name": "navegador padrão"}, "description": "Abrir navegador padrão"}]}
         if params.get("vault"):
             return {"steps": vault_steps(params["vault"]), "agent": "DESKTOP"}
         if isinstance(params.get("existing"), dict):
@@ -407,6 +413,29 @@ class DesktopAgent:
             return {"steps": steps, "agent": "DESKTOP",
                     **({} if steps else {"error": "O alvo nao existe mais; nada foi aberto."})}
 
+        from core.chat_targets import literal_notepad, replace_notepad
+        replacement = replace_notepad(task_text)
+        if replacement is not None and params.get("replace_document") == replacement:
+            cont = params.get("continue") or {}
+            return {"agent": "DESKTOP", "steps": [{"step": 1, "action": "replace_document_literal",
+                    "description": "Substituir texto na aba confirmada", "agent": "DESKTOP",
+                    "params": {"hwnd": cont.get("hwnd"), "text": replacement, "tab_identity": cont.get("tab_identity")}}]}
+        literal = literal_notepad(task_text)
+        if literal is not None:
+            steps = _build_steps("notepad", {"text": literal, "action_type": "write_text"})
+            steps[-1]["params"]["verify_literal"] = True
+            steps[-2]["params"]["require_target"] = True
+            steps[-2]["params"]["require_new"] = bool(re.search(r"\bnovo documento em branco\b", task_text, re.I))
+            cont = params.get("continue") or {}
+            if cont.get("key") == "notepad" and cont.get("hwnd"):
+                steps = [{"step": 1, "action": "focus_window",
+                          "params": {"hwnd": cont["hwnd"], "title": cont.get("title", "")},
+                          "description": "Retomar a janela confirmada", "agent": "DESKTOP"}] + steps[2:]
+                for i, step in enumerate(steps, 1):
+                    step["step"] = i
+            guard = ScreenGuard().run(steps)
+            return {"steps": guard.data["steps"] if guard.ok else [], "agent": "DESKTOP",
+                    **({} if guard.ok else {"error": guard.summary})}
         # Continuacao da conversa: age na MESMA janela do pedido anterior
         cont = params.get("continue") or {}
         if cont.get("type") == "app":
@@ -471,8 +500,9 @@ class DesktopAgent:
             from core.lexicon import get_lexicon
             key = get_lexicon().app_key(app) or app
             text = (params.get("text") or params.get("message") or "").strip()
-            # Com texto novo: abre e escreve primeiro; sem texto: age no documento que ja esta aberto
-            steps = (_build_steps(app, params) or []) if text else []
+            # The pilot owns the entire editing effect. Opening is the only
+            # permitted preparatory action, otherwise the same text can be written twice.
+            steps = (_build_steps(app, {"action_type": "open"}) or [])[:2] if text else []
             steps.append({"step": len(steps) + 1, "action": "app_task", "params": {"goal": str(task_text), "app": key},
                           "description": f"No {app} aberto: {str(task_text)[:50]}", "agent": "DESKTOP"})
             print(f"  [DESKTOP] Editor aberto: {len(steps)} steps")
@@ -515,7 +545,7 @@ class DesktopAgent:
 
         print("  [DESKTOP] LLM fallback ($)")
         try:
-            raw = self._client.message(
+            raw = (self._client or get_client()).message(
                 model=self.model, system=PROMPT_FALLBACK,
                 user_content=f"TAREFA: {task_text}{brain_guide('DESKTOP', task_text)}\nJSON puro.", max_tokens=8000,
                 effort=self.effort, agent="DESKTOP",

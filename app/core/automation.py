@@ -49,8 +49,9 @@ def keyboard_fallback(text: str) -> str:
 def _brain_hints(agent: str, goal: str) -> str:
     """Playbooks, licoes e termos do Obsidian para os pilotos (so referencia; falha nunca bloqueia)."""
     try:
-        from core.brain import get_brain
-        return get_brain().context_for(agent, goal, compact=True)
+        # Pilotos recebem apenas o catálogo distribuído. Notas pessoais ficam no planejamento.
+        from core.skills import skills_for
+        return skills_for(agent, goal, compact=True)[0]
     except Exception:
         return ""
 
@@ -294,7 +295,36 @@ def _process_matches(hwnd, exe):
         from ctypes import wintypes
         pid = wintypes.DWORD()
         ctypes.windll.user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
-        return psutil.Process(pid.value).name().casefold() == exe.casefold()
+        proc = psutil.Process(pid.value)
+        if proc.name().casefold() == exe.casefold():
+            return True
+        # Alguns executáveis de sistema iniciam um aplicativo empacotado.
+        package = {"calc.exe": ("microsoft.windowscalculator_", "calculatorapp.exe"),
+                   "notepad.exe": ("microsoft.windowsnotepad_", "notepad.exe"),
+                   "mspaint.exe": ("microsoft.paint_", "mspaint.exe")}.get(exe.casefold())
+        if package:
+            from pathlib import Path
+            root = Path(os.environ["ProgramFiles"]) / "WindowsApps"
+
+            def packaged(process):
+                path = Path(process.exe())
+                return (path.name.casefold() == package[1] and path.is_relative_to(root)
+                        and path.relative_to(root).parts[0].casefold().startswith(package[0]))
+
+            if proc.name().casefold() != "applicationframehost.exe":
+                return packaged(proc)
+            import win32gui, win32process
+            children = set()
+
+            def collect(child, _):
+                if win32gui.IsWindowVisible(child):
+                    children.add(win32process.GetWindowThreadProcessId(child)[1])
+                return True
+
+            win32gui.EnumChildWindows(hwnd, collect, None)
+            children.discard(pid.value)
+            return len(children) == 1 and packaged(psutil.Process(children.pop()))
+        return False
     except Exception:
         return False
 
@@ -493,8 +523,9 @@ class AutomationEngine(FileActions, WebActions):
         MAP = {
             "run_python":self._run_python, "pip_install":self._pip_install,
             "excel_write":self._excel_write, "app_search":self._app_search, "app_type":self._app_type,
+            "replace_document_literal":self._replace_document_literal,
             "list_files":self._list_files,"move_file":self._move_file,"copy_file":self._copy_file,
-            "create_folder":self._create_folder,"delete_file":self._delete_file,
+            "create_folder":self._create_folder,"create_empty_file":self._create_empty_file,"delete_file":self._delete_file,
             "read_file":self._read_file,"write_file":self._write_file,"find_files":self._find_files,
             "open_app":self._app_search,"close_app":self._close_app,"focus_window":self._focus_window,
             "open_in_editor":self._open_in_editor,
@@ -689,9 +720,61 @@ class AutomationEngine(FileActions, WebActions):
                 'artifacts': {'url': url}}
 
 
+    @staticmethod
+    def default_browser_executable():
+        import ctypes
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = ctypes.c_ulong(len(buffer))
+        # ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE. Nunca interpretar a linha de comando do registro.
+        hr = ctypes.windll.shlwapi.AssocQueryStringW(0x1000, 2, "https", "open", buffer, ctypes.byref(size))
+        exe = buffer.value
+        if hr or not os.path.isabs(exe) or not exe.lower().endswith(".exe") or not os.path.isfile(exe):
+            return None
+        return exe
+
+    @staticmethod
+    def default_browser_windows(exe):
+        import win32process
+        found = set()
+        for window in gw.getAllWindows():
+            if not window.visible or not window.title or is_our_browser(window.title):
+                continue
+            try:
+                pid = win32process.GetWindowThreadProcessId(window._hWnd)[1]
+                actual = psutil.Process(pid).exe()
+                if os.path.normcase(os.path.realpath(actual)) == os.path.normcase(os.path.realpath(exe)):
+                    found.add(window._hWnd)
+            except (OSError, psutil.Error):
+                continue
+        return found
+
+    def _default_browser(self):
+        exe = self.default_browser_executable()
+        if not exe:
+            return "❌ Não consegui identificar o navegador padrão do Windows."
+        existing = self.default_browser_windows(exe)
+        subprocess.Popen([exe])
+        for _ in range(60):
+            hwnd, title = _fg_state()
+            current = self.default_browser_windows(exe)
+            if hwnd in current and title:
+                self._target_hwnd = hwnd
+                return "✅ navegador padrão"
+            new = current - existing
+            if len(new) == 1:
+                self._target_hwnd = next(iter(new))
+                return "✅ Nova janela do navegador padrão identificada."
+            if callable(getattr(self, "should_stop", None)) and self.should_stop():
+                break
+            time.sleep(.15)
+        return {"status": "uncertain", "success": False,
+                "result": "Solicitei a abertura do navegador padrão, mas não confirmei a janela em primeiro plano."}
+
     def _app_search(self, p):
         name = p.get("name","") or p.get("app_name","")
         if not name: return "❌ Nome vazio"
+        if name == "navegador padrão":
+            return "[SIM] navegador" if self.dry_run else self._default_browser()
         # Apps conhecidos abrem pelo programa (rapido e sem depender do menu Iniciar)
         exe = _KNOWN_EXE.get(_norm_name(name)) or _KNOWN_EXE.get(_norm_name(name).removesuffix(".exe"))
         if not exe and _UNSAFE_APP_NAME.search(name):
@@ -706,7 +789,8 @@ class AutomationEngine(FileActions, WebActions):
                 subprocess.Popen(["cmd", "/c", "start", "", exe], creationflags=0x08000000)
                 self._await_ready(before, 12.0, early=_opened_without_focus(name, known, time.time()))
                 hwnd, title = _fg_state()
-                if not any(hint in title.lower() for hint in self._expect):
+                if (not any(hint in title.lower() for hint in self._expect)
+                        or (exe.endswith(".exe") and not _process_matches(hwnd, exe))):
                     hwnd = _resolve_app_window(name, known)
                     if not hwnd:
                         return f'❌ Janela do aplicativo {name} nao confirmada ou ambigua.'
@@ -730,6 +814,25 @@ class AutomationEngine(FileActions, WebActions):
         self._target_hwnd = hwnd
         return f"✅ {name}"
 
+    def _replace_document_literal(self, p):
+        from core.desktop_identity import selected_tab, select_document
+        hwnd = p.get("hwnd")
+        identity = getattr(self, "document_tabs", {}).get(hwnd)
+        if not identity or p.get("tab_identity") != identity:
+            return "⛔ Documento da conversa não confirmado."
+        if self.dry_run:
+            return "[SIM] Substituir texto da aba confirmada"
+        if not _activate_hwnd(hwnd) or selected_tab(hwnd) != identity or not _is_front(hwnd):
+            return "⛔ A aba ativa mudou ou não pôde ser focada."
+        if not select_document(hwnd, identity):
+            return "⛔ Não consegui selecionar o documento confirmado."
+        if selected_tab(hwnd) != identity or not _is_front(hwnd):
+            return "⛔ O alvo mudou antes da substituição."
+        if not _paste_front(hwnd, p["text"]):
+            return {"success": False, "status": "uncertain", "effect_started": True,
+                    "result": "Substituição enviada sem confirmação de foco; não repeti."}
+        return {"success": True, "result": "Texto substituído na aba vinculada.", "verified": False}
+
     def _app_type(self, p):
         title, text = p.get("window_title",""), p.get("text","")
         if self.dry_run: return f"[SIM] Digitar em '{title}'"
@@ -738,21 +841,31 @@ class AutomationEngine(FileActions, WebActions):
         if got:
             # Mesma janela, mas a ABA ativa pode ser outro documento do usuario
             expect = p.get("expect_title")
-            if expect and not _same_doc(got, expect):
+            identity = getattr(self, "document_tabs", {}).get(p.get("hwnd")) if p.get("expect_title") else None
+            if p.get("tab_identity") and p["tab_identity"] != identity:
+                return "⛔ A referência à aba não foi confirmada pelo contexto da conversa."
+            if identity:
+                from core.desktop_identity import selected_tab
+                if selected_tab(p["hwnd"]) != identity:
+                    return "⛔ A identidade da aba ativa mudou ou está indisponível. Confirme o documento."
+            elif expect and not _same_doc(got, expect):
                 return (f"⛔ A aba ativa mudou para '{got[:40]}' (a conversa usava '{expect[:40]}'). "
                         "Não vou escrever no documento errado.")
             if not _paste_front(p.get("hwnd"), text):
                 return _NO_FOCUS.format(t=got[:40])
             return f"✅ '{got[:25]}': {text[:40]}"
+        if p.get("hwnd"):
+            return "⛔ Não consegui confirmar a janela indicada; não procurei outro documento."
         # Documento em branco garantido por blank_document: digita NELE
         doc = getattr(self, "_doc_hwnd", None)
         if p.get("require_untitled") and doc:
             got = _activate_hwnd(doc)
-            if got and _is_untitled(got):
+            self._doc_hwnd = None
+            if got and _is_blank_doc(got):
                 if not _paste_front(doc, text):
                     return _NO_FOCUS.format(t=got[:40])
-                self._doc_hwnd = None
                 return f"✅ '{got[:25]}': {text[:40]}"
+            return "⛔ O documento em branco deixou de estar confirmado."
         search = title.lower()
         for _ in range(8):
             try:
@@ -777,14 +890,19 @@ class AutomationEngine(FileActions, WebActions):
         key = p.get("app", "notepad")
         found = None
         for _ in range(12):
-            found = _app_window(key)
+            if p.get("require_target"):
+                candidate = getattr(self, "_target_hwnd", None)
+                if candidate in _app_windows(key):
+                    found = (candidate, _window_title(candidate))
+            else:
+                found = _app_window(key)
             if found:
                 break
             time.sleep(0.5)
         if not found:
             return f"❌ A janela do {key} não abriu"
         hwnd = found[0]
-        if not _is_blank_doc(found[1]):
+        if not p.get("require_target") and not _is_blank_doc(found[1]):
             # Ja existe uma janela DESTE app em branco? usa ela (nada de Ctrl+N a mais)
             suffix = found[1].rsplit(" - ", 1)[-1].strip().lower()
             try:
@@ -807,21 +925,33 @@ class AutomationEngine(FileActions, WebActions):
                 if again and _is_blank_doc(again[1]):
                     hwnd, title = again
                     break
-        for attempt in range(2):
-            if _is_blank_doc(title):
-                break
-            # O Windows pode negar o foco (outro app na frente): reativa antes de cada Ctrl+N
-            _activate_hwnd(hwnd)
-            time.sleep(0.3)
+        if p.get("require_new") or not _is_blank_doc(title):
+            if not _activate_hwnd(hwnd) or not _is_front(hwnd):
+                return "⛔ A janela do editor não ficou em primeiro plano."
+            before = set(_app_windows(key))
+            from core.desktop_identity import selected_tab
+            prior_tab = selected_tab(hwnd) if p.get("require_new") else None
             pyautogui.hotkey("ctrl", "n")
-            time.sleep(1.0)
-            # Win11: aba nova na mesma janela; versoes antigas: janela nova
-            title = _window_title(hwnd)
-            if not _is_blank_doc(title):
-                again = _app_window(key)
-                if again and _is_blank_doc(again[1]):
-                    hwnd, title = again
-                    _activate_hwnd(hwnd)
+            # New-document effects are not retried. Wait for a delayed tab or window.
+            for _ in range(12):
+                time.sleep(0.3)
+                title = _window_title(hwnd)
+                if _is_blank_doc(title):
+                    if not p.get("require_new"):
+                        break
+                    current_tab = selected_tab(hwnd)
+                    if prior_tab and current_tab and current_tab != prior_tab:
+                        break
+                new_windows = set(_app_windows(key)) - before
+                if len(new_windows) == 1:
+                    candidate = next(iter(new_windows))
+                    candidate_title = _window_title(candidate)
+                    if _is_blank_doc(candidate_title):
+                        hwnd, title = candidate, candidate_title
+                        _activate_hwnd(hwnd)
+                        break
+            else:
+                return "⛔ A criação de uma aba em branco ficou sem confirmação. Não repeti o atalho."
         if not _is_blank_doc(title):
             return (f"⛔ Não consegui um documento em branco (ativo: '{title[:40]}'). "
                     "Não vou digitar em documento existente.")
@@ -1017,14 +1147,38 @@ class AutomationEngine(FileActions, WebActions):
             from core.browser_pilot import BrowserPilot, format_result
         except Exception as e:
             return f"⚠️ Piloto do navegador indisponível: {e}"
-        hints = _brain_hints("WEB", goal)
+        hints = "" if p.get("read_only") else _brain_hints("WEB", goal)
         pilot = BrowserPilot(vision_click=self._vision_click,
                              should_stop=getattr(self, "should_stop", None),
                              on_progress=getattr(self, "on_progress", None),
                              authorize_ui=self._authorize_ui,
                              request=getattr(self, "authorized_task", "") or "")
-        r = pilot.run(goal, p.get("start_url", ""), hints, resume=p.get("resume"))
+        if p.get("read_only") is True and p.get("research") is True:
+            from core.web_research import run_research
+            from core.web_read import literal_research_plan
+            original = getattr(self, "authorized_task", "") or ""
+            admitted = literal_research_plan(original)
+            if admitted is None:
+                return {"success": False, "verified": False, "status": "rejected",
+                        "result": "Esta pesquisa precisa estar especificada no pedido original da pessoa."}
+            research_nodes = [sub for sub in admitted["subtasks"]
+                              if sub.get("agent") == "WEB" and sub.get("params", {}).get("action_type") == "research"]
+            if len(research_nodes) != 1:
+                return {"success": False, "verified": False, "status": "rejected",
+                        "result": "Não consegui vincular a pesquisa à etapa autorizada do pedido."}
+            selected = research_nodes[0]["params"]
+            r = run_research(original, urls=selected.get("urls") or [], query=selected.get("query") or "",
+                             should_stop=pilot.should_stop, on_progress=pilot.on_progress)
+        elif p.get("read_only") is True:
+            from core.web_read import read_page
+            r = read_page(pilot, goal, p.get("start_url", ""), request=getattr(self, "authorized_task", "") or "")
+        else:
+            r = pilot.run(goal, p.get("start_url", ""), hints, resume=p.get("resume"))
         self.last_say = r.get("say", "")
+        if p.get("read_only") is True:
+            return {"success": r.get("ok") is True, "verified": False,
+                    "status": "succeeded" if r.get("ok") is True else "cancelled" if r.get("status") == "cancelled" else "failed",
+                    "result": format_result(r), "reading": r.get("reading", {}), "web_sources": r.get("web_sources", [])}
         if r["status"] in ("needs_confirmation", "uncertain"):
             return {"success": False, "status": r["status"],
                     "result": r["result"] if r["status"] == "uncertain" else format_result(r)}

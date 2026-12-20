@@ -71,6 +71,18 @@ def catalog(model: str) -> list[Capability]:
     else:
         web = Capability("busca_web", "pesquisar na web com fontes", AVAILABLE, "web_search")
     rows.append(web)
+    browser_ready = _installed("pywinauto")
+    rows.append(Capability("ler_link", "abrir e ler um link específico no navegador, com título e URL observados",
+                           NOT_AUTHORIZED if is_offline else AVAILABLE if browser_ready else NOT_CONFIGURED,
+                           "agente WEB: pedido explícito de abrir/ler link", reason="modo offline ligado" if is_offline
+                           else "requer UI Automation do Windows" if not browser_ready
+                           else "texto acessível limitado; login, CAPTCHA ou mudança de página podem impedir a leitura"))
+    research_ready = _installed("playwright")
+    rows.append(Capability("pesquisa_multimodal", "pesquisar fontes e analisar texto e imagens das páginas",
+                           NOT_AUTHORIZED if is_offline else AVAILABLE if research_ready else NOT_CONFIGURED,
+                           "ler_pagina_web, pesquisar_na_web e agente WEB",
+                           reason="modo offline ligado" if is_offline else "Playwright não instalado" if not research_ready
+                           else "requer Chromium preparado; cobertura de texto, imagens e fontes é informada na resposta"))
     pdf = _installed("PySide6")
     rows.append(Capability(
         "documentos", "criar documentos " + ("PDF, " if pdf else "") + "DOCX, PPTX, XLSX, Markdown, CSV e JSON",

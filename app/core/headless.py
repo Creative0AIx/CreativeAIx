@@ -419,6 +419,20 @@ def _handoffs(nodes, values):
     return summary(nodes, values)
 
 
+def _source_copy_route(goal, contract):
+    """"Leia X e crie um <formato> com o texto lido": o agente que produz o arquivo recebe a tarefa e
+    _compose_source_content põe a leitura antes. O Maestro mandava a tarefa inteira ao agente de Arquivos, que só lê
+    (POL-000). Resumo ou análise do conteúdo continuam com o Maestro."""
+    from core.document_artifact import requested_format
+    if contract.intent != 'deliver_artifact' or len(contract.sources) != 1 or not SOURCE_CONTENT.search(goal):
+        return None
+    fmt = requested_format(goal)
+    if not fmt or fmt == 'xlsx':
+        return None
+    return {'analysis': 'Copiar o texto lido para um ' + fmt.upper(),
+            'subtasks': [{'agent': 'CODE', 'task': goal, 'params': {}, 'original_task': goal}]}
+
+
 def _compose_source_content(contract, nodes):
     """"Leia X e crie um documento com o conteúdo do arquivo": o host lê antes e passa o texto como dado.
 
@@ -568,7 +582,8 @@ def compile_goal(goal, session, *, budget, allow_models=False, conversation='', 
             maestro = Maestro()
         from core.document_artifact import artifact_route
         # Mesma regra do app de desktop: formato explícito vai direto ao agente que o produz
-        proposed = artifact_route(goal, contract.sources) or maestro.analyze(goal, conversation=conversation)
+        proposed = (artifact_route(goal, contract.sources) or _source_copy_route(goal, contract)
+                    or maestro.analyze(goal, conversation=conversation))
         if proposed.get('empty_plan'):
             raise ValueError('O modelo não propôs nenhuma etapa; nada foi executado.')
         if proposed.get('error'):

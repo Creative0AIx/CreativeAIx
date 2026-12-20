@@ -78,8 +78,10 @@ class McpClientTests(unittest.TestCase):
             self.manager.call('fixture', 'write', {}, approved=True)
 
     def test_timeout_consumes_quota_and_disconnects_without_retry(self):
-        self.register(timeout=0.3)
+        self.register()
         self.manager.connect('fixture')
+        # Mede o prazo da chamada, sem incluir a inicialização do Python no Windows.
+        self.manager._servers['fixture']['timeout'] = 0.3
         start = time.monotonic()
         with self.assertRaises(McpError):
             self.manager.call('fixture', 'read', {'path': str(self.root / 'x.txt'), 'delay': True})

@@ -1,0 +1,34 @@
+{
+  "cases": 7,
+  "outcomes_passed": 7,
+  "human_rated_cases": 3,
+  "human_pending": [
+    "workbook",
+    "composed",
+    "clarification",
+    "cancel"
+  ],
+  "cost_usd": 0.016710000000000003,
+  "metered_api_calls": 4,
+  "model_call_attempts": 5,
+  "tool_admissions": 41,
+  "supporting_workbook_failure_ms": [
+    180282.1,
+    180520.2
+  ],
+  "postfix_workbook": {
+    "trials": 6,
+    "passed": 6,
+    "first_text_median_ms": 351.3,
+    "completion_median_ms": 452.75,
+    "completion_max_ms": 748.8,
+    "model_call_attempts": 0,
+    "cost_usd": 0.0
+  },
+  "limitations": [
+    "One live attempt per family; not a population estimate",
+    "Cases 5-7 operated by assistant through native UI",
+    "Discarding a dialog is not a negative human rating",
+    "Repeated 180-second workbook waits retained as product failures"
+  ]
+}

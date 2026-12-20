@@ -1,0 +1,7 @@
+{
+  "workspace_raw_digest": "b7051dfa3eb2fcbb540b800b8077f52e39e49f19b11891ff9b6205ed40cc9e36",
+  "validation_raw_digest": "518d49eab321cdda4fda82635f5a4d3213cb37e4fd7308303f5bb065c24a654a",
+  "normalized_workspace_digest": "45875cb4a42843725cf90c37c3f6d778eb0a788d797b3d273906ec2b225d620d",
+  "normalized_validation_digest": "45875cb4a42843725cf90c37c3f6d778eb0a788d797b3d273906ec2b225d620d",
+  "equal_after_crlf_normalization": true
+}

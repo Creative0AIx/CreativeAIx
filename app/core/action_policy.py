@@ -7,7 +7,7 @@ TOOLS = {
     'FILE': set(FIELDS) | {'wait'},
     'WEB': {'open_url', 'browser_task', 'browser_click', 'browser_read', 'web_goto', 'web_new_tab',
             'web_click', 'web_type', 'web_key', 'web_read', 'wait', 'wait_for_window', 'focus_window'},
-    'DESKTOP': {'app_search', 'open_app', 'app_type', 'blank_document', 'app_task', 'open_path', 'open_in_editor',
+    'DESKTOP': {'app_search', 'open_app', 'app_type', 'replace_document_literal', 'blank_document', 'app_task', 'open_path', 'open_in_editor',
                 'close_app', 'focus_window', 'type_text', 'hotkey', 'click', 'vision_click',
                 'vision_type', 'vision_analyze', 'vision_verify', 'uia_click',
                 'uia_type', 'wait', 'wait_for_window', 'wait_for_element', 'screenshot'},
@@ -28,6 +28,11 @@ def blocked_hotkey(keys) -> bool:
 def authorize(agent, task, action, params, *, file_scope=None):
     if action not in TOOLS.get(agent, set()):
         return f'Ferramenta {action} nao autorizada para {agent or "contexto ausente"}.'
+    if action == "replace_document_literal":
+        from core.chat_targets import replace_notepad
+        text = replace_notepad(task)
+        if text is None or params.get("text") != text:
+            return "A substituição exige o texto literal do pedido e uma aba da conversa."
     if action == 'create_source_report':
         from core.source_report import request
         source = request(task)
@@ -46,6 +51,11 @@ def authorize(agent, task, action, params, *, file_scope=None):
         return "Modo offline: a ferramenta depende de aplicação externa sem isolamento de rede."
     if action == 'hotkey' and blocked_hotkey((params or {}).get('keys')):
         return 'Atalho bloqueado: abre Executar/Iniciar/terminal, onde digitar executa comandos.'
+    if action == "create_empty_file":
+        from core.file_objective import parse_empty
+        selection = parse_empty(task)
+        if not selection or params not in [step["params"] for step in selection.steps()]:
+            return "Criação vazia exige nome e destino literais do pedido."
     if agent == 'FILE' and action != 'wait':
         from core.paths import is_network_path
         import os
