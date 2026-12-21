@@ -59,6 +59,13 @@ class Goal:
     @classmethod
     def parse(cls, task, roots=()):
         roots = tuple(map(str, roots))
+        from core.journal import Journal
+        if Journal.local_request(task):
+            return cls(task, "diary_local", "", "", ("authorized_note", "stable_version"), roots)
+        from core.web_research import cited_reference
+        reference = cited_reference(task)
+        if reference and (reference[3] or reference[1].casefold() == "leia"):
+            return cls(task, "cited_read", "", reference[3] or "", ("source", "answer"), roots)
         from core.chat_targets import literal_notepad, replace_notepad
         replacement = replace_notepad(task)
         if replacement is not None:
@@ -275,6 +282,13 @@ def assess(run, success, *, skipped=False, stop_reason=None):
     independent = independent and run._receipts == [receipt(row) for row in rows]
     goal = run.contract
     proven = False
+    if (ok and not rows and not run.dry_run and not skipped and goal.intent == "diary_local"
+            and goal.original == run.goal and getattr(run, "diary_receipt", None)):
+        verifier = getattr(run, "diary_verifier", None)
+        if callable(verifier) and verifier(run.diary_receipt):
+            proven = independent = True
+        else:
+            ok = False
     if (ok and not run.dry_run and not skipped and goal.intent == "notepad_literal"
             and goal.original == run.goal and run._receipts == [receipt(row) for row in rows]
             and [row.get("action") for row in meaningful] in (["app_search", "blank_document", "app_type"],
@@ -349,7 +363,7 @@ def assess(run, success, *, skipped=False, stop_reason=None):
         elif goal.intent == 'native_file':
             from core.native_workflows import proven_goal
             proven = proven_goal(run)
-    if goal.intent in ("domain_links", "compound_research", "notepad_literal", "notepad_replace") and ok and not run.dry_run and not proven:
+    if goal.intent in ("cited_read", "domain_links", "compound_research", "notepad_literal", "notepad_replace") and ok and not run.dry_run and not proven:
         independent = ok = False
         delivery_missing = True
     if (ok and run.document_reconciled and goal.intent == "document_workbook"

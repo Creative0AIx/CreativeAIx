@@ -835,11 +835,23 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             if external_plan is None and resume is None and not dry_run:
                 from core.brain import get_brain
                 # Avoid initializing the personal store for unrelated requests.
-                from core.lexicon import norm
-                if "diario" in norm(said) or "nota do dia" in norm(said):
-                    diary = get_brain().journal.local_answer(said)
+                from core.journal import Journal
+                if Journal.local_request(said):
+                    journal = get_brain().journal
+                    diary = journal.local_result(said, self.session.diary_reference)
                     if diary is not None:
-                        ok, message = diary
+                        ok, message, refs = diary
+                        if ok:
+                            self.session.diary_reference = list(refs)
+                            run.diary_receipt = refs
+                            run.diary_verifier = journal.verify_local_receipt
+                            # Save only a redacted local turn and versioned identity.
+                            self.session.add_turn("Consulta ao diário", "Consulta ao diário", "question", [], True,
+                                                  "Consulta local conferida.")
+                            self.session.save()
+                        else:
+                            self.session.diary_reference = []
+                            self.session.save()
                         entry["route"] = "diario_local"
                         entry["success"] = ok
                         if not ok:
@@ -1350,7 +1362,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 ws_snapshot = dict(self.engine.workspace)
                 authorized = said
                 if citation_plan and not citation_plan.get("needs_clarification") and agent_name == "WEB":
-                    authorized = citation_plan["subtasks"][0]["original_task"]
+                    authorized = citation_plan["subtasks"][-1]["original_task"]
                 self._arm_engine(run, agent_name, authorized, task_id, ledger, from_voice, dry_run,
                                  document_parent if not document_parent_missing else None, lambda: step_n)
 
@@ -1609,7 +1621,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             checked = assess(run, all_success, skipped=bool(skipped_steps))
             if all_success and not checked.success:
                 all_success = False
-                entry["error"] = turn["summary"] = entry.get("error") or "Entrega incompleta. Confira os arquivos e o destino solicitado antes de repetir."
+                if checked.outcome == "partial":
+                    run.partial_assessment = checked
+                entry["error"] = turn["summary"] = entry.get("error") or (
+                    "Entrega incompleta. Confira os arquivos e o destino solicitado antes de repetir."
+                    if run.contract.intent in {"file_selection", "deliver_artifact", "native_file"}
+                    else "Não consegui comprovar todos os requisitos do pedido.")
             if checked.outcome not in {"partial", "uncertain"}:
                 self._learn_from_run(task, subtasks, run, entry, all_success=all_success, skipped=bool(skipped_steps),
                                      learn_source=learn_source, records=all_records, task_id=task_id,
@@ -1623,7 +1640,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             self._emit("task_done", {
                 "msg": "Execucao concluida." if all_success else "Execucao concluida com falhas.",
                 "success": all_success,
-                **asdict(assess(run, all_success, skipped=bool(skipped_steps))),
+                **asdict(checked),
                 "steps": step_n,
                 "dry_run": dry_run,
                 "skills": plan.get("skills", []),
@@ -1669,9 +1686,18 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     entry.update(success=False, status="cancelled",
                                  error="parado: a tarefa ficou sem avançar" if idle else "cancelado pelo usuario")
                 outcome = assess(run, entry.get("success"), skipped=bool(skipped_steps), stop_reason=entry.get("status"))
+                # A failed objective must not erase a previously observed partial delivery.
+                if (outcome.outcome == "failed" and not entry.get("status")
+                        and getattr(run, "partial_assessment", None)):
+                    outcome = run.partial_assessment
                 entry.update(asdict(outcome))
                 from core.goal import project_delivery
                 delivery = project_delivery(run, outcome)
+                if run.contract.intent == "cited_read" and outcome.outcome == "partial":
+                    warning = "Não consegui verificar se a resposta atende a todo o pedido sobre a fonte citada."
+                    entry["error"] = warning
+                    entry["artifact_delivery_error"] = (str(turn.get("say") or "").strip() + "\n\n" + warning).strip()
+                    turn["summary"] = warning
                 if run.selection and outcome.outcome == "partial":
                     entry["artifact_delivery_error"] = turn["summary"] = (
                         "Não confirmei toda a seleção e os arquivos preservados. Confira a pasta antes de repetir.")
@@ -1687,7 +1713,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     delivery = "Substituí o texto da aba do Bloco de Notas confirmada na conversa e conferi o conteúdo final."
                 if run.contract.intent == "notepad_literal" and outcome.goal_verified:
                     delivery = ("Escrevi o texto solicitado em um documento em branco do Bloco de Notas. "
-                                "Conferi o conteúdo final e a identidade da aba.")
+                                "Conferi o conteúdo final e a identidade do editor.")
                 if entry.get("project_tests"):
                     from core.project_tests import MESSAGES
                     delivery = "Projeto gerado. " + MESSAGES[entry["project_tests"]]

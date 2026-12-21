@@ -284,7 +284,7 @@ class Journal:
         want = tokens(task)
         if explicit:
             want -= {"voce", "consegue", "pode", "poderia", "diario", "nota", "notas", "entrada", "leia", "ler", "qual", "foi", "hoje", "dia", "ontem",
-                     "anteontem", "escrevi", "mostre", "diga", "consulte", "meus", "minhas"}
+                     "anteontem", "escrevi", "mostre", "diga", "consulte", "meus", "minhas", "minha", "meu", "minha"}
             want = {word.removesuffix("s") if len(word) > 4 else word for word in want}
             if requested_day:
                 want -= set(requested_day.split("-"))
@@ -328,31 +328,82 @@ class Journal:
                 break
         return best
 
-    def local_answer(self, task: str):
-        """Literal daily diary queries. The caller displays the result locally."""
-        n = _fold(task)
-        if not re.match(r"^(?:(?:voce )?(?:pode|consegue|poderia) )?(?:leia|ler|mostre|qual|o que|me diga|consulte)\b", n) or not re.search(r"\b(?:diario|nota do dia)\b", n):
-            return None
+    @staticmethod
+    def local_request(task):
+        n = _fold(task).strip(" .!?")
         if re.search(r"\b(?:envie|publique|apague|edite|altere|exporte|salve|crie)\b", n):
             return None
+        if re.fullmatch(r"(?:leia|mostre|consulte)(?: novamente)? (?:a )?mesma nota(?: do diario)?(?: novamente)?", n):
+            return "reference", ""
+        title = re.fullmatch(r"(?:leia|ler|mostre|consulte) (?:a )?nota (?:chamada |intitulada )?(.+)", n)
+        if title and not re.search(r"\b(?:diario|hoje|ontem|dia)\b|[/\\:]", title[1]):
+            return "title", title[1].strip('"\u201c\u201d')
+        if (re.match(r"^(?:(?:voce )?(?:pode|consegue|poderia) )?(?:leia|ler|mostre|qual|o que|me diga|consulte)\b", n)
+                and re.search(r"\b(?:diario|nota do dia)\b", n)):
+            return "query", n
+        return None
+
+    @staticmethod
+    def _entry_receipt(entry):
+        import hashlib
+        return {"id": entry["id"], "version": entry.get("version", 1),
+                "digest": hashlib.sha256(json.dumps([entry.get("title", ""), entry.get("date", ""),
+                    entry.get("body", "")], ensure_ascii=False).encode()).hexdigest()}
+
+    def verify_local_receipt(self, refs):
+        if not refs or not self.available or not self.config()["use_in_brain"]:
+            return False
+        for ref in refs:
+            from core.resumable_reads import _plain_source
+            try:
+                path = self._file(ref["id"])
+                if not _plain_source(path) or path.stat().st_size > 2_000_000:
+                    return False
+                entry = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(entry, dict) or entry.get("id") != ref["id"]:
+                    return False
+            except (ValueError, OSError, TypeError, KeyError):
+                return False
+            if not entry or entry.get("private") or self._entry_receipt(entry) != ref:
+                return False
+        return True
+
+    def local_result(self, task, reference=()):
+        """Local-only result and versioned proof. The proof never contains the note body."""
+        request = self.local_request(task)
+        if request is None:
+            return None
         if not self.available:
-            return False, "O diário integrado está indisponível."
+            return False, "O diário integrado está indisponível.", ()
         if not self.config()["use_in_brain"]:
-            return False, "A opção Usar na Conversa do diário está desativada."
-        hits = self.recall(task, k=5)
-        if not hits:
-            return False, "Não encontrei uma entrada autorizada correspondente no diário integrado."
-        rows = []
-        for hit in hits:
-            entry = self.get(hit["id"])
-            if not entry or entry.get("private") or entry.get("version") != hit["version"]:
-                continue
-            body = entry.get("body", "")
-            rows.append(f"**{entry.get('title') or 'Sem título'}** ({entry.get('date')})\n\n{body[:12000]}"
-                        + ("\n\n[Texto limitado a 12.000 caracteres.]" if len(body) > 12000 else ""))
-        if not rows or not self.config()["use_in_brain"]:
-            return False, "O acesso ou a entrada mudou durante a consulta."
-        return True, "\n\n".join(rows)
+            return False, "A opção Usar na Conversa do diário está desativada.", ()
+        kind, key = request
+        if kind == "reference":
+            if not self.verify_local_receipt(reference):
+                return False, "A nota anterior não está mais confirmada. Informe o título ou a data da nota.", ()
+            entries = [self.get(ref["id"]) for ref in reference]
+        elif kind == "title":
+            entries = [e for e in self._entries() if not e.get("private") and _fold(e.get("title", "")).strip() == key]
+        else:
+            hits = self.recall(task, k=6)
+            entries = [self.get(hit["id"]) for hit in hits]
+            if any(not e or e.get("version") != hit["version"] for e, hit in zip(entries, hits)):
+                return False, "Uma entrada mudou durante a consulta. Tente novamente.", ()
+        if not entries:
+            return False, "Não encontrei uma entrada autorizada correspondente no diário integrado.", ()
+        if len(entries) != 1:
+            return False, "Encontrei mais de uma entrada correspondente. Informe o título ou a data exata da nota.", ()
+        if any(not e or e.get("private") or len(e.get("body", "")) > BODY_MAX for e in entries):
+            return False, "A entrada não está disponível para leitura.", ()
+        refs = tuple(self._entry_receipt(e) for e in entries)
+        if not self.verify_local_receipt(refs):
+            return False, "O acesso ou a entrada mudou durante a consulta.", ()
+        text = "\n\n".join(f"**{e.get('title') or 'Sem título'}** ({e.get('date')})\n\n{e.get('body', '')}" for e in entries)
+        return True, text, refs
+
+    def local_answer(self, task: str):
+        result = self.local_result(task)
+        return result[:2] if result else None
 
     def context_block(self, task: str, compact: bool = False, *, model=None) -> tuple[str, list[str]]:
         hits = self.recall(task, k=2 if compact else 3)

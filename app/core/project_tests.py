@@ -31,6 +31,19 @@ def required(task):
     return bool(re.search(r"\b(?:rode|execute|rodar|executar)\s+(?:os\s+)?(?:testes|unittest)\b", task, re.I))
 
 
+def _cleanup_container(cli, name, opts):
+    """Confirm removal of precisely the container created by this invocation."""
+    try:
+        result = subprocess.run(cli + ["rm", "-f", name], timeout=5,
+                                **{**opts, "stderr": subprocess.PIPE})
+        if result.returncode == 0:
+            return True
+        detail = result.stderr if isinstance(result.stderr, bytes) else b""
+        return detail.lower().strip().endswith(b"no such container: " + name.encode("ascii"))
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def run_tests(manifest, image, authorize, cancelled):
     from core.artifact_builder import validate_project
     files = validate_project(manifest)["files"]
@@ -71,15 +84,17 @@ def run_tests(manifest, image, authorize, cancelled):
                             return "cancelled"
                         try:
                             proc.wait(timeout=.5)
-                            return {0:"reported_pass", 1:"reported_failure", 2:"empty"}.get(proc.returncode, "error")
+                            status = {0:"reported_pass", 1:"reported_failure", 2:"empty"}.get(proc.returncode, "error")
+                            if status == "error" and not _cleanup_container(cli, name, opts):
+                                return "cleanup_unknown"
+                            return status
                         except subprocess.TimeoutExpired:
                             continue
                     return "timeout"
                 finally:
                     if proc.poll() is None:
                         proc.kill()
-                        cleanup = subprocess.run(cli + ["rm", "-f", name], timeout=5, **opts)
-                        if cleanup.returncode:
+                        if not _cleanup_container(cli, name, opts):
                             return "cleanup_unknown"
         except (OSError, subprocess.SubprocessError):
             return "error"

@@ -527,7 +527,9 @@ def analyze_documents(documents, request, infer, *, limits=None, should_stop=Non
     else:
         images = all_views
     progress("Compondo resposta com as evidências das fontes")
-    answer = infer(READ_SYSTEM + " Distinga fonte primária, opinião e oferta comercial. Para atualidade, "
+    answer = infer(READ_SYSTEM + " Respeite o formato e a extensão solicitados, inclusive a contagem de frases. "
+                   "A cobertura técnica será anexada separadamente. Omita banners e elementos sem relação com o pedido. "
+                   "Distinga fonte primária, opinião e oferta comercial. Para atualidade, "
                    "verifique a data de publicação ou revisão no conteúdo. date_claims são datas declaradas pela página; "
                    "se ausentes ou conflitantes, explicite isso. Data da coleta não prova atualidade. "
                    "Para cada fonte usada, identifique a informação concreta que sustenta a resposta ao pedido. "
@@ -709,30 +711,45 @@ def recall_sources(session, query="", url="", section=1):
 
 def cited_source_request(task, session):
     """Resolve an ordinal only against the most recent delivered answer with observed URLs."""
-    match = re.fullmatch(r"(?:abra|abre|abrir|acesse|leia) (?:a )?(primeira|segunda|terceira|quarta|quinta|sexta) fonte(?: que você citou| citada)?[.!]?",
+    match = cited_reference(task)
+    return _resolve_reference(match, session)
+
+
+def cited_reference(task):
+    return re.fullmatch(r"(abra|abre|abrir|acesse|leia) (?:a )?(primeira|segunda|terceira|quarta|quinta|sexta) fonte(?: que voc[eê] citou| citada)?(?: e ((?:explique|resuma|analise) [^\r\n]{1,220}))?[.!]?",
                          task.strip(), re.I)
+
+
+def _resolve_reference(match, session):
     if not match:
         return None
-    index = ("primeira", "segunda", "terceira", "quarta", "quinta", "sexta").index(match[1].lower())
+    index = ("primeira", "segunda", "terceira", "quarta", "quinta", "sexta").index(match[2].lower())
     observed = {s.get("url") for s in getattr(session, "web_sources", [])}
     for turn in reversed(getattr(session, "turns", [])):
         reply = getattr(turn, "reply", "") or ""
         # Use the first relevant delivered turn, preserving occurrence order.
-        urls = list(dict.fromkeys(url.rstrip(".,;") for url in re.findall(r"https?://[^\s<>()\[\]\"'\x60]+", reply)))
+        urls = list(dict.fromkeys(url.rstrip(".,;*") for url in re.findall(r"https?://[^\s<>()\[\]\"'\x60]+", reply)))
         if not urls:
             continue
-        urls = [url.rstrip(".,;") for url in urls]
-        if index < len(urls) and urls[index] in observed:
+        urls = [url for url in urls if url in observed]
+        if not urls:
+            break
+        if index < len(urls):
             url = urls[index]
             from core.web_read import literal_read_plan
-            if task.strip().casefold().startswith("leia"):
-                plan = literal_read_plan("Leia a página " + url)
+            request = "Abra " + url
+            open_step = {"agent": "WEB", "task": request, "original_task": request,
+                         "params": {"action_type": "open", "url": url}}
+            if match[1].casefold() == "leia" or match[3]:
+                read_request = "Leia a página " + url + (" e " + match[3] if match[3] else "")
+                plan = literal_read_plan(read_request)
                 if plan:
+                    if match[1].casefold() != "leia":
+                        plan["subtasks"].insert(0, open_step)
+                    plan["fast_path"] = "fonte_citada"
                     return plan
             else:
-                request = "Abra " + url
                 return {"analysis": "Abrir a fonte citada", "fast_path": "fonte_citada", "skills": [],
-                        "subtasks": [{"agent": "WEB", "task": request, "original_task": request,
-                                      "params": {"action_type": "open", "url": url}}]}
+                        "subtasks": [open_step]}
         break
     return {"needs_clarification": True, "question": "Não consegui vincular essa posição à lista de fontes apresentada. Qual link devo abrir?"}

@@ -20,6 +20,20 @@ def selected_tab(hwnd):
     except Exception:
         return None
 
+def _classic_editor(window):
+    """Only the single native Notepad edit control, never a search box or tabbed editor."""
+    import psutil
+    if window.class_name() != "Notepad" or window.descendants(control_type="TabItem"):
+        return None
+    pid = window.process_id()
+    if psutil.Process(pid).name().casefold() != "notepad.exe":
+        return None
+    edits = [item for item in window.descendants(control_type="Edit")
+             if item.is_visible() and item.class_name() == "Edit" and item.process_id() == pid
+             and item.element_info.automation_id == "15" and not item.element_info.element.CurrentIsPassword]
+    return edits[0] if len(edits) == 1 else None
+
+
 def document_state(hwnd):
     """Read the single visible document; no selection, input, or clipboard action."""
     if not hwnd:
@@ -29,12 +43,17 @@ def document_state(hwnd):
         from pywinauto import Application
         window = Application(backend="uia").connect(handle=hwnd, timeout=1).window(handle=hwnd)
         documents = [item for item in window.descendants(control_type="Document") if item.is_visible()]
-        if len(documents) != 1:
+        document = documents[0] if len(documents) == 1 else None
+        if not documents:
+            document = _classic_editor(window)
+        if document is None:
             return None
-        document = documents[0]
         raw = document.element_info.element
         pid = int(raw.CurrentProcessId)
-        text = document.iface_text.DocumentRange.GetText(12000)
+        text = (document.iface_text.DocumentRange.GetText(12000) if documents
+                else document.iface_value.CurrentValue)
+        if not isinstance(text, str) or len(text) >= 12000 or not raw.GetRuntimeId():
+            return None
         return {"pid": pid, "started": psutil.Process(pid).create_time(),
                 "runtime_id": list(raw.GetRuntimeId()), "tab": selected_tab(hwnd), "text": text}
     except Exception:

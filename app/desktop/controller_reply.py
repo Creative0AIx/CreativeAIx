@@ -46,6 +46,8 @@ class ReplyMixin:
     def _record_turn(self, said: str, task: str, turn: dict, entry: dict):
         """O pedido entra na conversa e a conversa e gravada JA, antes da resposta (que leva segundos):
         trocar de conversa nesse meio tempo nao pode apagar o pedido. Devolve (id da conversa, Turn)."""
+        if entry.get("success") is False and turn.pop("_step_summary", False):
+            turn["summary"] = turn["say"] = entry.get("error") or "Não consegui comprovar o objetivo completo."
         with self._session_lock:
             recorded = self.session.add_turn(said, task, turn["kind"], turn["agents"], entry.get("success"),
                                              turn["summary"] or entry.get("error") or "", turn.get("content", ""))

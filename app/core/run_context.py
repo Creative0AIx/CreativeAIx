@@ -220,6 +220,8 @@ class RunContext:
                         self.selection_expected = self.selection.prepare()
                     elif self.selection_expected is None:
                         raise ValueError("Inventário ausente.")
+                    if hasattr(self.selection, "check_step"):
+                        self.selection.check_step(steps[index], self.selection_expected)
                 except (ValueError, OSError) as error:
                     return dict(success=False, verified=False, status="rejected", effect_started=False,
                                 result=str(error), failure_reason=str(error))

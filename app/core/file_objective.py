@@ -43,30 +43,49 @@ class Selection:
         return [dict(step=i, action=a, params=p, description=d) for i, (a, p, d) in enumerate(ops, 1)]
 
     def inventory(self):
-        # Só arquivos locais pequenos em diretórios planos. Nenhum conteúdo é enviado ao modelo.
+        # Bounded tree inventory. Directory identities and file contents remain local.
         state = {}
         total = 0
-        for folder in (self.root, self.target):
+        queue = [self.root]
+        seen = 0
+        while queue:
+            folder = queue.pop()
             if not _plain_path(folder):
                 raise ValueError("Há um redirecionamento no caminho.")
-            if folder == self.target and not folder.exists():
-                continue
             for path in folder.iterdir():
-                if path == self.target and path.is_dir():
-                    continue
-                if not _plain_path(path) or not path.is_file():
-                    raise ValueError("Não posso comprovar a preservação de uma árvore complexa.")
-                total += path.stat().st_size
-                if len(state) >= 128 or total > 32 * 1024**2:
+                seen += 1
+                if seen > 128:
                     raise ValueError("Inventário acima do limite de verificação.")
-                digest = bounded_content(str(path))
-                if not digest:
-                    raise ValueError("Não foi possível conferir um arquivo.")
+                if not _plain_path(path):
+                    raise ValueError("Há um redirecionamento no caminho.")
                 identity = file_identity(str(path))
                 if identity is None:
                     raise ValueError("O inventário mudou durante a conferência.")
+                if path.is_dir():
+                    queue.append(path)
+                    if path != self.target:
+                        state[path] = ("directory", identity[1:4])
+                    continue
+                if not path.is_file():
+                    raise ValueError("Não posso comprovar a preservação de um item especial.")
+                total += identity[4]
+                if total > 32 * 1024**2:
+                    raise ValueError("Inventário acima do limite de verificação.")
+                digest = bounded_content(str(path))
+                if not digest or file_identity(str(path)) != identity:
+                    raise ValueError("O inventário mudou durante a conferência.")
                 state[path] = (digest, identity)
         return state
+
+    def check_step(self, step, expected):
+        if step["action"] != "move_file":
+            return
+        source = Path(step["params"]["source"])
+        destination = Path(step["params"]["destination"])
+        if (not _plain_path(source) or not _plain_path(destination)
+                or destination.exists() or not source.is_file()
+                or bounded_content(str(source)) != (expected.get(destination) or (None,))[0]):
+            raise ValueError("A origem selecionada mudou ou o destino ficou ocupado. Parei antes de mover.")
 
     def prepare(self):
         if not _plain_path(self.target) or not self.root.is_dir() or self.target.exists() == self.create:
@@ -75,10 +94,11 @@ class Selection:
             return {}
         expected = self.inventory()
         if self.extension:
-            actual = {p.name for p in expected if p.parent == self.root and p.suffix.casefold() == self.extension}
+            actual = {p.name for p in expected if p.parent == self.root and p.suffix.casefold() == self.extension and expected[p][0] != "directory"}
             if actual != set(self.files):
                 raise ValueError("A seleção por extensão mudou antes de escrever.")
-        if any(self.root / name not in expected for name in self.keep + self.files):
+        if any(self.root / name not in expected or expected[self.root / name][0] == "directory"
+               for name in self.keep + self.files):
             raise ValueError("Arquivo solicitado ausente.")
         for name in self.files:
             if self.target / name in expected:
@@ -169,7 +189,7 @@ def parse(task):
     if empty:
         return empty
     extension = re.fullmatch(
-        rf'em {_ROOT},? crie a subpasta {_DIR} e mova (?:para ela )?(?:somente|apenas) (?:os )?arquivos (?P<ext>\.[a-z0-9]{{1,8}})(?:,? preservando os demais(?: arquivos)?|\. não altere os demais arquivos)?[.]?',
+        rf'(?:em|na pasta) {_ROOT},? crie (?:a subpasta|uma subpasta|uma pasta chamada|a pasta chamada|uma pasta) {_DIR} e mova (?:para ela )?(?:somente|apenas) (?:os )?arquivos (?P<ext>\.[a-z0-9]{{1,8}})(?:,? preservando os demais(?: arquivos)?|\. não altere os demais arquivos)?[.]?',
         task.strip(), re.I)
     if extension:
         root = Path(extension["root"].strip())
@@ -203,7 +223,7 @@ def resolve_named(task, roots):
     A partial search never establishes uniqueness.
     """
     match = re.fullmatch(
-        r'(?:localize|encontre|procure) a pasta "?([\w ()-]+?)"?(?: no computador| (?:na|nos|em) (?:minha |meus )?(?P<scope>área de trabalho|area de trabalho|desktop|documentos|downloads))?(?:,? e |,\s*|\s+)crie a subpasta ([\w -]+?) e mova (?:para ela )?(?:somente|apenas) (?:os )?arquivos (\.[a-z0-9]{1,8})(?:,? preservando os demais(?: arquivos)?)?[.]?',
+        r'(?:(?:localize|encontre|procure) a pasta|na pasta) "?([\w ()-]+?)"?(?: no computador| (?:na|nos|em) (?:minha |meus )?(?P<scope>área de trabalho|area de trabalho|desktop|documentos|downloads))?(?:,? e |,\s*|\s+)crie (?:a subpasta|uma subpasta|uma pasta chamada|a pasta chamada|uma pasta) ([\w -]+?) e mova (?:para ela )?(?:somente|apenas) (?:os )?arquivos (\.[a-z0-9]{1,8})(?:,? preservando os demais(?: arquivos)?)?[.]?',
         task.strip(), re.I)
     if not match:
         return None
@@ -247,6 +267,10 @@ def resolve_named(task, roots):
             incomplete = True
     if incomplete or len(candidates) != 1:
         details = "\n".join(sorted(candidates)[:8]) or "Nenhuma correspondência no escopo pesquisado."
-        return None, ("Busca incompleta ou nome sem correspondência única. Informe o caminho exato.\n" + details)
+        if incomplete:
+            return None, "Busca incompleta. Informe o caminho exato da pasta."
+        if not candidates:
+            return None, details + " Informe outro escopo ou o caminho exato."
+        return None, "Encontrei pastas com o mesmo nome. Qual caminho devo usar?\n" + details
     path = next(iter(candidates))
     return f'Em "{path}" crie a subpasta "{destination}" e mova somente os arquivos {extension}, preservando os demais.', None

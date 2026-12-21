@@ -218,12 +218,23 @@ class ScientificMemory:
             stats = [summary[v] for v in (baseline, candidate)]
             complete = (stats[0]["cases"] == stats[1]["cases"] and all(
                 r["cases"] and r["valid"] == r["cases"] and not r["tool_failures"] for r in stats))
-            worse = complete and stats[1]["success_rate"] < stats[0]["success_rate"]
+            result_rows = run.get("results", [])
+            def pairs(version):
+                return {(r["case"], r.get("trial", 1)): r["status"] for r in result_rows if r.get("version") == version}
+            base, candidate_rows = pairs(baseline), pairs(candidate)
+            complete = complete and all(
+                sum(r.get("version") == v for r in result_rows) == summary[v]["cases"]
+                for v in (baseline, candidate))
+            complete = bool(complete and len(base) == stats[0]["cases"] and base.keys() == candidate_rows.keys())
+            regressions = sum(status == "passou" and candidate_rows.get(key) != "passou" for key, status in base.items())
+            improvements = sum(status != "passou" and candidate_rows.get(key) == "passou" for key, status in base.items())
+            worse = complete and (stats[1]["success_rate"] < stats[0]["success_rate"] or regressions > 0)
             self.add({"agent": hypothesis["agent"], "dataset_hash": hypothesis["dataset_hash"],
                       "hypothesis_fp": hypothesis["hypothesis_fp"], "candidate": candidate, "baseline": baseline,
                       "run": hypothesis["run"], "reserved_run": run["id"],
                       "reserved_dataset_hash": run["dataset_snapshot"]["hash"],
                       "rates": {v: summary[v]["success_rate"] for v in (baseline, candidate)},
+                      "paired_complete": complete, "regressions": regressions, "improvements": improvements,
                       "origin": "real", "result": "refutada" if worse else "inconclusiva",
                       "reasons": ["Avaliação reservada pareada; promoção depende da avaliação independente."]})
             break

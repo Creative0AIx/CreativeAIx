@@ -135,15 +135,30 @@ class ContinuityTests(unittest.TestCase):
                "dataset_snapshot":{"hash":"reserve"},"summary":{
                    "base":{"cases":2,"valid":2,"tool_failures":0,"success_rate":1.0},
                    "candidate":{"cases":2,"valid":2,"tool_failures":0,"success_rate":0.5}}}
+        row["results"] = [dict(case=case, trial=1, version=v,
+                               status="falhou" if v == "candidate" and case == "b" else "passou")
+                          for v in ("base", "candidate") for case in ("a", "b")]
         with patch.object(store,"entries",return_value=[hypothesis]), patch.object(store,"add") as add, \
              patch("core.lab._evaluation_digest",return_value="digest"):
             store.record_holdout(row)
             event = add.call_args.args[0]
             self.assertEqual(event["reserved_run"],"held")
             self.assertEqual(event["result"],"refutada")
-            lab._promotion_evidence = {}
+            self.assertTrue(event["paired_complete"])
+            row["summary"]["base"]["success_rate"] = 0.5
+            row["results"][0]["status"] = "falhou"
             store.record_holdout(row)
-            add.assert_called_once()
+            event = add.call_args.args[0]
+            self.assertEqual((event["regressions"], event["improvements"]), (1, 1))
+            self.assertEqual(event["result"], "refutada")
+            row["results"].pop()
+            store.record_holdout(row)
+            self.assertFalse(add.call_args.args[0]["paired_complete"])
+            self.assertEqual(add.call_args.args[0]["result"], "inconclusiva")
+            lab._promotion_evidence = {}
+            add.reset_mock()
+            store.record_holdout(row)
+            add.assert_not_called()
 
     def test_literal_names_and_count(self):
         with tempfile.TemporaryDirectory() as tmp:

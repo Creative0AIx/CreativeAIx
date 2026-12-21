@@ -102,6 +102,7 @@ class Session:
         self.files: list[str] = []      # arquivos que o assistente criou nesta conversa (mais recente por ultimo)
         self.local_file_sources: dict[str, list[str]] = {}
         self.web_sources: list[dict] = []
+        self.diary_reference: list[dict] = []
         self.legacy_file_history: bool = False
         self.custom_title: Optional[str] = None   # nome dado pelo usuario (Renomear)
         self.focus: Optional[str] = None      # "web" | "app:<key>" | "code" | "folder"
@@ -325,7 +326,7 @@ class Session:
                 "web": self.web, "apps": self.apps, "code": self.code, "folder": self.folder,
                 "files": self.files, "pending": self.pending, "custom_title": self.custom_title,
                 "local_file_sources": self.local_file_sources, 'legacy_file_history': self.legacy_file_history,
-                "web_sources": self.web_sources}
+                "web_sources": self.web_sources, "diary_reference": self.diary_reference}
 
     # ── conversas salvas (barra lateral) ──────────────────────────
     @staticmethod
@@ -373,6 +374,12 @@ class Session:
         self.files = list(data.get("files") or [])
         from core.web_research import remember_sources
         remember_sources(self, data.get("web_sources", []) if isinstance(data.get("web_sources"), list) else [])
+        refs = data.get("diary_reference", [])
+        if isinstance(refs, list) and len(refs) <= 1 and all(
+                isinstance(r, dict) and re.fullmatch(r"[a-f0-9]{12}", str(r.get("id", "")))
+                and type(r.get("version")) is int and r["version"] > 0
+                and re.fullmatch(r"[a-f0-9]{64}", str(r.get("digest", ""))) for r in refs):
+            self.diary_reference = refs
         sources = data.get('local_file_sources', {})
         # Estado legado sem inventário não concede autorização; concessões nunca são persistidas.
         self.local_file_sources = sources if isinstance(sources, dict) and len(sources) <= 1000 else {'invalid': ['invalid']}
