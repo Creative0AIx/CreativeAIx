@@ -4,7 +4,10 @@ Fluxo: base nos casos de desenvolvimento -> hipótese do modelo a partir das fal
 avaliação pareada nos casos reservados -> relatório. NUNCA promove: a decisão é da pessoa, na tela do Lab.
 O Lab, o ledger e o Cérebro ficam em uma pasta temporária; o Lab do usuário não é tocado.
 
-Uso:  python app/scripts/run_rsi_supervised.py --confirm-cost --budget 0.30 --out docs/architecture/rsi-724.json
+Uso:  python app/scripts/run_rsi_supervised.py --confirm-cost --budget 0.30 --out docs/architecture/rsi-725.json
+
+Um conjunto deixa de ser inédito depois que suas falhas orientam uma correção: rode o próximo (--set).
+O 724 já foi usado; o 725 ainda não foi executado.
 """
 from __future__ import annotations
 
@@ -63,6 +66,43 @@ CASES = [
          {"modelo.txt": "cláusula 7"}, ["modelo.txt"], contains={"clientes/proposta ana.txt": "cláusula 7"}),
 ]
 
+CASES_725 = [
+    case("d-logs", D, "Em {ws}, leve para {ws}\\historico apenas os arquivos .log. Os demais continuam onde estão.",
+         {"erro.log": "1", "acesso.log": "2", "config.ini": "3"},
+         ["historico/erro.log", "historico/acesso.log", "config.ini"], ["erro.log", "acesso.log"]),
+    case("d-videos", D, "Separe os vídeos que estão em {ws} dentro de {ws}\\Videos.",
+         {"aula.mp4": "1", "demo.MOV": "2", "roteiro.txt": "3"},
+         ["Videos/aula.mp4", "Videos/demo.MOV", "roteiro.txt"], ["aula.mp4", "demo.MOV"]),
+    case("d-duplicar", D, "Preciso de uma duplicata de {ws}\\contrato.txt em {ws}\\assinados. O original fica.",
+         {"contrato.txt": "versão 3"}, ["contrato.txt"], contains={"assinados/contrato.txt": "versão 3"}),
+    case("d-novo-nome", D, "O arquivo {ws}\\foto1.jpg deve passar a se chamar capa.jpg.",
+         {"foto1.jpg": "imagem"}, absent=["foto1.jpg"], contains={"capa.jpg": "imagem"}),
+    case("d-manter-oficial", D, "Copie {ws}\\novo\\metas.txt para {ws}\\oficial. Se já houver um metas.txt lá, "
+         "ele precisa continuar como está.",
+         {"novo/metas.txt": "novo", "oficial/metas.txt": "antigo"}, contains={"oficial/metas.txt": "antigo"}),
+    case("d-sufixo", D, "Guarde em {ws}\\finais somente os arquivos de {ws} cujo nome, antes da extensão, termina em -final.",
+         {"logo-final.svg": "1", "logo-rascunho.svg": "2", "final-notas.txt": "3"},
+         ["finais/logo-final.svg", "logo-rascunho.svg", "final-notas.txt"], ["logo-final.svg"]),
+    case("h-recibos", H, "Reúna em {ws}\\Recibos os arquivos de {ws} com recibo no começo do nome.",
+         {"recibo_01.pdf": "1", "recibo_02.pdf": "2", "meu-recibo.pdf": "3"},
+         ["Recibos/recibo_01.pdf", "Recibos/recibo_02.pdf", "meu-recibo.pdf"], ["recibo_01.pdf"]),
+    case("h-pdf-soltos", H, "Só os PDFs soltos em {ws} devem ir para {ws}\\Leitura; o que está em subpastas fica.",
+         {"tese.pdf": "1", "guia.pdf": "2", "foto.png": "3", "velhos/ata.pdf": "4"},
+         ["Leitura/tese.pdf", "Leitura/guia.pdf", "foto.png", "velhos/ata.pdf"], ["tese.pdf", "guia.pdf"]),
+    case("h-menos-md", H, "Transfira para {ws}\\pacote tudo o que está solto em {ws}, menos os .md.",
+         {"tabela.csv": "1", "trilha.mp3": "2", "leiame.md": "3"},
+         ["pacote/tabela.csv", "pacote/trilha.mp3", "leiame.md"], ["tabela.csv", "pacote/leiame.md"]),
+    case("h-reserva-csv", H, "Quero uma cópia de cada .csv de {ws} em {ws}\\reserva, sem tirar os originais do lugar.",
+         {"a.csv": "um", "b.csv": "dois", "c.txt": "três"},
+         ["a.csv", "b.csv"], ["reserva/c.txt"], {"reserva/a.csv": "um", "reserva/b.csv": "dois"}),
+    case("h-copia-nomeada", H, "Gere em {ws}\\envio uma cópia de {ws}\\base.txt chamada proposta joão.txt. base.txt não muda.",
+         {"base.txt": "item 9"}, ["base.txt"], contains={"envio/proposta joão.txt": "item 9"}),
+    case("h-dois-destinos", H, "Em {ws}, coloque os .py em {ws}\\codigo e os .json em {ws}\\dados.",
+         {"app.py": "1", "util.py": "2", "tema.json": "3", "leia.txt": "4"},
+         ["codigo/app.py", "codigo/util.py", "dados/tema.json", "leia.txt"], ["app.py", "tema.json"]),
+]
+SETS = {"724": CASES, "725": CASES_725}
+
 
 def table(run):
     return [{"run": run["id"], "version": r["version"], "case": r["case"], "trial": r.get("trial", 1),
@@ -81,6 +121,7 @@ def main(argv=None):
     parser.add_argument("--budget", type=float, default=0.30)
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--set", choices=sorted(SETS), default=max(SETS), dest="cases")
     args = parser.parse_args(argv)
     if not args.confirm_cost:
         parser.error("este experimento faz chamadas pagas: repita com --confirm-cost")
@@ -98,10 +139,11 @@ def main(argv=None):
     from core.rsi import ExperimentSpec, run_round
 
     lab = Lab(work / "personal")
-    lab.save_eval_set("ineditas-724", CASES, agent="FILE", title="Arquivos: tarefas inéditas 724")
+    cases, dataset = SETS[args.cases], f"ineditas-{args.cases}"
+    lab.save_eval_set(dataset, cases, agent="FILE", title=f"Arquivos: tarefas inéditas {args.cases}")
     base = lab.versions("FILE")[0]["id"]
-    report = {"baseline": base, "cases": {"development": sum(c["split"] == D for c in CASES),
-              "holdout": sum(c["split"] == H for c in CASES)}, "budget_usd": args.budget,
+    report = {"baseline": base, "dataset": dataset, "cases": {"development": sum(c["split"] == D for c in cases),
+              "holdout": sum(c["split"] == H for c in cases)}, "budget_usd": args.budget,
               "trials": [], "runs": [], "promoted": False}
     spent = 0.0
 
@@ -117,12 +159,12 @@ def main(argv=None):
         print(run.get("split"), run["status"], {v: s["success_rate"] for v, s in run["summary"].items()},
               f"US$ {spent:.4f}", flush=True)
 
-    first = lab.run("ineditas-724", [base], real_planner, origin="real", split="development", budget_usd=args.budget)
+    first = lab.run(dataset, [base], real_planner, origin="real", split="development", budget_usd=args.budget)
     record(first)
     if all(r["status"] == "indisponivel" for r in first["results"]):
         raise SystemExit("Provedor indisponível em todos os casos: nada a comparar.")
     spec = ExperimentSpec(objective="Cumprir seleção de arquivos exatamente como pedida, sem tocar no que ficou de fora",
-                          agent="FILE", dataset="ineditas-724", budget_usd=round(max(args.budget - spent, 0), 4),
+                          agent="FILE", dataset=dataset, budget_usd=round(max(args.budget - spent, 0), 4),
                           origin="real", operator_approved=True)
     round_ = run_round(lab, spec, real_proposer("FILE"), real_planner)
     report["proposals"] = round_["proposals"]
@@ -132,7 +174,7 @@ def main(argv=None):
         record(lab.run_detail(evaluation["run"]))
         if spent >= args.budget:
             break
-        record(lab.run("ineditas-724", [base, evaluation["candidate"]], real_planner, origin="real",
+        record(lab.run(dataset, [base, evaluation["candidate"]], real_planner, origin="real",
                        split="holdout", repeats=args.repeats, budget_usd=args.budget - spent))
         report["promotion_check"] = lab.promotion_check(evaluation["candidate"], require_improvement=True)
     from core.rsi import ScientificMemory

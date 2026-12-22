@@ -20,7 +20,7 @@ Adicionado:
 - Conferência de formato, extensão e termos pedidos na resposta, com no máximo uma reescrita (`app/core/response_constraints.py`).
 - Avaliação das fontes de pesquisa: trecho literal conferido na página, sinais de domínio e data, e julgamento do modelo identificado como tal (`app/core/source_editorial.py`).
 - Teste do executor isolado com Docker real e job `isolated-executor` na CI; chave `sandbox.python_image` documentada no `config.yaml`.
-- Experimento supervisionado do RSI com teto de custo (`app/scripts/run_rsi_supervised.py`). A candidata avaliada não foi promovida.
+- Experimento supervisionado do RSI com teto de custo (`app/scripts/run_rsi_supervised.py`). A candidata avaliada não foi promovida. Um segundo conjunto de tarefas (`--set 725`) está pronto e ainda não foi executado.
 
 Alterado:
 - Pesquisa sem pedido visual não captura telas, salvo em página com quase nenhum texto.
