@@ -99,4 +99,3 @@ Use abas descartáveis no Bloco de Notas.
 4. Volte à aba do passo 1 e repita. Esperado: o texto vira "bom dia", sem "por favor".
 
 Se a transcrição trouxer vírgulas ou outra redação, o pedido segue pelo planejador por modelo em vez do caminho direto; anote a frase transcrita.
-
