@@ -13,6 +13,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # Primeiro: é rápida e não pode ser pulada quando um passo mais lento falha.
+      - name: Ensure no secrets files are tracked
+        shell: bash
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$|\.pem$|\.key$'; then
+            echo "Sensitive file tracked"; exit 1
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -37,12 +44,6 @@ jobs:
           path: |
             app/memory/release-check.json
             app/memory/release-check/
-      - name: Ensure no secrets files are tracked
-        shell: bash
-        run: |
-          if git ls-files | grep -E '(^|/)\.env$|\.pem$|\.key$'; then
-            echo "Sensitive file tracked"; exit 1
-          fi
 
   ui:
     runs-on: windows-latest
