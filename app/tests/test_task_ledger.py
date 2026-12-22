@@ -188,7 +188,7 @@ class ControllerIntegration(unittest.TestCase):
     def run_task(self, results, ledger, cancel_at=None, retryable=False, action="wait", *,
                  goal="fazer", domain="DESKTOP", steps=None, execute_step=None, agent_plan=None,
                  subtasks=None, agents=None, context_factory=None, session_id=None, config=None, voice=False,
-                 learned=None, resolution=None, session_code=None):
+                 learned=None, resolution=None, session_code=None, tool_request=None):
         from desktop.controller import Controller
         from core.learned_plans import LearnedPlans
         # Casos negativos não podem herdar workflows ensinados por outro teste ou pelo perfil pessoal.
@@ -199,6 +199,7 @@ class ControllerIntegration(unittest.TestCase):
         c._run_id = 1
         c._tls = threading.local()
         c._tls.voice = voice
+        c._tls.tool_request = tool_request
         c._cancel_event = threading.Event()
         c._plan_gate = threading.Event()
         c._plan_ok, c._plan_token = False, ""

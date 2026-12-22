@@ -47,11 +47,13 @@ def keyboard_fallback(text: str) -> str:
 
 
 def _brain_hints(agent: str, goal: str) -> str:
-    """Playbooks, licoes e termos do Obsidian para os pilotos (so referencia; falha nunca bloqueia)."""
+    """Atalhos, playbook e skills para os pilotos (so referencia; falha nunca bloqueia)."""
     try:
         # Pilotos recebem apenas o catálogo distribuído. Notas pessoais ficam no planejamento.
+        from core.brain import factory_hints
         from core.skills import skills_for
-        return skills_for(agent, goal, compact=True)[0]
+        return "\n".join(part for part in (factory_hints(agent, goal),
+                                           skills_for(agent, goal, compact=True)[0]) if part)
     except Exception:
         return ""
 
@@ -533,7 +535,7 @@ class AutomationEngine(FileActions, WebActions):
             "create_folder":self._create_folder,"create_empty_file":self._create_empty_file,"delete_file":self._delete_file,
             "read_file":self._read_file,"write_file":self._write_file,"find_files":self._find_files,
             "open_app":self._app_search,"close_app":self._close_app,"focus_window":self._focus_window,
-            "open_in_editor":self._open_in_editor,
+            "open_in_editor":self._open_in_editor,"ext_code_task":self._ext_code_task,
             "run_command":self._run_command,"type_text":self._type_text,"hotkey":self._hotkey,
             "click":self._click,"screenshot":self._screenshot,"wait":self._wait,
             "vision_click":lambda p: self._vision_click(p, structured=True),"vision_type":self._vision_type,
@@ -1158,7 +1160,8 @@ class AutomationEngine(FileActions, WebActions):
         if self.dry_run: return f"[SIM] Piloto do navegador: {goal}"
         if not goal: return "❌ Objetivo vazio"
         try:
-            from core.browser_pilot import BrowserPilot, format_result
+            from core import persistence
+            from core.browser_pilot import MAX_SECONDS, MAX_TURNS, BrowserPilot, format_result
         except Exception as e:
             return f"⚠️ Piloto do navegador indisponível: {e}"
         hints = "" if p.get("read_only") else _brain_hints("WEB", goal)
@@ -1166,7 +1169,9 @@ class AutomationEngine(FileActions, WebActions):
                              should_stop=getattr(self, "should_stop", None),
                              on_progress=getattr(self, "on_progress", None),
                              authorize_ui=self._authorize_ui,
-                             request=getattr(self, "authorized_task", "") or "")
+                             request=getattr(self, "authorized_task", "") or "",
+                             persist=None if p.get("read_only") is True else
+                             persistence.configured(MAX_TURNS, MAX_SECONDS))
         if p.get("read_only") is True and p.get("research") is True:
             from core.web_research import run_research
             from core.web_read import literal_research_plan
@@ -1302,7 +1307,8 @@ class AutomationEngine(FileActions, WebActions):
         goal = p.get("goal", "")
         if self.dry_run: return f"[SIM] Piloto do app: {goal}"
         if not goal: return "❌ Objetivo vazio"
-        from core.app_pilot import AppPilot
+        from core import persistence
+        from core.app_pilot import MAX_SECONDS, MAX_TURNS, AppPilot
         from core.browser_pilot import format_result
         hwnd, title = p.get("hwnd"), p.get("title", "")
         if not hwnd and p.get("app"):
@@ -1319,7 +1325,8 @@ class AutomationEngine(FileActions, WebActions):
         pilot = AppPilot(vision_click=self._vision_click,
                          should_stop=getattr(self, "should_stop", None),
                          on_progress=getattr(self, "on_progress", None),
-                         authorize_ui=self._authorize_ui)
+                         authorize_ui=self._authorize_ui,
+                         persist=persistence.configured(MAX_TURNS, MAX_SECONDS))
         r = pilot.run(goal, hwnd, title, hints=_brain_hints("DESKTOP", goal))
         self.last_say = r.get("say", "")
         if r["status"] in ("needs_confirmation", "uncertain"):
@@ -1429,6 +1436,13 @@ class AutomationEngine(FileActions, WebActions):
         subprocess.Popen([exe, path], close_fds=True)
         time.sleep(1.5)
         return f"🧩 {os.path.basename(path.rstrip(os.sep)) or path} aberto no VS Code"
+
+    def _ext_code_task(self, p):
+        """Claude Code ou Codex trabalhando na pasta escolhida pela pessoa (core/coding_agents.py). O progresso
+        vai linha a linha para a tela e o registro; Parar e o atalho matam o processo (Job Object)."""
+        from core.coding_agents import run
+        return run(p.get("tool", ""), p.get("prompt", ""), p.get("folder", ""),
+                   on_progress=getattr(self, "on_progress", None), should_stop=getattr(self, "should_stop", None))
 
     def _vision_type(self, p, *, hwnd=None):
         desc, text = p.get("description",""), p.get("text","")

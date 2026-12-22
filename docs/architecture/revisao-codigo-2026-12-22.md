@@ -39,12 +39,21 @@ O que está fora do padrão:
 - `core` e `agents` dependem um do outro.
 - 59 funções têm 100 linhas ou mais; `desktop.controller._run_inner` tem 1085.
 
+## Depois da revisão, no mesmo dia
+
+- `/claude` e `/codex` foram religados a pedido (a revisão sugeria remover). Seguem desligados a opção de usar uma CLI
+  como cérebro de todo pedido e a proposta de código do modo Desenvolvedor.
+- Pilotos de tela persistentes (`core/persistence.py`), com pausa quando a pessoa pega o mouse na execução estendida.
+- Rotas sem modelo em `core/quick_routes.py`; playbooks e atalhos de fábrica de volta aos pilotos.
+- Medições: bancada offline de 29 para 30 de 41 pedidos resolvidos sem modelo; playbook encontrado em 14 de 16
+  pedidos de exemplo (3 antes); regra de criação no Maestro, com modelo real e duas rodadas, 12/14 para 14/14 pedidos
+  de criação sem pergunta e 8/8 pedidos vagos ainda perguntando (US$ 0,36). Amostras pequenas e escritas por quem fez a
+  mudança: servem de indício.
+
 ## Pendências
 
 Decisão do responsável:
 
-- Remover o caminho `/claude` e `/codex` desligado. `brain_planner.py` não tem quem o importe e chama funções que
-  não existem mais; `extcode_agent.py` e `ui/src/lib/slash.ts` também estão sem uso no app.
 - "Feche tudo" agora para com "Janela do atalho não confirmada". Antes mandava Alt+F4 para o que estivesse na
   frente. Manter a recusa ou definir quais janelas fechar.
 - Usar Haiku 5.5 só para localizar cliques.
@@ -55,8 +64,9 @@ Trabalho que falta:
 - Testar a voz com microfone real no app reiniciado (P1.5).
 - Pillow: a CI fica vermelha no `pip-audit` (CVE-2026-137940) até sair a versão corrigida.
 - Executar o conjunto 725 do RSI (cerca de US$ 0,30).
-- Pausar a tarefa quando a pessoa mexer o mouse.
 - Dividir `_run_inner` por etapa e inverter as dependências listadas acima.
+- Conferir num Office em português a criação de documento com outro já aberto: o app usa Ctrl+N, que ali é negrito.
+  O app recusa digitar se não vir o documento novo, então a falha esperada é a tarefa parar.
 - `retry_engine.py` (usado só pelo smoke) e um ramo morto em `file_agent.py` (`_last_audit`).
 
 Limites conhecidos:

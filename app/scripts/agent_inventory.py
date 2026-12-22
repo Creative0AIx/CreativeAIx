@@ -20,7 +20,7 @@ sys.path.insert(0, str(APP))
 DOC = APP.parent / "docs" / "architecture" / "agent-inventory.md"
 
 MODULES = {"CODE": "agents/code_agent.py", "DATA": "agents/data_agent.py", "FILE": "agents/file_agent.py",
-           "WEB": "agents/web_agent.py", "DESKTOP": "agents/desktop_agent.py"}
+           "WEB": "agents/web_agent.py", "DESKTOP": "agents/desktop_agent.py", "EXTCODE": "agents/extcode_agent.py"}
 WITHOUT_TOOLS = {
     "MAESTRO": ("agents/maestro.py", "Planeja: escolhe agentes e monta o DAG; não executa ação nenhuma."),
     "CHAT": ("agents/chat_agent.py", "Conversa e respostas; pode entregar o pedido ao Maestro, nunca executa."),
@@ -118,7 +118,10 @@ def render() -> str:
               '| --- | --- | --- | --- | --- |']
     for row in gaps:
         agent, action = row['agent'], row['action']
-        if agent == 'FILE':
+        if agent == 'EXTCODE':
+            resource = 'workspace, processo e diff; execução delegada'
+            proof = 'hashes iniciais → diff e testes funcionais independentes, recibo de custo e término'
+        elif agent == 'FILE':
             resource = 'caminho local e identidade; alteração de estado'
             proof = 'identidade anterior → arquivo/pasta/aplicativo observado no recurso correto'
         else:

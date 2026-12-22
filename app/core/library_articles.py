@@ -130,7 +130,9 @@ ARTICLES = {
             "O Maestro lê o pedido e monta o plano; cada etapa vai para um agente. O plano passa pelas políticas de aceite "
             "em código antes de rodar. Enviar, publicar, comprar, pagar e excluir pedem sua confirmação no executor, mesmo "
             "com o plano aprovado.",
-            "O Maestro encaminha o pedido aos agentes nativos. Claude e ChatGPT são opcionais em Conexões."]},
+            "O Maestro encaminha o pedido aos agentes nativos. Para um pedido específico, comece com /claude ou /codex: "
+            "a CLI da sua assinatura planeja, ou trabalha numa pasta que você escolher. Claude e ChatGPT também se "
+            "ligam em Conexões."]},
         {"h": "Erros comuns", "p": [
             "Agentes demais para tarefas simples; handoffs sem contrato, em que o próximo agente não sabe o que recebeu; e "
             "autorização escrita no prompt em vez de no código."]},

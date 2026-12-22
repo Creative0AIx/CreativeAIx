@@ -399,7 +399,7 @@ export function mockSocket(): SocketLike {
       }
       const method = String(msg.method);
       const args = (msg.params as unknown[]) ?? [];
-      if (method === "executeTask") simulate(String(args[0]), emit);
+      if (method === "executeTask" || method === "executeWithTool") simulate(String(args[0]), emit);
       const fn = METHODS[method];
       if ("id" in msg) void Promise.resolve(fn ? fn(args) : null).then((result) => reply({ jsonrpc: "2.0", id: msg.id, result }));
     },

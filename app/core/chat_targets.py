@@ -71,11 +71,23 @@ def known_destination(raw):
     return None
 
 
+# Forma curta do mesmo pedido: texto entre aspas e o Bloco de Notas dito na frase. Sem aspas o modelo compõe o texto;
+# qualquer palavra a mais ("... e salva", "agora ...") deixa o pedido com o modelo.
+_QUOTED = r"(?P<quote>['\"])(?P<body>(?:(?!(?P=quote))[^\r\n]){1,4000})(?P=quote)"
+_WRITE = r"(?:escreva|escreve|digite|digita) (?:o texto )?" + _QUOTED
+_SHORT_NOTEPAD = (
+    re.compile(r"(?:por favor,? )?(?:abra|abre|abrir) (?:o )?bloco de notas e " + _WRITE + r"(?: por favor)?[.!]?", re.I),
+    re.compile(r"(?:por favor,? )?" + _WRITE + r" no (?:bloco de notas|notepad)(?: por favor)?[.!]?", re.I),
+)
+
+
 def literal_notepad(text):
     match = re.fullmatch(
         r"(?:abra|abre|abrir|volte ao|volte para o) (?:o )?bloco de notas e (?:escreva|adicione|digite) (?:o )?texto "
         r"(?P<quote>['\"])(?P<body>[^\r\n]{1,4000}?)(?P=quote) (?:em|num) (?:um )?(?:novo )?documento em branco[.!]?",
         text.strip(), re.I)
+    for pattern in _SHORT_NOTEPAD:
+        match = match or pattern.fullmatch(text.strip())
     return match["body"] if match else None
 
 

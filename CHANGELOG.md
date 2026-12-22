@@ -14,6 +14,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Claude e Codex no chat, pilotos persistentes e menos chamadas de modelo
+
+- `/claude` e `/codex` voltam ao campo de pedido e ao MCP, usando a assinatura da própria CLI. O Codex recusava todo
+  pedido sem pasta (esquema de saída que o provedor não aceita): corrigido.
+- Os pilotos de tela seguem além de 12 ações/60 s (apps) e 14/75 s (navegador) enquanto a janela mostra algo novo, até
+  30 ações/240 s (`config.yaml` › `pilot`). Param se a tela deixar de mudar ou se a pessoa pegar o mouse.
+- Os pilotos voltam a receber os atalhos e o playbook da tarefa, só o conteúdo que vem com o app.
+- 11 playbooks novos (Explorador, Spotify, VS Code, Configurações, Paint, Gerenciador de Tarefas, Gmail, Mapas, Voos,
+  Formulários, renomear e limpar).
+- Escrever um texto entre aspas no Bloco de Notas não chama modelo. Comandos como "cria uma planilha de gastos" vão ao
+  planejador sem a chamada da conversa (`chat.direct_commands`).
+- O Maestro deixa de perguntar antes de criar algo novo sem detalhes de estilo.
+- Página de pesquisa não lida passa a mostrar o motivo mesmo quando o erro vem sem texto.
+
 ### Revisão do código ([relatório](docs/architecture/revisao-codigo-2026-12-22.md))
 
 Corrigido:

@@ -44,7 +44,7 @@ export type Reply = { ok?: boolean; error?: string } & Record<string, unknown>;
 export const call = (p: Promise<unknown>): Promise<Reply> =>
   p.then((r) => r as Reply).catch((e: Error) => ({ ok: false, error: e.message }) as Reply);
 
-export const AGENTS = ["MAESTRO", "WEB", "DESKTOP", "CODE", "DATA", "FILE"] as const;
+export const AGENTS = ["MAESTRO", "WEB", "DESKTOP", "CODE", "DATA", "FILE", "EXTCODE"] as const;
 export type Agent = (typeof AGENTS)[number];
 
 export const AGENT_LOOK: Record<string, { icon: IconName; color: string; name: string }> = {
@@ -54,6 +54,7 @@ export const AGENT_LOOK: Record<string, { icon: IconName; color: string; name: s
   CODE: { icon: "code", color: "#f59e0b", name: "Código" },
   DATA: { icon: "chart", color: "#22c55e", name: "Dados" },
   FILE: { icon: "folder", color: "#f97316", name: "Arquivos" },
+  EXTCODE: { icon: "terminal", color: "#94a3b8", name: "Claude / Codex" },
 };
 
 export const EFFORT_LABEL: Record<string, string> = { low: "Baixo", medium: "Médio", high: "Alto", max: "Máximo" };

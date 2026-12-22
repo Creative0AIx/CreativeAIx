@@ -5,7 +5,7 @@ tags: [agente, desktop]
 cssclasses: [agent-desktop]
 missao: "Operar aplicativos do Windows: Bloco de Notas, Word, Excel, Teams, WhatsApp, Outlook, Paint, Calculadora, Spotify."
 cor: "#FBBF24"
-playbooks: 5
+playbooks: 11
 skills: 3
 ---
 # Desktop Agent
@@ -40,6 +40,12 @@ skills: 3
 - [[Playbook - WhatsApp]]
 - [[Playbook - Word e Excel]]
 - [[Playbook - Utilitarios do Windows]]
+- [[Playbook - Explorador de Arquivos]]
+- [[Playbook - Spotify]]
+- [[Playbook - VS Code]]
+- [[Playbook - Configuracoes do Windows]]
+- [[Playbook - Paint]]
+- [[Playbook - Gerenciador de Tarefas]]
 
 ## Skills
 Aplicadas pelo agente só quando o pedido toca no assunto (até 3 por vez; ver [[Skills]]):

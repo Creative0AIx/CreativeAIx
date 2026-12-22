@@ -224,6 +224,15 @@ class EvidenceAndResearchTests(unittest.TestCase):
                     self.fail("Não pode abrir navegador no modo offline.")
             start.assert_not_called()
 
+    def test_an_error_without_text_still_says_why_the_page_was_not_read(self):
+        reader = Mock()
+        reader.__enter__ = Mock(return_value=reader)
+        reader.__exit__ = Mock(return_value=False)
+        reader.read.side_effect = TimeoutError()
+        with self.assertRaisesRegex(ValueError, "páginas de origem: TimeoutError"):
+            run_research("Leia fonte pública", urls=["https://example.com"], reader_factory=Mock(return_value=reader),
+                         infer=Mock())
+
     def test_multimodal_inference_does_not_inherit_or_authorize_private_file_history(self):
         from core import file_egress as egress
         from core.session import Session

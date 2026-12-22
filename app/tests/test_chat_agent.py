@@ -217,7 +217,8 @@ class PolicyAndPricingTests(unittest.TestCase):
                               "params": {"tool": "claude", "folder": str(APP.parent), "prompt": "analisar"}}]}
         check = validate_plan("Faça uma analise no codigo da plataforma em C:\\proj", plan)
         self.assertFalse(check.approved)
-        self.assertFalse(validate_plan("analise com o Codex", plan).approved)
+        self.assertEqual(check.violations[0]["policy"], "POL-011")
+        self.assertNotIn("POL-011", [v["policy"] for v in validate_plan("analise com o Codex", plan).violations])
 
     def test_new_models_have_their_own_price(self):
         from core.ai_client import estimate_cost

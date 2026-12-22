@@ -11,6 +11,7 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | CODE | `agents/code_agent.py` | 6 | 5 | 5 |
 | DATA | `agents/data_agent.py` | 3 | 2 | 2 |
 | DESKTOP | `agents/desktop_agent.py` | 23 | 17 | 0 |
+| EXTCODE | `agents/extcode_agent.py` | 2 | 1 | 0 |
 | FILE | `agents/file_agent.py` | 10 | 6 | 5 |
 | WEB | `agents/web_agent.py` | 13 | 9 | 0 |
 
@@ -59,6 +60,8 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | DESKTOP | `wait` | leitura | - | sim | roda de novo |
 | DESKTOP | `wait_for_element` | leitura | - | sim | roda de novo |
 | DESKTOP | `wait_for_window` | leitura | - | sim | roda de novo |
+| EXTCODE | `ext_code_task` | efeito | condicional (host) | não | só com recibo; senão revisão |
+| EXTCODE | `wait` | leitura | - | não | roda de novo |
 | FILE | `copy_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `create_empty_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `create_folder` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
@@ -85,7 +88,7 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 
 ## Lacunas conhecidas
 
-2 ações com efeito não têm verificador independente implementado; 25 têm observador condicional do host.
+2 ações com efeito não têm verificador independente implementado; 26 têm observador condicional do host.
 Para as ações sem verificador, a conferência é a do próprio
 executor ou a observação da interface (receptor, título, árvore UIA), não uma segunda leitura do
 estado final feita fora do handler.

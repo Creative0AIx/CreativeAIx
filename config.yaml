@@ -161,6 +161,7 @@ voice:
 chat:
   enabled: true
   direct_comments: true    # comentários independentes seguem ao chat sem chamada ao resolvedor
+  direct_commands: true    # "cria uma planilha de ..." vai ao planejador sem a chamada da conversa antes
   voice: true              # pedidos falados tambem (resposta curta, para ser lida em voz alta)
   web_search: true         # busca na web da Anthropic para fatos atuais, com fontes (US$ 0,01 por busca, max 5)
   max_tool_rounds: 12      # consultas (listar/ler/buscar) por resposta antes de parar e avisar
@@ -168,6 +169,12 @@ chat:
   vault_context: false    # opt-in adicional. Só notas elegíveis do vault de fábrica entram no chat.
   context_hybrid: false   # recupera conceitos locais e cita a origem dos trechos históricos
   context_input_tokens: 0 # 0 desliga; acima de zero conta a entrada pelo provedor antes de gerar
+
+# Pilotos de tela (navegador e apps): passado o limite curto (12 ações/60 s num app, 14/75 s no navegador), seguem
+# só enquanto a janela mostra algo novo e a pessoa não pegou o mouse. Cada ação extra é uma chamada de modelo.
+pilot:
+  max_turns: 30      # teto de ações; 0 volta ao limite curto
+  max_seconds: 240   # teto de tempo
 
 # Execucao das tarefas
 execution:
@@ -193,8 +200,23 @@ mcp:
   relay: true      # conexao de saida com o rele na Cloudflare (so depois de scripts/deploy_relay.py)
   generic_tools: true   # platform_read/platform_change; false = so ferramentas tipadas (exigido pelos diretorios)
 
+# Claude Code e Codex como agentes do app (core/coding_agents.py). Usam a sessao que voce ja fez nas
+# CLIs oficiais; o app nunca pede, le nem guarda chave ou token. Trabalham so na pasta de projeto
+# que voce cita no pedido, nunca na pasta do proprio Creative AIx.
 coding_agents:
+  timeout_s: 600           # tempo maximo de uma tarefa (ate 1800)
+  budget_usd: 2.0          # teto por tarefa passado ao Claude Code (--max-budget-usd)
+  check_session: true      # confere a sessao da CLI antes de comecar (sem sessao: explica como entrar)
   mcp: true                # liga o servidor MCP de leitura do app (mcp_server.py): Cerebro, tarefas e projetos
+  claude:
+    exe: ""                # "" = descobre (PATH, app Claude para Windows, ~/.local/bin)
+  codex:
+    exe: ""                # "" = descobre (PATH, app Codex para Windows)
+    reasoning_effort: low  # minimal | low | medium | high ("" = o do ~/.codex/config.toml). low: sites e
+                           # scripts saem bem mais rapido; suba para medium em tarefas de codigo dificeis
+  # Pastas onde voce liga explicitamente o acesso total (Claude sem --restricted; Codex sem sandbox).
+  # Perigoso: a CLI pode rodar comandos sem confirmar. Vazio = nunca.
+  full_access_projects: []
 
 # Testes de projetos gerados em contêiner Linux sem rede (Docker Desktop). python_image é o ID local da imagem:
 #   docker image inspect --format "{{.Id}}" python:3.11-slim

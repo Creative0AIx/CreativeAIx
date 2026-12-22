@@ -16,7 +16,7 @@ import re
 import json
 from dataclasses import dataclass, field
 
-KNOWN_AGENTS = {"DATA", "WEB", "CODE", "DESKTOP", "FILE"}
+KNOWN_AGENTS = {"DATA", "WEB", "CODE", "DESKTOP", "FILE", "EXTCODE"}
 
 # Pedido para o agente PRODUZIR texto (nao so abrir um app)
 _WRITE_VERBS = re.compile(
@@ -127,6 +127,15 @@ def validate_plan(task: str, plan: dict) -> Validation:
             v.add("POL-005", f"agente desconhecido '{agent}'", i)
             continue
 
+        # POL-011: Claude Code / Codex so entram quando a PESSOA os chama ("com o Claude", "/codex" no
+        # composer). Antes "analise o codigo desta pasta" caia no EXTCODE (unico agente que "trabalha num
+        # projeto") sem ninguem pedir, e falhava na pasta do proprio app.
+        if agent == "EXTCODE":
+            from core.coding_agents import tool_in
+            if not tool_in(task):
+                v.add("POL-011", "o pedido nao chama o Claude Code nem o Codex; use os agentes do app "
+                                 "(para so ler ou analisar arquivos, a conversa responde lendo as pastas)", i)
+                continue
 
         # POL-001 / POL-002: conteudo pedido precisa existir e nao pode ser eco do pedido
         app = (params.get("app") or "").lower()
@@ -210,7 +219,15 @@ def validate_steps(agent: str, subtask: dict, steps: list, task: str) -> Validat
             v.add('POL-008', error)
         return v
     if agent == 'EXTCODE':
-        v.add('POL-010', 'Agente externo removido')
+        # POL-010: o agente externo so recebe um passo ext_code_task, numa pasta existente escolhida pela
+        # pessoa e nunca na pasta do proprio app (a pasta vem do pedido, nao do modelo)
+        from core.coding_agents import folder_error
+        if len(steps) != 1 or steps[0].get('action') != 'ext_code_task':
+            v.add('POL-010', 'EXTCODE aceita um unico passo ext_code_task')
+            return v
+        error = folder_error(steps[0]['params'].get('folder'))
+        if error:
+            v.add('POL-010', error)
         return v
     if agent in ('WEB', 'DESKTOP') and any(s.get('action') in ('run_python', 'run_command', 'delete_file', 'pip_install') for s in steps):
         v.add('POL-008', 'ferramenta privilegiada fora do dominio do agente')

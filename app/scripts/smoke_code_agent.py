@@ -2942,9 +2942,14 @@ def test_round7_fluid_conversation(_scratch):
     # ── piloto: frase final pronta + limite de tempo ──────────────────
     import core.app_pilot as AP
     import core.browser_pilot as BP
+    from core import persistence
+    # Limite curto de cada piloto, o teto da execucao estendida (core/persistence.py) e os dois lacos conferindo-o
+    ceiling = persistence.configured(12, 60).max_seconds
     check("pilotos devolvem a frase para o usuario (say) e param apos o limite de tempo",
-          all('"say"' in m.SYSTEM and "deadline" in inspect.getsource(m) and m.MAX_SECONDS <= 75
-              for m in (AP, BP)))
+          ceiling <= 240 and bool(persistence.Persistence(12, 60).stop_reason(2, 61))
+          and bool(persistence.Persistence(12, 60, 30, ceiling).stop_reason(2, ceiling + 1))
+          and all('"say"' in m.SYSTEM and m.MAX_SECONDS <= 75 and "keep.max_seconds" in inspect.getsource(m)
+                  for m in (AP, BP)))
     ctl = Controller.__new__(Controller)
     out = []
     import desktop.controller as DC

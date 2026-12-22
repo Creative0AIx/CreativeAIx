@@ -5,7 +5,7 @@ tags: [agente, file]
 cssclasses: [agent-file]
 missao: "Inspecionar e operar arquivos com ferramentas declarativas e escopo validado."
 cor: "#FB923C"
-playbooks: 3
+playbooks: 4
 skills: 3
 ---
 # File Agent
@@ -37,6 +37,7 @@ skills: 3
 - [[Playbook - Organizar pasta por tipo]]
 - [[Playbook - Encontrar duplicados]]
 - [[Playbook - Backup e compactacao]]
+- [[Playbook - Renomear e limpar em lote]]
 
 ## Skills
 Aplicadas pelo agente só quando o pedido toca no assunto (até 3 por vez; ver [[Skills]]):

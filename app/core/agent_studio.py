@@ -22,7 +22,7 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
 
-AGENTS = ("MAESTRO", "WEB", "DESKTOP", "CODE", "DATA", "FILE")
+AGENTS = ("MAESTRO", "WEB", "DESKTOP", "CODE", "DATA", "FILE", "EXTCODE")
 
 # Arquivos que definem cada agente (relativos a app/). Lista fechada: a tela so le estes.
 AGENT_FILES = {
@@ -33,6 +33,7 @@ AGENT_FILES = {
              "agents/code_validators.py"],
     "DATA": ["agents/data_agent.py", "agents/artifact_planner.py", "core/artifact_builder.py"],
     "FILE": ["agents/file_agent.py", "core/file_contracts.py"],
+    "EXTCODE": ["agents/extcode_agent.py", "core/coding_agents.py"],
 }
 SHARED_FILES = ["agents/base_agent.py", "agents/subagents.py", "core/action_policy.py", "core/action_risk.py"]
 SOURCE_MAX_BYTES = 400_000

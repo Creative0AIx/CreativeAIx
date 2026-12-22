@@ -103,5 +103,33 @@ class FactoryVaultContext(unittest.TestCase):
         self.assertEqual(_excerpt(note, "receita de bolo"), "")
 
 
+class ScreenPilotHints(unittest.TestCase):
+    """Os pilotos clicam sem o planejador: recebem o playbook e os atalhos de fábrica, nunca a camada pessoal."""
+
+    def hints(self, personal, goal):
+        import core.brain as brain_module
+        from core.automation import _brain_hints
+        from core.brain import Brain
+        brain = Brain(vault_path=str(REPO / "vault"), personal_path=str(personal))
+        self.addCleanup(brain.store.close)
+        with patch.object(brain_module, "get_brain", return_value=brain), patch.object(brain_module, "_factory", None):
+            text = _brain_hints("DESKTOP", goal)
+            if brain_module._factory:
+                brain_module._factory[0].store.close()
+        return text
+
+    def test_factory_playbook_and_shortcuts_reach_the_pilot_without_personal_notes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            note = Path(folder) / "10 Agentes" / "Desktop" / "Playbook - Spotify.md"
+            note.parent.mkdir(parents=True)
+            note.write_text("---\ntipo: playbook\nagente: DESKTOP\nestado: curado\nkeywords: spotify musica pausar\n---\n"
+                            "## Caminho\nSEGREDO-PESSOAL\n", encoding="utf-8")
+            text = self.hints(folder, "pausar a música no spotify")
+        self.assertIn("Caminho conhecido (Spotify)", text)
+        self.assertIn("Ctrl+→", text)
+        self.assertNotIn("SEGREDO-PESSOAL", text)
+
+
 if __name__ == "__main__":
     unittest.main()

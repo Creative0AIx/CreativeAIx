@@ -5,7 +5,7 @@ tags: [agente, web]
 cssclasses: [agent-web]
 missao: "Pesquisar, navegar e ler a web. Entrega a informação (texto, URL) para os outros agentes."
 cor: "#38BDF8"
-playbooks: 4
+playbooks: 8
 skills: 3
 ---
 # Web Agent
@@ -39,6 +39,10 @@ skills: 3
 - [[Playbook - Pesquisa no YouTube]]
 - [[Playbook - Abrir site ou URL]]
 - [[Playbook - Ler e resumir pagina]]
+- [[Playbook - Gmail]]
+- [[Playbook - Mapas e rotas]]
+- [[Playbook - Voos e passagens]]
+- [[Playbook - Formularios em sites]]
 
 ## Skills
 Aplicadas pelo agente só quando o pedido toca no assunto (até 3 por vez; ver [[Skills]]):

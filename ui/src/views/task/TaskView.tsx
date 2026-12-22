@@ -80,7 +80,8 @@ const SUGGESTIONS: Array<{ icon: IconName; text: string }> = [
 export function startTask(raw: string, opts: ComposerOptions, heard?: string) {
   const text = raw.trim();
   dispatchTask({ type: "start", text, heard, dryRun: opts.dryRun, now: Date.now() });
-  void core().call("executeTask", text, opts.dryRun, opts.report);
+  if (opts.tool) void core().call("executeWithTool", text, opts.tool, opts.folder || "", opts.dryRun, opts.report);
+  else void core().call("executeTask", text, opts.dryRun, opts.report);
 }
 
 interface DevMode {

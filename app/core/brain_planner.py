@@ -79,10 +79,10 @@ def command(tool: str, exe: list, workdir: str) -> list:
         return [*exe, "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config",
                 "--no-session-persistence", "--json-schema", json.dumps(SCHEMA)]
     if tool == "codex":
-        schema = os.path.join(workdir, "plan.schema.json")
-        Path(schema).write_text(json.dumps(SCHEMA), encoding="utf-8")
+        # Sem --output-schema: a saída estrita da OpenAI exige "properties" em todo objeto, e "params" é livre.
+        # O formato vai em RULES, parse_output lê o JSON e external_plan.build valida como sempre.
         return [*exe, "exec", "--json", "--color", "never", "--skip-git-repo-check", "--cd", workdir,
-                "--sandbox", "read-only", "--output-schema", schema]
+                "--sandbox", "read-only"]
     raise BrainError("Diga com qual agente: Claude Code ou Codex.")
 
 

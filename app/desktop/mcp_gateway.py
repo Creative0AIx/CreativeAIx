@@ -32,7 +32,7 @@ WAIT_MAX_S = 100
 PARAM_PREVIEW = 600
 
 READ = frozenset({
-    "activitySummary", "agentProfile", "artifactPreview", "devCheck", "devDiff", "devList",
+    "activitySummary", "agentProfile", "artifactPreview", "codingAgentsCheck", "devCheck", "devDiff", "devList",
     "fileEgressStatus", "harnessGet", "harnessPanorama", "interruptedTasks", "labDataset", "labDiff", "labEvalSets",
     "labPromotionCheck", "connectionsStatus", "learnedPlans", "labReport", "labRunDetail", "labRuns", "labSkills", "labVersions", "libraryCatalog",
     "librarySearch", "libraryTopic", "mcpClients", "mcpConnectionTemplates", "providerModels", "providerStatus",
@@ -45,7 +45,7 @@ SENSITIVE = frozenset({
 })
 WRITE = frozenset({
     "brainCreate", "brainCreateFolder", "brainDelete", "brainRename", "brainRestore", "brainSave",
-    "creatorDiscard", "creatorPropose", "deleteConversation", "executeTask", "forceStop", "harnessPatch",
+    "creatorDiscard", "creatorPropose", "deleteConversation", "executeTask", "executeWithTool", "forceStop", "harnessPatch",
     "harnessRestore", "harnessSave", "journalDelete", "journalSave", "journalSummarize", "journalUseInBrain",
     "labArchive", "labCancel", "labCreateVariant", "labDraftRoute", "labFeedback", "labObserve", "labResearch",
     "labRun", "labTraining", "newSession", "openConversation", "renameConversation",
@@ -171,13 +171,18 @@ def _all_tools() -> list[dict]:
              "app planejam (usa a API configurada no app). Para você planejar sem custo no app, use agents_run_plan. "
              "Pede aprovação no app; revisões de plano e confirmações normais continuam valendo.",
              {"text": text, "wait_seconds": seconds}, ["text"], False),
+        tool("use_coding_agent", "Usar Claude Code ou Codex dentro do app",
+             "Pede ao app para usar o Claude Code ou o Codex numa pasta de projeto (nunca a pasta do próprio app), "
+             "com a sessão que a pessoa já fez nessas CLIs.",
+             {"agent": {"type": "string", "enum": ["claude", "codex"]}, "folder": text, "prompt": text,
+              "wait_seconds": seconds}, ["agent", "folder", "prompt"], False),
         tool("task_result", "Resultado das últimas tarefas",
              "Últimas execuções registradas no app (estado, erro, arquivos, custo, resposta). Com run_id (devolvido "
              "por run_task quando a tarefa ainda roda), traz só ela e espera até wait_seconds pelo fim.",
              {"limit": {"type": "integer", "minimum": 1, "maximum": 20},
               "run_id": {"type": "integer", "minimum": 1, "maximum": 1000000}, "wait_seconds": seconds}, [], True),
         tool("agents_catalog", "Catálogo dos agentes do app",
-             "Agentes do Creative AIx (FILE, DATA, CODE, WEB, DESKTOP), as ações que cada um executa, os "
+             "Agentes do Creative AIx (FILE, DATA, CODE, WEB, DESKTOP, EXTCODE), as ações que cada um executa, os "
              "parâmetros e os esquemas de planilha, documento e projeto. Use antes de agents_run_plan.",
              {}, [], True),
         tool("agents_run_plan", "Executar um plano com os agentes do app",
@@ -267,6 +272,14 @@ class Gateway:
             return self._invoke(method, params)
         if name == "run_task":
             return self._task(args["text"], args.get("wait_seconds", 0))
+        if name == "use_coding_agent":
+            # Vai direto ao agente EXTCODE como plano externo: sem Maestro nem modelo do app no caminho
+            tool = "Claude Code" if args["agent"] == "claude" else "Codex"
+            goal = f'Use o {tool} na pasta "{args["folder"]}" para: {args["prompt"]}'
+            return self._run_plan(goal, f"{tool} em {args['folder']}", [{
+                "agent": "EXTCODE", "task": goal, "steps": [{"action": "ext_code_task", "params": {
+                    "tool": args["agent"], "folder": args["folder"], "prompt": args["prompt"]}}]}],
+                args.get("wait_seconds", 0))
         if name == "agents_catalog":
             from core.external_plan import catalog
             return _fit(catalog())

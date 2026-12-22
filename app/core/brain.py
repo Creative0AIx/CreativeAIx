@@ -762,6 +762,27 @@ class Brain:
 
 
 _instance: Optional[Brain] = None
+_factory: Optional[tuple] = None     # (Brain só de fábrica, Lexicon só de fábrica)
+
+
+def factory_hints(agent: str, goal: str) -> str:
+    """O que vem com o app e ajuda a agir na tela: atalhos e nomes citados no pedido e o playbook da tarefa.
+    Para os pilotos, que clicam sem o planejador por perto. Nunca lê a camada pessoal."""
+    global _factory
+    brain = get_brain()
+    if not brain.enabled:
+        return ""
+    if _factory is None or _factory[0].root != brain.store.base:
+        from core.lexicon import Lexicon
+        _factory = (Brain(vault_path=str(brain.store.base)), Lexicon(vault=brain.store.base))
+    factory, words = _factory
+    blocks = []
+    terms = [t for t in words.relevant(goal, limit=40) if any(f"[{n}]" in t for n in AGENT_DICT)][:6]
+    if terms:
+        blocks.append("Atalhos e nomes citados no pedido:\n" + "\n".join(terms))
+    for ref in factory.find_references(goal, k=1, agent=agent, base_only=True):
+        blocks.append(f"Caminho conhecido ({ref['title'].removeprefix('Playbook - ')}):\n{ref['path']}")
+    return "\n".join(blocks)
 
 
 def get_brain() -> Brain:

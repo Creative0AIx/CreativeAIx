@@ -206,7 +206,8 @@ class BrowserPilot:
                  on_progress: Optional[Callable[[str], None]] = None,
                  max_turns: int = MAX_TURNS,
                  authorize_ui: Optional[Callable[..., str]] = None,
-                 request: str = ""):
+                 request: str = "", persist=None):
+        self.persist = persist          # core/persistence.Persistence; None = só o limite curto
         self.llm = llm or self._default_llm
         # Destinos de goto sem pergunta: sites citados pela pessoa (texto dela, nao o objetivo do modelo),
         # buscadores conhecidos e o endereco inicial. Outro site pode receber, na URL, dados lidos de uma aba
@@ -269,15 +270,21 @@ class BrowserPilot:
                     "result": "Nenhum navegador aberto e nenhum endereço inicial."}
 
         last_sig, repeats, confirmed = None, 0, False
-        deadline = time.time() + MAX_SECONDS
+        from core.persistence import TAKEOVER_SAY, Persistence
+        started = time.time()
         self._paused = 0.0       # tempo esperando a confirmacao da pessoa: nao conta no prazo
-        for turn in range(1, self.max_turns + 1):
+        keep = self.persist or Persistence(self.max_turns, MAX_SECONDS)
+
+        def elapsed() -> float:
+            return time.time() - started - getattr(self, "_paused", 0.0)
+
+        for turn in range(1, keep.max_turns + 2):
             if self.should_stop():
                 return {"ok": False, "status": "cancelled", "turns": turn - 1, "trail": trail,
                         "result": "Cancelado."}
-            if time.time() - getattr(self, "_paused", 0.0) > deadline:
+            if turn > keep.max_turns or elapsed() > keep.max_seconds:
                 return {"ok": False, "status": "fail", "turns": turn - 1, "trail": trail,
-                        "result": f"Passou de {MAX_SECONDS} s sem concluir; parei para não travar a conversa."}
+                        "result": keep.stop_reason(turn, elapsed())}
             snap = B.snapshot(win)
             if snap is None:
                 return {"ok": False, "status": "fail", "turns": turn - 1, "trail": trail,
@@ -285,10 +292,15 @@ class BrowserPilot:
             if snap.blocked:
                 return {"ok": False, "status": "ask_user", "turns": turn - 1, "trail": trail,
                         "result": snap.blocked}
+            page = snap.render()
+            keep.see((snap.url, page))
+            stalled = keep.stop_reason(turn, elapsed())
+            if stalled:
+                return {"ok": False, "status": "fail", "turns": turn - 1, "trail": trail, "result": stalled}
             user = (f"OBJETIVO: {goal}\n"
                     + (f"DICAS (caminhos que já funcionaram; use só se servirem):\n{hints}\n" if hints else "")
                     + "FEITO ATÉ AGORA:\n" + ("\n".join(history[-HISTORY_TURNS:]) or "(nada)")
-                    + f"\n\nTURNO {turn}/{self.max_turns}\nPÁGINA ATUAL:\n{snap.render()}")
+                    + f"\n\nTURNO {turn}/{keep.max_turns if turn > keep.turns else keep.turns}\nPÁGINA ATUAL:\n{page}")
             d = _parse(self.llm(SYSTEM, user))
             if d.get("action") == "__invalid__":
                 d = _parse(self.llm(SYSTEM, user + "\n\nSua resposta anterior nao era JSON valido. "
@@ -326,6 +338,9 @@ class BrowserPilot:
                                "Siga o objetivo nesta pagina ou conclua com done.")
                 confirmed = False
                 continue
+            if keep.person_took_over(turn, elapsed()):
+                return {"ok": False, "status": "ask_user", "turns": turn - 1, "trail": trail,
+                        "result": TAKEOVER_SAY, "say": TAKEOVER_SAY, "title": snap.title, "url": snap.url}
             try:
                 outcome, label = self._act(act, d, snap)
             except NeedsConfirmation as stop:
@@ -334,6 +349,7 @@ class BrowserPilot:
             except UncertainEffect as stop:
                 return {"ok": False, "status": "uncertain", "turns": turn, "trail": trail, "result": str(stop),
                         "title": snap.title, "url": snap.url, "say": str(stop)}
+            keep.acted()
             confirmed = "CONFERIDO" in outcome
             if act == "click" and trail.count(label) >= 1:
                 outcome += (" | ATENCAO: voce ja clicou neste MESMO elemento antes. Se o resultado "
@@ -342,7 +358,7 @@ class BrowserPilot:
             history.append(f"{label} (motivo: {reason}) -> {outcome}")
             trail.append(label)
 
-        return {"ok": False, "status": "fail", "turns": self.max_turns, "trail": trail,
+        return {"ok": False, "status": "fail", "turns": keep.max_turns, "trail": trail,
                 "result": f"Limite de {self.max_turns} ações atingido sem concluir."}
 
     # ── acoes ─────────────────────────────────────────────────────

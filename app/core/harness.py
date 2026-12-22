@@ -26,7 +26,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-AGENTS = ("MAESTRO", "WEB", "DESKTOP", "CODE", "DATA", "FILE")
+AGENTS = ("MAESTRO", "WEB", "DESKTOP", "CODE", "DATA", "FILE", "EXTCODE")
 TONES = ("natural", "direto", "detalhado", "amigavel", "formal")
 LENGTHS = ("curta", "media", "longa")
 RADII = ("suave", "reto", "redondo")
@@ -107,6 +107,17 @@ AGENT_INFO = {
         "examples": ["Organize por tipo os arquivos de Downloads", "Mova notas.txt para a pasta arquivo"],
         "quick": ["Nunca apague: mova para uma pasta de revisão.", "Mostre a lista antes de renomear em lote.",
                   "Use datas no formato AAAA-MM-DD."]},
+    "EXTCODE": {
+        "role": "Chama o Claude Code ou o Codex para trabalhar numa pasta de projeto que você escolhe.",
+        "does": ["Roda a CLI oficial, já conectada por você, só na pasta do projeto",
+                 "Mostra o andamento linha a linha e o resumo com os arquivos alterados",
+                 "Para no botão Parar; nunca mexe na pasta do próprio Creative AIx"],
+        "uses": "Sua sessão do Claude Code ou do Codex (o app nunca pede nem guarda chaves)",
+        "inputs": "O pedido, a pasta do projeto e a sessão que você já fez no Claude Code ou no Codex",
+        "limits": ["Só trabalha na pasta do projeto escolhida", "Abrir programas e sites vai para os agentes do computador", "Tem tempo máximo e teto de custo por tarefa"],
+        "examples": ["Crie um README no projeto loja com o Claude", "Peça ao Codex para corrigir os testes"],
+        "quick": ["Diga sempre a pasta do projeto.", "Peça um resumo curto do que mudou.",
+                  "Não instale dependências sem avisar."]},
 }
 
 DEFAULT = {

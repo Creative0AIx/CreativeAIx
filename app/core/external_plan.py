@@ -63,6 +63,9 @@ CATALOG: dict[str, dict[str, dict[str, str]]] = {
         "wait": {"seconds": "segundos"},
         "screenshot": {},
     },
+    "EXTCODE": {
+        "ext_code_task": {"tool": "claude | codex", "folder": "pasta do projeto", "prompt": "o que fazer"},
+    },
 }
 
 

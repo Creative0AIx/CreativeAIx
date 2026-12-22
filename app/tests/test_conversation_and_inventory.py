@@ -81,7 +81,7 @@ class AgentInventoryTests(unittest.TestCase):
 
     def test_offline_column_comes_from_the_real_policy(self):
         rows = {(r["agent"], r["action"]): r for r in agent_inventory.rows()}
-        self.assertNotIn(("EXTCODE", "ext_code_task"), rows)
+        self.assertEqual(rows[("EXTCODE", "ext_code_task")]["offline"], "não")
         self.assertEqual(rows[("WEB", "browser_read")]["offline"], "sim")
         self.assertEqual(rows[("CODE", "create_project")]["offline"], "sim")
 

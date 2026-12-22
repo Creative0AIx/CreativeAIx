@@ -690,7 +690,8 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
                 failures.append({"url": target["url"], "reason": "Prazo de coleta atingido."})
                 break
             except Exception as error:
-                failures.append({"url": target["url"], "reason": str(error)[:240]})
+                # Há erros sem texto (ex.: TimeoutError()): o tipo é o que sobra para a pessoa entender
+                failures.append({"url": target["url"], "reason": str(error)[:240] or type(error).__name__})
     if not documents:
         raise ValueError("Não consegui ler as páginas de origem: " + "; ".join(f["reason"] for f in failures))
     count = re.search(r"\b(\d{1,3}|dois|duas|três|tres|quatro|cinco)\s+(?:links|fontes|páginas|paginas|referências)\b", request, re.I)

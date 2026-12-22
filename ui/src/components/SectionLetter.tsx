@@ -3,7 +3,7 @@ import type { Page } from "../App";
 import { Button, IconButton } from "./ui";
 
 const LETTERS: Record<Page, string[]> = {
-  task: ["Escreva ou fale o que precisa. Acompanhe o plano, os passos e os arquivos gerados na conversa."],
+  task: ["Escreva ou fale o que precisa. Acompanhe o plano, os passos e os arquivos gerados na conversa.", "Use /claude ou /codex na caixa de mensagem para trabalhar em uma pasta de projeto."],
   history: ["Reveja o resultado, as etapas e os arquivos de tarefas anteriores."],
   activity: ["Acompanhe a execução atual, pendências e o uso dos agentes ao longo do tempo."],
   brain: ["Clique em uma pasta no fim de um ramo para avançar. Use as setas para percorrer todos os ramos ou a busca para ir direto à nota.", "Use Mapa para ver ligações entre notas. Você pode editar sua própria cópia das notas de fábrica."],

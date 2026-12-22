@@ -19,6 +19,7 @@ from typing import Callable, Optional
 from core import browser_uia as B
 from core.action_risk import NeedsConfirmation
 from core.browser_pilot import _parse, _paste
+from core.persistence import TAKEOVER_SAY, Persistence
 from core.step_runtime import UncertainEffect
 
 MAX_TURNS = 12
@@ -126,7 +127,9 @@ class AppPilot:
                  should_stop: Optional[Callable[[], bool]] = None,
                  on_progress: Optional[Callable[[str], None]] = None,
                  max_turns: int = MAX_TURNS,
-                 authorize_ui: Optional[Callable[..., str]] = None):
+                 authorize_ui: Optional[Callable[..., str]] = None,
+                 persist: Optional[Persistence] = None):
+        self.persist = persist
         self.llm = llm or self._default_llm
         # Porta de efeito (core/action_risk.py): '' segue; texto = parar e perguntar
         self.authorize_ui = authorize_ui
@@ -151,14 +154,19 @@ class AppPilot:
             return {"ok": False, "status": "fail", "turns": 0, "trail": trail,
                     "result": f"A janela \"{title[:50]}\" foi fechada."}
         last_sig, repeats = None, 0
-        deadline = time.time() + MAX_SECONDS
+        started = time.time()
         self._paused = 0.0       # tempo esperando a confirmacao da pessoa: nao conta no prazo
-        for turn in range(1, self.max_turns + 1):
+        keep = self.persist or Persistence(self.max_turns, MAX_SECONDS)
+
+        def elapsed() -> float:
+            return time.time() - started - getattr(self, "_paused", 0.0)
+
+        for turn in range(1, keep.max_turns + 2):
             if self.should_stop():
                 return {"ok": False, "status": "cancelled", "turns": turn - 1, "trail": trail, "result": "Cancelado."}
-            if time.time() - getattr(self, "_paused", 0.0) > deadline:
+            if turn > keep.max_turns or elapsed() > keep.max_seconds:
                 return {"ok": False, "status": "fail", "turns": turn - 1, "trail": trail,
-                        "result": f"Passou de {MAX_SECONDS} s sem concluir; parei para não travar a conversa."}
+                        "result": keep.stop_reason(turn, elapsed())}
             from core.automation import _bring_to_front, _is_front
             if not _bring_to_front(hwnd) or not _is_front(hwnd):
                 if _window_gone(hwnd):
@@ -176,10 +184,14 @@ class AppPilot:
             page = snap.render().replace("PAGINA VISIVEL", "JANELA VISIVEL").replace("URL: \n", "")
             if not snap.elements:
                 page += "\n(o app quase não expõe elementos: use vision_click descrevendo o alvo)"
+            keep.see(page)
+            stalled = keep.stop_reason(turn, elapsed())
+            if stalled:
+                return {"ok": False, "status": "fail", "turns": turn - 1, "trail": trail, "result": stalled}
             user = (f"OBJETIVO: {goal}\n"
                     + (f"DO SEGUNDO CÉREBRO (referência; use só se servir):\n{hints}\n" if hints else "")
                     + "FEITO ATÉ AGORA:\n" + ("\n".join(history[-HISTORY_TURNS:]) or "(nada)")
-                    + f"\n\nTURNO {turn}/{self.max_turns}\n{page}")
+                    + f"\n\nTURNO {turn}/{keep.max_turns if turn > keep.turns else keep.turns}\n{page}")
             d = _parse(self.llm(SYSTEM, user))
             if d.get("action") == "__invalid__":
                 d = _parse(self.llm(SYSTEM, user + "\n\nResponda APENAS o objeto JSON de UMA acao."))
@@ -201,6 +213,9 @@ class AppPilot:
             if repeats >= 2:
                 history.append(f"{act} repetido sem efeito — escolha outro caminho")
                 continue
+            if keep.person_took_over(turn, elapsed()):
+                return {"ok": False, "status": "ask_user", "turns": turn - 1, "trail": trail,
+                        "result": TAKEOVER_SAY, "say": TAKEOVER_SAY}
             try:
                 outcome, label = self._act(act, d, snap, win, view)
             except NeedsConfirmation as stop:
@@ -209,11 +224,10 @@ class AppPilot:
             except UncertainEffect as stop:
                 return {"ok": False, "status": "uncertain", "turns": turn, "trail": trail,
                         "result": str(stop), "say": str(stop)}
+            keep.acted()
             self.on_progress(f"[{snap.title[:30]}] {label} — {outcome}" + (f" ({reason})" if reason else ""))
             history.append(f"{label} (motivo: {reason}) -> {outcome}")
             trail.append(label)
-        return {"ok": False, "status": "fail", "turns": self.max_turns, "trail": trail,
-                "result": f"Limite de {self.max_turns} ações atingido sem concluir."}
 
     def _check(self, act: str, label: str, submit: bool = False, key: str = "", *, target=None) -> bool:
         if self.authorize_ui is None:

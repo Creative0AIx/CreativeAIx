@@ -92,6 +92,11 @@ def catalog(model: str) -> list[Capability]:
                            "executar_no_computador"))
     rows.append(Capability("computador", "abrir programas e sites, operar janelas e o navegador", AVAILABLE,
                            "executar_no_computador (ações sensíveis pedem confirmação)"))
+    for tool, label in (("claude", "Claude Code"), ("codex", "Codex")):
+        found = _cli(tool)
+        rows.append(Capability(f"cli_{tool}", f"programar com o {label} (quando a pessoa pede pelo nome)",
+                               AVAILABLE if found else NOT_CONFIGURED, "executar_no_computador" if found else "",
+                               "" if found else f"{label} não encontrado neste computador"))
     rows.append(Capability("voz", "ouvir e falar (microfone e voz)",
                            AVAILABLE if _installed("faster_whisper") else NOT_CONFIGURED, "modo voz do app",
                            "" if _installed("faster_whisper") else "reconhecimento de fala não instalado"))

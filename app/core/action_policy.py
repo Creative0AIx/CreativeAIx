@@ -11,6 +11,8 @@ TOOLS = {
                 'close_app', 'focus_window', 'type_text', 'hotkey', 'click', 'vision_click',
                 'vision_type', 'vision_analyze', 'vision_verify', 'uia_click',
                 'uia_type', 'wait', 'wait_for_window', 'wait_for_element', 'screenshot'},
+    # Claude Code / Codex numa pasta escolhida pela pessoa (core/coding_agents.py)
+    'EXTCODE': {'ext_code_task', 'wait'},
 }
 
 
@@ -66,4 +68,7 @@ def authorize(agent, task, action, params, *, file_scope=None):
         roots = request_roots(task) if file_scope is None else file_scope
         allow_delete = file_scope is None and _has_explicit_confirmation(task)
         return validate([{'action': action, 'params': params}], roots, allow_delete)
+    if action == 'ext_code_task':
+        from core.coding_agents import folder_error
+        return folder_error((params or {}).get('folder'))
     return ''

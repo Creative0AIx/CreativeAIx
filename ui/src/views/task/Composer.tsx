@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { ModelPicker } from "./ModelPicker";
 import { Hint, Icon, IconButton, TogglePill } from "../../components/ui";
 import { cn } from "../../lib/cn";
 import { useVoice } from "../../lib/stores";
-import { core, inApp, pickFiles } from "../../lib/host";
+import { core, inApp, pickFiles, pickFolder } from "../../lib/host";
+import { parseSlash, SLASH_COMMANDS, slashMatches, toolName, type SlashTool } from "../../lib/slash";
 import { AttachmentError, messageWithAttachments } from "../../lib/messageAttachments";
 
 // Editor da memoria dos agentes (o mesmo do Lab), carregado so quando a pessoa abre: nao pesa na conversa
@@ -13,6 +14,8 @@ const AgentMemoryDialog = lazy(() => import("../lab/AgentMemoryDialog"));
 // Caixa de pedido. Enter envia, Shift+Enter quebra linha. Microfone grava e envia como mensagem de audio;
 // "Conversa" deixa o microfone aberto. Simular e Relatorio vao junto do pedido.
 //
+// "/claude" e "/codex" chamam o Claude Code ou o Codex so para este pedido. Com a ferramenta escolhida, a
+// bandeja de cima pede a pasta do projeto; sem ela, a bandeja de baixo mostra as ferramentas disponiveis.
 // As bandejas deslizam por tras da caixa (referencia: o composer que troca a faixa de baixo pela de cima).
 
 // Modo de aprovacao de efeitos sensiveis (config.yaml > execution.authorization), lido uma vez.
@@ -49,6 +52,10 @@ const AUTH: Record<AuthMode, { icon: "hand" | "shield" | "eye"; label: string; h
 export interface ComposerOptions {
   dryRun: boolean;
   report: boolean;
+  /** /claude ou /codex: vai à parte do texto (o pedido aparece como foi digitado). Sem pasta, a CLI planeja
+   *  com os agentes do app; com pasta, trabalha no projeto. */
+  tool?: SlashTool | null;
+  folder?: string;
 }
 
 const baseName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
@@ -73,7 +80,10 @@ export function Composer({
   const [text, setText] = useState("");
   const [dryRun, setDryRun] = useState(false);
   const [report, setReport] = useState(false);
+  const [tool, setTool] = useState<SlashTool | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [folder, setFolder] = useState("");
+  const [menuIndex, setMenuIndex] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const voice = useVoice();
   const recording = voice.state === "recording";
@@ -86,10 +96,13 @@ export function Composer({
   const [recSeconds, setRecSeconds] = useState(0);
   const [attachments, setAttachments] = useState<string[]>([]);
   const [auth, setAuth] = useState<AuthMode | null>(null);
+  const matches = useMemo(() => (tool ? [] : slashMatches(text)), [text, tool]);
+  const menuOpen = matches.length > 0;
 
   useEffect(() => {
     if (!compact) void loadAuth().then(setAuth);
   }, [compact]);
+  useEffect(() => setMenuIndex(0), [matches.length]);
 
   const addFiles = (paths: string[]) => {
     if (sendingRef.current) return;
@@ -123,11 +136,39 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
 
+  /** Texto digitado: "/codex " no inicio vira a ficha da ferramenta e sai do texto. */
   function onText(value: string) {
     if (sendingRef.current) return;
     setSendError("");
+    const parsed = compact ? null : parseSlash(value);
+    if (parsed && /\s/.test(value.slice(parsed.tool.length + 1, parsed.tool.length + 2))) {
+      setTool(parsed.tool);
+      setText(parsed.rest);
+      return;
+    }
     setText(value);
   }
+
+  const chooseTool = (t: SlashTool) => {
+    if (sendingRef.current) return;
+    setTool(t);
+    setText((cur) => (slashMatches(cur).length ? "" : cur));
+    requestAnimationFrame(() => input.current?.focus());
+  };
+
+  const clearTool = () => {
+    if (sendingRef.current) return;
+    setTool(null);
+    setFolder("");
+    input.current?.focus();
+  };
+
+  const askFolder = async () => {
+    if (sendingRef.current) return;
+    const picked = await pickFolder().catch(() => "");
+    if (picked) setFolder(picked);
+    input.current?.focus();
+  };
 
   const send = async () => {
     if (!canSend || sendingRef.current) return;
@@ -137,9 +178,11 @@ export function Composer({
     try {
       const t = await messageWithAttachments(text.trim(), attachments,
         (paths) => core().call("attachFiles", JSON.stringify(paths)));
-      await onSubmit(t, { dryRun, report });
+      await onSubmit(t, { dryRun, report, tool, folder: tool ? folder : "" });
       setAttachments([]);
       setText("");
+      // A ferramenta vale só para este pedido; a pasta continua disponível para o próximo.
+      setTool(null);
     } catch (error) {
       setSendError(error instanceof AttachmentError ? error.message : "Não foi possível enviar o pedido. Tente novamente.");
     } finally {
@@ -149,6 +192,29 @@ export function Composer({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (menuOpen) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setMenuIndex((i) => (i + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        const pick = matches[menuIndex] ?? matches[0];
+        if (pick) chooseTool(pick.tool);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setText("");
+        return;
+      }
+    }
+    if (e.key === "Backspace" && tool && !text && e.currentTarget.selectionStart === 0) {
+      e.preventDefault();
+      clearTool();
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void send();
@@ -161,6 +227,68 @@ export function Composer({
   // @container: os rotulos encolhem pela largura da propria caixa (com a barra lateral aberta a janela engana)
   return (
     <div className="@container relative" data-wallpaper-safe>
+      {/* Bandeja de cima: pasta do projeto (so com /claude ou /codex) */}
+      {full && (
+        <div className="tray" data-open={!!tool} aria-hidden={!tool}>
+          <div className="tray-inner">
+            <div className="composer-tray -mb-5 flex h-[54px] items-start gap-2 rounded-t-composer px-4 pt-2.5 text-[13px]">
+              <button
+                type="button"
+                tabIndex={tool ? 0 : -1}
+                onClick={() => void askFolder()}
+                className="press motion-fast flex min-w-0 items-center gap-2 rounded-full px-1.5 py-0.5 text-fg-muted transition-colors hover:text-fg"
+              >
+                <Icon name="folder" size={15} className="shrink-0 text-accent-ink" />
+                <span className="truncate">{folder ? baseName(folder) : "Selecionar projeto"}</span>
+              </button>
+              {folder ? (
+                <>
+                  <span className="hidden min-w-0 truncate text-xs leading-6 text-fg-subtle @lg:block" title={folder}>
+                    {folder}
+                  </span>
+                  <button type="button" tabIndex={tool ? 0 : -1} aria-label="Tirar a pasta do projeto"
+                    onClick={() => setFolder("")}
+                    className="grid size-6 shrink-0 place-items-center rounded-full text-fg-subtle hover:bg-hover hover:text-fg">
+                    <Icon name="x" size={12} />
+                  </button>
+                </>
+              ) : (
+                <span className="hidden truncate text-xs leading-6 text-fg-subtle @lg:block">
+                  ou deixe sem pasta: {tool ? toolName(tool) : "ele"} responde ou comanda os agentes do app
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Menu dos comandos com barra */}
+      {menuOpen && (
+        <ul role="listbox" aria-label="Comandos" className="animate-pop absolute inset-x-3 bottom-[calc(100%+8px)] z-30 rounded-r3 border border-hairline-hi bg-surface p-1.5 shadow-[0_18px_40px_var(--shadow)]">
+          {matches.map((c, i) => (
+            <li key={c.tool} role="option" aria-selected={i === menuIndex}>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setMenuIndex(i)}
+                onClick={() => chooseTool(c.tool)}
+                className={cn("motion-fast flex w-full items-center gap-3 rounded-r2 px-3 py-2 text-left transition-colors", i === menuIndex ? "bg-row-hover" : "hover:bg-hover")}
+              >
+                <span className="grid size-8 place-items-center rounded-r2 bg-chip text-accent-ink">
+                  <Icon name={c.icon} size={15} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-md font-medium text-fg">
+                    {c.command} <span className="font-normal text-fg-muted">· {c.name}</span>
+                  </span>
+                  <span className="block truncate text-xs text-fg-muted">{c.hint}</span>
+                </span>
+                {i === menuIndex && <span className="text-xs text-fg-subtle">Enter</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {/* A caixa */}
       <div
@@ -181,7 +309,15 @@ export function Composer({
             </button>
           </div>
         ) : (
-          <div className="composer-input-wrap">
+          <div className="composer-input-wrap items-start gap-2">
+            {tool && (
+              <span className="animate-pop mt-px inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/14 py-0.5 pl-2 pr-1 text-[13px] font-medium text-accent-ink">
+                <Icon name={tool === "claude" ? "bolt" : "terminal"} size={12} />/{tool}
+                <button type="button" aria-label={`Tirar ${toolName(tool)}`} onClick={clearTool} className="grid size-4 place-items-center rounded-full hover:bg-hover">
+                  <Icon name="x" size={9} />
+                </button>
+              </span>
+            )}
             <textarea
               className="composer-input"
               ref={input}
@@ -194,9 +330,15 @@ export function Composer({
               placeholder={
                 voice.live
                   ? "Conversa ao vivo: pode falar (ou digitar)..."
+                  : tool
+                    ? folder
+                      ? `O que o ${toolName(tool)} deve fazer no projeto?`
+                      : `Pergunte ao ${toolName(tool)} ou peça uma tarefa`
                     : placeholder
               }
               aria-label="Pedido"
+              aria-autocomplete="list"
+              aria-expanded={menuOpen}
               aria-describedby="composer-keyboard-hint"
             />
           </div>
@@ -226,7 +368,8 @@ export function Composer({
             <Menu.Trigger asChild>
               <IconButton icon="plus" label="Anexos e opções" flat disabled={sending} className="composer-tool" />
             </Menu.Trigger>
-            <Menu.Portal><Menu.Content side="top" align="start" sideOffset={10} collisionPadding={12} className="composer-menu">
+            <Menu.Portal><Menu.Content side="top" align="start" sideOffset={10} collisionPadding={12} className="composer-menu"
+              onCloseAutoFocus={(e) => { if (tool) { e.preventDefault(); input.current?.focus(); } }}>
               <Menu.Label className="composer-menu-label">Pedido</Menu.Label>
               <Menu.Item disabled={!inApp} onSelect={() => void pickFiles().then(addFiles)} className="composer-menu-item">
                 <Icon name="file" size={15} /> Anexar arquivos
@@ -237,6 +380,13 @@ export function Composer({
               <Menu.CheckboxItem checked={report} onCheckedChange={setReport} className="composer-menu-item">
                 <Icon name="file-text" size={15} /> Gerar relatório <Menu.ItemIndicator className="ml-auto"><Icon name="check" size={14} /></Menu.ItemIndicator>
               </Menu.CheckboxItem>
+              <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />
+              <Menu.Label className="composer-menu-label">Quem atende só este pedido</Menu.Label>
+              {SLASH_COMMANDS.map((c) => (
+                <Menu.Item key={c.tool} onSelect={() => chooseTool(c.tool)} className="composer-menu-item" title={c.hint}>
+                  <Icon name={c.icon} size={15} /> {c.name} <span className="ml-auto text-xs text-fg-subtle">{c.command}</span>
+                </Menu.Item>
+              ))}
               <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />
               <Menu.Item onSelect={() => setMemoryOpen(true)} className="composer-menu-item"><Icon name="brain" size={15} /> Memória dos agentes</Menu.Item>
             </Menu.Content></Menu.Portal>
@@ -291,7 +441,7 @@ export function Composer({
 
       <div className="composer-footer">
         {full && a && <Hint text={a.hint}><span tabIndex={0} className={cn("composer-authorization", a.tone)}><Icon name={a.icon} size={12} />{a.label}</span></Hint>}
-        <span id="composer-keyboard-hint" className="composer-keyboard-hint">Enter envia <span aria-hidden>·</span> Shift+Enter quebra linha</span>
+        <span id="composer-keyboard-hint" className="composer-keyboard-hint">Enter envia <span aria-hidden>·</span> Shift+Enter quebra linha{full && <> <span aria-hidden>·</span> / chama Claude ou Codex</>}</span>
       </div>
       {memoryOpen && <Suspense fallback={null}><AgentMemoryDialog open={memoryOpen} onOpenChange={setMemoryOpen} /></Suspense>}
     </div>

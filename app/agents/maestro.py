@@ -62,6 +62,9 @@ PROMPT = (
     "6. Se pede APENAS ABRIR um app vazio (sem criar conteudo nem apontar pasta) → DESKTOP\n"
     "7. Se pede interagir com app desktop (Teams, WhatsApp, Notepad, Paint) → DESKTOP\n"
     "8. Se pede organizar/mover/copiar arquivos → FILE\n"
+    "9. SO se o pedido CITA o Claude Code ou o Codex pelo nome → EXTCODE\n"
+    "   (params: tool='claude'|'codex', folder=<pasta citada>, prompt=<o que fazer>; sem pasta, pergunte)\n"
+    "   Sem o nome no pedido, NUNCA use EXTCODE (politica POL-011).\n\n"
 
     "EXEMPLOS DE ROTEAMENTO:\n"
     "- 'abra o vs code e crie um arquivo python' → CODE (criar arquivo = CODE)\n"
@@ -162,6 +165,9 @@ PROMPT = (
     "- 'atualiza o relatorio do mes passado' → qual relatorio? que mes (abs)?\n"
     "- 'envia para ele'                 → ele quem? por qual canal?\n"
     "Regra: faca NO MAXIMO 1 pergunta por turno (briefing secao 10).\n"
+    "CRIAR algo novo (site, script, programa, planilha, documento) NAO e ambiguo so porque faltam detalhes de\n"
+    "estilo ou conteudo: escolha um padrao razoavel, execute e diga a escolha em analysis. Pergunte so quando o\n"
+    "pedido muda, apaga ou envia algo que nao da para identificar.\n"
     "Se a TAREFA ja traz '— resposta a pergunta', a pessoa ja respondeu: NAO repita a pergunta;\n"
     "planeje com a interpretacao mais provavel e declare as premissas em analysis.\n\n"
 

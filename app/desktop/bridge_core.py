@@ -352,6 +352,17 @@ class BridgeCore(IntegrationBridge):
             return summarize(history_store.list_all(limit=500), pending=pending, running=running)
         return self._brain_call(run)
 
+    def codingAgentsCheck(self) -> None:
+        """Confere as CLIs e o MCP numa thread (cada CLI leva ~1 s) e responde por codingStatus."""
+        def run():
+            try:
+                from core.coding_agents import status
+                data = {"ok": True, **status()}
+            except Exception as exc:
+                data = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            self._emit("codingStatus", _to_json(data))
+        threading.Thread(target=run, daemon=True, name="coding-status").start()
+
     def connectionsStatus(self) -> str:
         """Só leitura, sem segredo: o rele so mostra a URL publica; o segredo de conexao nunca sai do nucleo."""
         from core.config import get_config
@@ -1256,6 +1267,13 @@ class BridgeCore(IntegrationBridge):
     def executeTask(self, task: str, dry_run: bool, generate_report: bool) -> None:
         from core.user_settings import chat_tool
         self._controller.execute_task(task, dry_run=dry_run, generate_report=generate_report, tool=chat_tool())
+
+    def executeWithTool(self, task: str, tool: str, folder: str, dry_run: bool, generate_report: bool) -> None:
+        """/claude e /codex da caixa de pedido: vale só para este pedido. Uma recusa é avisada na tela."""
+        if not self._controller.execute_task(task, dry_run=dry_run, generate_report=generate_report,
+                                             tool=tool, folder=folder):
+            if not self._controller.state.get("running"):
+                self._on_execution_finished({"success": False, "status": "rejected"})
 
     def _voice_ctl(self):
         if self._voice is None:

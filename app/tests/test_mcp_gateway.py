@@ -143,9 +143,19 @@ class GatewayCallTests(unittest.TestCase):
         gateway = g.Gateway(FakeBridge(), FakeApprovals(True),
                             history_wait=lambda run_id, s: waits.append((run_id, s)) or {"run_id": run_id, "success": True})
         gateway.bridge._controller = FakeController()
-        result = json.loads(gateway.call("run_task", {"text": "crie uma planilha", "wait_seconds": 30}))
+        folder = tempfile.mkdtemp()
+        # A pasta temporária do gate fica dentro do repositório, que a POL-010 recusa para o agente externo (com
+        # razão); aqui só se testa o roteamento, então a checagem de passos aprova. Políticas: ExternalPlanToolTests.
+        approved = mock.Mock(approved=True, violations=[])
+        with mock.patch("core.plan_validator.validate_steps", return_value=approved):
+            result = json.loads(gateway.call("use_coding_agent", {"agent": "claude", "folder": folder, "prompt": "x",
+                                                                  "wait_seconds": 30}))
         self.assertEqual((result["status"], result["run_id"]), ("finished", 7))
         self.assertEqual(waits, [(7, 30)])
+        self.assertIn("Claude Code", gateway.bridge._controller.tasks[0][0])
+        plan = gateway.bridge._controller.plans[0]                     # direto ao EXTCODE, sem Maestro
+        self.assertEqual(plan["subtasks"][0]["steps"][0]["action"], "ext_code_task")
+        self.assertTrue(plan["external"])
 
     def test_large_result_is_truncated_with_notice(self):
         text = g._fit({"x": "a" * (g.RESULT_LIMIT * 2)})
@@ -204,7 +214,7 @@ class CatalogPolicyTests(unittest.TestCase):
         self.assertLessEqual(set(CATALOG["CODE"]), {"create_project", "create_document", "create_source_report",
                                                     "edit_project", "revert_project"})
         self.assertLessEqual(set(CATALOG["DATA"]), {"create_workbook", "create_document"})
-        self.assertNotIn("EXTCODE", CATALOG)
+        self.assertEqual(set(CATALOG["EXTCODE"]), {"ext_code_task"})
         blocked = {"run_python", "run_command", "pip_install", "browser_task", "app_task"}
         for agent, actions in CATALOG.items():
             self.assertFalse(blocked & set(actions), agent)

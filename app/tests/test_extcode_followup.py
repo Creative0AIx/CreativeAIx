@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from agents.extcode_agent import extcode_plan
 from core.existing_targets import existing_plan
 from core.observer import observe
 from core.session import Session
@@ -50,3 +51,14 @@ class ExtCodeFollowupTest(unittest.TestCase):
                    "Site pronto. Quer que eu abra no VS Code?")
         plan = existing_plan(f"Abrir a pasta do projeto {self.folder}", s)
         self.assertEqual(plan["subtasks"][0]["params"]["existing"]["action"], "open_in_editor")
+
+    def test_vs_code_request_adds_the_open_step_after_the_cli(self):
+        plan = extcode_plan(f"crie um site no meu vs code com o Codex em {self.folder}")
+        self.assertEqual([x["agent"] for x in plan["subtasks"]], ["EXTCODE", "DESKTOP"], plan)
+        self.assertEqual(plan["subtasks"][1]["params"]["existing"], {"action": "open_in_editor", "path": self.folder})
+        plain = extcode_plan(f"crie um site com o Codex em {self.folder}")
+        self.assertEqual([x["agent"] for x in plain["subtasks"]], ["EXTCODE"])
+
+
+if __name__ == "__main__":
+    unittest.main()

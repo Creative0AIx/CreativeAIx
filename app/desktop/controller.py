@@ -14,6 +14,7 @@ Mantem 1-pra-1 os eventos esperados pelo antigo frontend, mais 2 novos:
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import threading
 import time
@@ -53,6 +54,7 @@ def should_retry(action: str, result: dict, dry_run: bool = False) -> bool:
 
 
 MAX_TASK_LENGTH = 2000
+SLASH_TOOL = re.compile(r"^/(claude|codex)(?:\s+|$)(.*)$", re.I | re.S)
 ANSWER_KEEP = 4000                  # resposta guardada no histórico (o MCP devolve em task_result)
 _FAILURE = "Algo deu errado do meu lado e a tarefa parou. O detalhe técnico ficou no registro local."
 
@@ -121,12 +123,14 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         from core.brain import get_brain
         self._brain = get_brain()
         self.maestro = Maestro(memory=self.memory)
+        from agents.extcode_agent import ExtCodeAgent
         self.agents = {
             "DATA": DataAgent(),
             "WEB": WebAgent(),
             "CODE": CodeAgent(),
             "DESKTOP": DesktopAgent(),
             "FILE": FileAgent(),
+            "EXTCODE": ExtCodeAgent(),
         }
         self.engine = AutomationEngine()
         self.capture = ScreenCapture()
@@ -198,10 +202,17 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                      generate_report: bool = True, *, source: str = "text", heard: str = "",
                      session_id: Optional[str] = None, external_plan: Optional[dict] = None,
                      tool: str = "", folder: str = "", voice_usage=None) -> bool:
-        """Dispara a execução nativa ou um plano MCP aprovado."""
-        if tool:
-            return False
+        """Dispara a execução em outra thread. tool ("claude"/"codex", do /claude ou /codex): com pasta, a CLI
+        trabalha no projeto; sem pasta, a CLI planeja e os agentes do app executam (core/brain_planner.py). Nos dois
+        casos o app não chama modelo pela API."""
         task = (task or "").strip()
+        tool = (tool or "").strip().lower()
+        if tool and tool not in ("claude", "codex"):
+            return False
+        # "/claude ..." digitado onde a interface não separa o comando (janela pequena, MCP) vale o mesmo
+        typed = SLASH_TOOL.match(task) if not tool and external_plan is None else None
+        if typed:
+            tool, task = typed.group(1).lower(), typed.group(2).strip()
         if not task:
             bus.emit("error", {"msg": "Tarefa vazia."})
             return False
@@ -240,11 +251,13 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             # Plano externo (Claude pelo MCP, core/external_plan.py): o cérebro é o cliente; o app valida e executa
             # sem chamar modelo nenhum nesta thread (uma chamada escondida falha em vez de gastar API).
             self._tls.external_plan = external_plan
+            self._tls.tool_request = {"tool": tool, "folder": folder or ""} if tool else None
             block_models(external_plan is not None or bool(tool))
             try:
                 self._run(task, dry_run, generate_report, run_id)
             finally:
                 self._tls.external_plan = None
+                self._tls.tool_request = None
                 block_models(False)
 
         threading.Thread(target=run, daemon=True).start()
@@ -730,6 +743,55 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     return
         threading.Thread(target=watch, daemon=True, name="task-watchdog").start()
 
+    def _tool_plan(self, req: dict, task: str, entry: dict, turn: dict) -> Optional[dict]:
+        """Plano do /claude ou /codex. None = já respondeu (conversa, pergunta ou erro) e a execução termina."""
+        from core.coding_agents import NAMES
+        tool, folder = req.get("tool", ""), req.get("folder", "")
+        name = NAMES.get(tool, tool)
+
+        def finish(text: str, ok: bool) -> None:
+            if ok:
+                self._emit("answer", {"msg": text, "run_id": self._tls.run_id})
+                entry["answer"] = text[:ANSWER_KEEP]          # quem pediu pelo MCP lê a resposta em task_result
+            else:
+                self._emit("error", {"msg": text})
+                entry["error"] = text[:300]
+            turn["kind"], turn["summary"] = "question", text
+            entry["success"] = ok
+
+        entry["route"] = tool
+        if folder:
+            from agents.extcode_agent import tool_plan
+            plan = tool_plan(tool, folder, task)
+            if plan.get("question"):
+                finish(plan["question"], False)
+                return None
+            return plan
+        from core import brain_planner
+        from core.external_plan import ExternalPlanError, build
+        self._emit("phase", {"phase": "maestro", "msg": f"{name} está planejando...", "run_id": self._tls.run_id})
+        context = "\n".join(f"Pessoa: {t.said[:300]}\nApp: {(t.reply or t.summary)[:300]}"
+                            for t in self.session.turns[-4:])
+        try:
+            brain = brain_planner.plan(tool, task, context=context,
+                                       on_progress=lambda m: self._log("INFO", "EXTCODE", m),
+                                       should_stop=self._cancel_event.is_set)
+        except brain_planner.BrainError as error:
+            finish(f"{name}: {error}", False)
+            return None
+        entry["brain"] = {"tool": tool, "elapsed_s": brain.get("elapsed_s")}
+        if not brain["subtasks"]:
+            finish(brain["reply"] or "Não há nada a executar.", True)
+            return None
+        try:
+            plan = build(task, brain["summary"] or brain["reply"], brain["subtasks"])
+        except ExternalPlanError as error:
+            finish(f"O plano do {name} foi recusado: {error}", False)
+            return None
+        plan["fast_path"] = tool
+        turn["brain_reply"] = brain.get("done") or ""      # no passado: só sai se a execução der certo
+        return plan
+
     def _run_inner(self, task: str, dry_run: bool, gen_report: bool,
                    run_id: int = 0, *, run) -> None:
         all_success = True
@@ -759,7 +821,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         turn = {"kind": "new", "agents": [], "summary": "", "recorded": False, "content": ""}
         turn["voice"] = voice_source
         external_plan = getattr(self._tls, "external_plan", None)
-        turn["external"] = external_plan is not None
+        tool_request = getattr(self._tls, "tool_request", None)
+        turn["external"] = external_plan is not None or tool_request is not None
         entry["session_id"] = self.session.id
         # Onde o tempo foi (ms por fase): base para medir latencia (scripts/latency_report.py)
         timing = {"resolve": 0, "maestro": 0, "agent_plan": 0, "steps": 0}
@@ -834,6 +897,11 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     self._emit("error", {"msg": lookup[1], "kind": "clarification"})
                     return
                 self._emit("resolved", {"said": lookup[0], "task": task, "kind": "new", "target": ""})
+            if tool_request is not None and external_plan is None and resume is None:
+                # /claude ou /codex vem antes dos atalhos locais: quem escolheu foi a pessoa
+                external_plan = self._tool_plan(tool_request, said, entry, turn)
+                if external_plan is None:
+                    return
             if external_plan is None and resume is None and not dry_run:
                 from core.brain import get_brain
                 # Avoid initializing the personal store for unrelated requests.
@@ -863,38 +931,13 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                         turn["recorded"] = True
                         self._emit("answer", {"msg": message, "run_id": self._tls.run_id})
                         return
-            from core.chat_targets import resolve_native, desktop_plan
-            from core.web_read import literal_read_plan, literal_research_plan
-            from agents.maestro import fast_file_plan
-            from core.chat_targets import replace_notepad
-            replacement = replace_notepad(said) if external_plan is None and resume is None else None
-            replace_plan = None
-            if replacement is not None:
-                target_doc = self.session.target("app:notepad")
-                from core.lexicon import norm
-                explicit_editor = "bloco de notas" in norm(said)
-                if target_doc and target_doc.get("tab_identity") and (explicit_editor or self.session.focus == "app:notepad"):
-                    replace_plan = {"analysis": "Substituir o texto da aba confirmada", "fast_path": "notepad_replace", "skills": [],
-                                    "subtasks": [{"agent": "DESKTOP", "task": said, "original_task": said,
-                                                  "params": {"app": "notepad", "replace_document": replacement,
-                                                             "continue": target_doc}}]}
-                else:
-                    replace_plan = {"needs_clarification": True, "question": "Qual aba do Bloco de Notas devo editar? Não tenho identidade confirmada do documento."}
-            from core.web_research import cited_source_request
-            citation_plan = cited_source_request(said, self.session) if external_plan is None and resume is None else None
+            from core.chat_targets import resolve_native
+            from core import quick_routes
+            direct_plan, citation_plan = (quick_routes.direct_plan(said, self.session, run.selection)
+                                          if external_plan is None and resume is None else (None, None))
             if citation_plan and citation_plan.get("subtasks"):
                 run.cited_url = (citation_plan["subtasks"][-1].get("params") or {}).get("url")
-            direct_plan = replace_plan or citation_plan or ((fast_file_plan(said) if run.selection else None) or desktop_plan(said) or literal_read_plan(said) or literal_research_plan(said)) if external_plan is None and resume is None else None
-            if not direct_plan and external_plan is None and resume is None:
-                import re as route_re
-                if route_re.fullmatch(r"(?:abra|abre|abrir) o site do projeto(?: desta conversa)?[.!]?", said.strip(), route_re.I):
-                    from core.existing_targets import existing_plan as project_plan
-                    direct_plan = project_plan(said, self.session)
             native = None if external_plan is not None or resume else resolve_native(said, self.session, run.file_roots)
-            if direct_plan and direct_plan.get("fast_path") == "notepad_literal" and said.casefold().startswith("volte"):
-                confirmed = self.session.target("app:notepad")
-                if confirmed:
-                    direct_plan["subtasks"][0]["params"]["continue"] = confirmed
             if direct_plan:
                 res = {"kind": "new", "target": "", "task": said, "via": direct_plan.get("fast_path", "ler_link")}
             elif native and not (document_request or read_request or artifact_format):
@@ -940,7 +983,15 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             # diz qual agente age; vai direto, sem a chamada do Maestro (~2,5 s por pedido)
             from agents.maestro import continue_plan, vault_plan
             from core.existing_targets import existing_plan
+            # "com o Claude" / "pelo Codex" escrito no pedido: o agente externo, na pasta citada ou no projeto da
+            # conversa. Abrir programa ou site pedido assim segue pelos agentes do computador.
+            from agents.extcode_agent import extcode_plan
+            ext_plan = extcode_plan(task, self.session) if external_plan is None and resume is None else None
             route_task = task
+            if ext_plan and ext_plan.get("reroute"):
+                self._log("INFO", "EXTCODE", ext_plan["note"])
+                route_task, ext_plan = ext_plan["reroute"], None
+                self._emit("resolved", {"said": said, "task": route_task, "kind": kind, "target": target or ""})
             # Planos aprendidos: pedido novo, sem depender da conversa, cujo molde ja deu certo varias vezes com o
             # mesmo plano -> executa o plano sem chamar o Maestro (core/learned_plans.py). Validado como um do modelo.
             from core.learned_plans import get_learned
@@ -973,14 +1024,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 entry['rsi_workflow'] = selected_workflow['workflow_id']
                 preferred_workflow_plan = learned_workflow['plan']
             rsi_route = route_plan(route_task) if kind == 'new' and not target else None
-            native_plan = None
-            if res.get("via") in ("site", "new_site"):
-                native_plan = {"analysis": "Editar o site desta conversa" if target else "Criar o site", "fast_path": "site",
-                               "subtasks": [{"agent": "CODE", "task": task, "original_task": said, "params": {}}]}
-            elif res.get("via") == "folder":
-                from agents.maestro import fast_file_plan
-                native_plan = fast_file_plan(task)
-            plan = external_plan or direct_plan or native_plan or resume_plan or undo_plan or (inventory.plan(said) if inventory else None) or (resumable_reads.plan(read_request[1]) if read_request else None) \
+            native_plan = quick_routes.native_plan(res, task, said, target)
+            plan = external_plan or ext_plan or direct_plan or native_plan or resume_plan or undo_plan or (inventory.plan(said) if inventory else None) or (resumable_reads.plan(read_request[1]) if read_request else None) \
                 or (document_workbook.plan() if document_request else None) or artifact_plan \
                 or preferred_workflow_plan or vault_plan(route_task) or rsi_route or existing_plan(route_task, self.session) \
                 or continue_plan(route_task, kind, target, self.session) \
@@ -998,7 +1043,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 if not plan and kind == "new" and not target:
                     plan = profile_plan(route_task)
             handed_by_chat = False
-            if not plan and chat_on and (not artifact_format or artifact_waits_for_web) and kind in ("new", "question"):
+            # Comando direto ("cria uma planilha de gastos"): o planejador recebe a fala sem a conversa na frente
+            direct_command = (kind == "new" and not target and not self.session.pending
+                              and quick_routes.plain_command(route_task)
+                              and self._config.get("chat.direct_commands", True) is True)
+            if (not plan and not direct_command and chat_on and (not artifact_format or artifact_waits_for_web)
+                    and kind in ("new", "question")):
                 lap("resolve")
                 # So pedido novo pode virar acao; pergunta/comentario a conversa apenas responde
                 chat = self._run_chat(said, task, entry, spoken=from_voice, allow_actions=kind == "new")
@@ -1060,6 +1110,10 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     entry["resolved"] = route_task
                     # Abrir arquivo/pasta pelo caminho exato: plano pronto, conferido pelo escopo de leitura
                     plan = chat.plan or vault_plan(route_task) or existing_plan(route_task, self.session)
+                    from core.coding_agents import tool_in
+                    if not plan and tool_in(said):
+                        handed = extcode_plan(route_task, self.session)
+                        plan = handed if handed and not handed.get("reroute") else None
             if not plan:
                 from core.panorama import activity
                 activity("planning", agent="MAESTRO", status="started")
