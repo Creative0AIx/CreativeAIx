@@ -6,7 +6,7 @@ import { NavRail } from "./components/NavRail";
 import { SectionLetter } from "./components/SectionLetter";
 import { Splash } from "./components/Splash";
 import { AppDialog, AppMenu, Button, Field, HintProvider, Icon, IconButton, Skeleton, type IconName } from "./components/ui";
-import { applyAppearance, readLook, rememberLook, type Appearance } from "./lib/appearance";
+import { applyAppearance, readLook, rememberLook, wirePageVisibility, type Appearance } from "./lib/appearance";
 import { cn } from "./lib/cn";
 import { core, demoMode, inQt, wallpaperUrl } from "./lib/host";
 import { generativeOf } from "./lib/generative";
@@ -133,6 +133,7 @@ export function App() {
   }, []);
 
   useEffect(preloadViews, []);
+  useEffect(() => wirePageVisibility(), []);
 
   useEffect(() => {
     if (status !== "open") return;

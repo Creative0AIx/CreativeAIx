@@ -6,6 +6,7 @@
 @import "./appearance.css";
 @import "./lab.css";
 @import "./books.css";
+@import "./agents.css";
 
 /* tokens.css e gerado a partir do Theme.qml (scripts/export_theme_tokens.py). Aqui so o mapeamento
    para as classes do Tailwind e o basico da pagina. Cor nova: crie no Theme.qml e regenere. */

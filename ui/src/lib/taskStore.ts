@@ -3,12 +3,15 @@
 
 export type TaskStatus = "idle" | "running" | "done" | "failed" | "cancelled" | "clarify" | "limited";
 import { cognitiveEvent, type CognitiveEvent } from "./cognitive";
+import { deriveTurnAgent } from "./agentExecution";
+import { resolveAuthorAgentId } from "./agents";
 
 export interface Turn {
   said: string;
   resolved: string;
   status: TaskStatus;
   summary: string;
+  agent?: string;
   artifacts?: Artifacts;
 }
 
@@ -149,7 +152,9 @@ function archive(s: TaskState): Turn[] {
   if (s.status === "idle" || !s.task) return s.turns;
   const lastReply = s.replies.at(-1) ?? "";
   const summary = (s.assistantText || s.reportSummary || s.streamText || s.errorMsg || s.question || lastReply).slice(0, TURN_SUMMARY_MAX);
+  const agent = deriveTurnAgent(s);
   return [...s.turns, { said: s.task, resolved: s.resolvedText, status: s.status, summary,
+    ...(agent !== "MAESTRO" ? { agent } : {}),
     ...(s.artifacts.documents?.length ? { artifacts: s.artifacts } : {}) }];
 }
 
@@ -182,15 +187,20 @@ export function taskReducer(s: TaskState, a: TaskAction): TaskState {
       return s.busy ? s : cleared(s, []);
     case "showConversation": {
       if (s.busy) return s;
-      const turns: Turn[] = a.turns.map((t) => ({
-        said: str(t.said),
-        resolved: str(t.resolved),
-        status: t.kind === "chat" ? "done" : t.success === false ? "failed" : "done",
-        summary: str(t.reply || t.summary).slice(0, TURN_SUMMARY_MAX),
-        ...(t.artifacts && typeof t.artifacts === "object" ? {
-          artifacts: mergeArtifacts(initialTaskState.artifacts, t.artifacts as P),
-        } : {}),
-      }));
+      const turns: Turn[] = a.turns.map((t) => {
+        const agents = Array.isArray(t.agents) ? t.agents.map(str).filter(Boolean) : [];
+        const resolvedAgent = resolveAuthorAgentId(str(t.agent) || (agents.length === 1 ? agents[0]! : ""));
+        return {
+          said: str(t.said),
+          resolved: str(t.resolved),
+          status: t.kind === "chat" ? "done" : t.success === false ? "failed" : "done",
+          summary: str(t.reply || t.summary).slice(0, TURN_SUMMARY_MAX),
+          ...(resolvedAgent !== "MAESTRO" ? { agent: resolvedAgent } : {}),
+          ...(t.artifacts && typeof t.artifacts === "object" ? {
+            artifacts: mergeArtifacts(initialTaskState.artifacts, t.artifacts as P),
+          } : {}),
+        };
+      });
       return cleared(s, turns);
     }
     case "reviewDecided":

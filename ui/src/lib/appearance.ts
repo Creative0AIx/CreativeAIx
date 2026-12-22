@@ -64,3 +64,19 @@ export function readLook(): Look {
     return {};
   }
 }
+
+/** Marca data-page-hidden no <html> para pausar indicadores de atividade quando a janela fica oculta. */
+export function wirePageVisibility(
+  doc: Pick<Document, "hidden" | "addEventListener" | "removeEventListener"> = document,
+  root: HTMLElement = document.documentElement,
+): () => void {
+  const sync = () => {
+    root.dataset.pageHidden = doc.hidden ? "true" : "false";
+  };
+  sync();
+  doc.addEventListener("visibilitychange", sync);
+  return () => {
+    doc.removeEventListener("visibilitychange", sync);
+    delete root.dataset.pageHidden;
+  };
+}
