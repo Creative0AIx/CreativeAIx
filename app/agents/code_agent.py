@@ -136,93 +136,6 @@ class CodeAgent(BaseAgent):
         from agents.artifact_planner import plan_artifact
         return plan_artifact(self, task, context)
 
-    def _legacy_plan(self, task, context=None):
-        task_text = self._extract_task_text(task)
-        # Continuacao da conversa: altera o projeto JA criado (nao recria)
-        params = (task.get("params") or {}) if isinstance(task, dict) else {}
-        cont = params.get("continue") or {}
-        if cont.get("type") == "code" and cont.get("folder"):
-            return self.plan_edit(cont["folder"], task_text)
-        # Prefere a versao ORIGINAL do usuario (sem reformulacao do Maestro)
-        # para topic extraction e theme leak validation. Maestro as vezes
-        # adiciona palavras como "arquitetura modular" que poluem o tema.
-        original_task = self._extract_original_task(task)
-        self._last_task_text = original_task or task_text
-
-        # ── 1. Analise (skills detection puro) ──────────────────────
-        # Usamos `original_task` para evitar topic poluido quando o Maestro
-        # reformulou a task com termos genericos ("arquitetura modular").
-        analysis_input = original_task or task_text
-        # Subagente Architect: classifica o projeto e, se multi-arquivo,
-        # desenha o esqueleto (plan-then-generate).
-        from agents.subagents import Architect, Builder
-        architect = Architect().run(analysis_input, task_text)
-        skills = architect.data["skills"]
-        traces = [architect]
-        self.logger.info(
-            f"Skills: type={skills['project_type']} cx={skills['complexity']} "
-            f"stack={skills['stack']} topic='{skills['topic']}' "
-            f"deps={skills['dependencies']}"
-        )
-
-        # ── 2. Modelo + esforco ─────────────────────────────────────
-        # Um modelo so (config). A complexidade decide o effort: tarefas
-        # simples nao precisam de raciocinio longo (economia de tokens).
-        model = self.model
-        effort = _effort_for(skills, self.effort)
-        base_tokens = MAX_TOKENS_BY_COMPLEXITY.get(skills["complexity"], 10000)
-        bonus = _TYPE_TOKEN_BONUS.get(skills["project_type"], 0)
-        max_tokens = base_tokens + bonus + THINKING_HEADROOM
-        self.logger.info(
-            f"Modelo: {model} effort={effort} "
-            f"(max_tokens={max_tokens}, base={base_tokens}+bonus={bonus})"
-        )
-
-        # ── 2.5. PLAN-THEN-GENERATE (CoT em 2 chamadas) ─────────────
-        # Para projetos multi-arquivo, primeiro pedimos um ESQUELETO ao
-        # Haiku. O esqueleto e validado (sem ciclos, exports/imports
-        # coerentes). Se OK, e injetado no prompt do gerador como guia.
-        # Reduz drasticamente "arquivos pela metade" e "imports quebrados".
-        plan_hint = architect.data["plan_hint"]
-        self.logger.info(f"Architect: {architect.summary}")
-
-        # ── 3-4-5. Ate 3 tentativas (1 + 2 retries) ─────────────────
-        # Antes era so 1 retry (2 tentativas). Validadores em camadas
-        # geram cenarios onde a 2a tentativa corrige um erro mas cria
-        # outro. Com 3 tentativas o LLM converge em casos mais dificeis.
-        last_reason = None
-        for attempt in range(1, 4):
-            feedback = last_reason if attempt > 1 else None
-            if attempt > 1:
-                self.logger.warning(
-                    f"Retry {attempt - 1}/2: {last_reason}"
-                )
-            result = self._call_and_validate(
-                task_text, skills, model, max_tokens,
-                retry_feedback=feedback, plan_hint=plan_hint, effort=effort,
-            )
-            builder = Builder().record(attempt, result["ok"], result.get("reason", ""))
-            if result["ok"]:
-                # Log warnings (qualidade nao-critica)
-                for w in result.get("warnings", []):
-                    self.logger.warning(f"Soft validation: {w}")
-                response = self._build_response(result["steps"], model)
-                response["subagents"] = traces + [builder, result["review"]]
-                return response
-            last_reason = result["reason"]
-
-        # ── Falha definitiva apos 3 tentativas ───────────────────────
-        self.logger.error(f"Falhou apos 3 tentativas: {last_reason}")
-        self._metrics["total_plans"] += 1
-        self._metrics["failed_plans"] += 1
-        from agents.subagents import Reviewer
-        return {
-            "steps": [],
-            "agent": "CODE",
-            "error": f"CodeAgent falhou: {last_reason}",
-            "subagents": traces + [builder, Reviewer().trace(False, last_reason[:120])],
-        }
-
     # ──────────────────────────────────────────────────────────────────
 
     def plan_edit(self, folder: str, task_text: str) -> dict:
@@ -358,17 +271,6 @@ class CodeAgent(BaseAgent):
                                   + (f", {len(all_warnings)} aviso(s)" if all_warnings else ""))
         return {"ok": True, "steps": steps, "reason": "",
                 "warnings": all_warnings, "review": review}
-
-    def _build_response(self, steps: list, model: str) -> dict:
-        model_tag = model.split("-")[1] if "-" in model else model
-        total_code = sum(len(s["params"]["code"]) for s in steps)
-        self.logger.info(
-            f"Plano: {len(steps)} step(s) (model={model_tag}, code={total_code} chars)"
-        )
-        self._metrics["total_plans"] += 1
-        self._metrics["successful_plans"] += 1
-        return {"steps": steps, "agent": "CODE"}
-
 
 # ════════════════════════════════════════════════════════════════════
 #  Backward-compat — helpers privados antigos como wrappers das APIs

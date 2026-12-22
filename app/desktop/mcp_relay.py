@@ -13,7 +13,6 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import threading
-import time
 from typing import Callable, Optional
 
 PING_S = 25

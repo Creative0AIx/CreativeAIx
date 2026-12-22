@@ -19,7 +19,6 @@ Boas praticas (NOVO):
 - Imports top-level claros
 """
 
-import json
 import getpass
 from typing import Optional
 
@@ -143,27 +142,6 @@ FORMATO: {"steps":[{"step":1,"description":"...","code":"codigo completo"}]}
 """
 
 
-def _hint_for_type(stype: Optional[str], wants_chart: bool, formulas: list[str]) -> str:
-    """Gera um bloco extra de hint baseado nos skills detectados."""
-    if not stype and not wants_chart and not formulas:
-        return ""
-    parts = ["\n=== SKILLS DETECTADOS PARA ESTA TAREFA ==="]
-    if stype:
-        meta = SPREADSHEET_TYPES[stype]
-        parts.append(f"Tipo: {stype.upper()}")
-        parts.append(f"Colunas sugeridas (ponto de partida — adapte, troque ou "
-                     f"acrescente conforme o pedido): {meta['columns']}")
-    if wants_chart:
-        parts.append("Grafico solicitado: adicione BarChart ou LineChart.")
-        parts.append("Use: chart = BarChart(); chart.add_data(Reference(ws, ...))")
-        parts.append("Anexe: ws.add_chart(chart, 'F2')")
-    if formulas:
-        parts.append(f"Formulas sugeridas: {formulas}")
-        parts.append("Use celulas com =SUM(B2:B10), =AVERAGE(C2:C10), etc.")
-    parts.append("=" * 45)
-    return "\n".join(parts)
-
-
 # ───────────────────────────────────────────────────────────────────
 #  Agent
 # ───────────────────────────────────────────────────────────────────
@@ -178,46 +156,6 @@ class DataAgent(BaseAgent):
     def plan(self, task, context=None):
         from agents.artifact_planner import plan_artifact
         return plan_artifact(self, task, context)
-
-    def _legacy_plan(self, task, context=None):
-        task_text = self._extract_task_text(task)
-
-        # Subagentes: SchemaDesigner (tipo + colunas) e FormulaChartDesigner
-        # (formulas + grafico) montam as dicas; SheetReviewer confere o codigo.
-        from agents.subagents import SchemaDesigner, FormulaChartDesigner
-        schema = SchemaDesigner().run(task_text)
-        design = FormulaChartDesigner().run(task_text, schema.data["stype"])
-        self._traces = [schema, design]
-        stype = schema.data["stype"]
-        wants_chart = design.data["chart"]
-        formulas = design.data["formulas"]
-        self.logger.info(f"Subagentes: {schema.summary} | {design.summary}")
-
-        ctx = ""
-        if context:
-            ctx = "\nCONTEXTO: " + json.dumps(context)
-        hint = _hint_for_type(stype, wants_chart, formulas)
-        from agents.base_agent import brain_guide
-        hint += brain_guide("DATA", task_text)
-
-        result = self._call_and_validate(task_text + ctx + hint, retry_feedback=None)
-        if result["ok"]:
-            return self._wrap_steps(result["steps"])
-
-        # 1 retry com feedback do erro
-        self.logger.warning(f"Retry com feedback: {result['reason']}")
-        result = self._call_and_validate(task_text + ctx + hint,
-                                         retry_feedback=result["reason"])
-        if result["ok"]:
-            return self._wrap_steps(result["steps"])
-
-        # Falhou
-        self.logger.error(f"Falhou apos 2 tentativas: {result['reason']}")
-        self._metrics["total_plans"] += 1
-        self._metrics["failed_plans"] += 1
-        from agents.subagents import SheetReviewer
-        return {"steps": [], "error": result["reason"], "agent": "DATA",
-                "subagents": self._traces + [SheetReviewer().trace(False, result["reason"][:120])]}
 
     # ── Internos ──────────────────────────────────────────────────
 

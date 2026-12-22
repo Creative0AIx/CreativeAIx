@@ -449,7 +449,6 @@ class FileAgent(BaseAgent):
 
 def verify_inventory_files(spec):
     """Observe only local names requested by the user, never enumerate the directory."""
-    from pathlib import Path
     from core.resumable_reads import _plain_source
     from core.verification import file_identity, bounded_content
 

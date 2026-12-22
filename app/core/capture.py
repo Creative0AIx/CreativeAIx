@@ -47,7 +47,6 @@ class ScreenCapture:
         draw.text((img.width-100, img.height-28), t, fill="#00BCD4", font=font)
         return img
 
-    def get_records(self): return self.records
     def clear_records(self): self.records = []
 
     def get_captures_as_base64(self, max_n=5):

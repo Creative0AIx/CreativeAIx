@@ -4,8 +4,13 @@ import re
 import stat
 from pathlib import Path
 
-from core.paths import is_network_path
+from core.paths import _ALIASES, _norm, is_network_path, known_folder
 
+_COURTESY = re.compile(r'(?:,?\s+(?:por favor|por gentileza|pra mim|para mim))+$', re.I)
+_AT = r'(?:em|na|no|nos|nas|dentro d[aeo]s?)\s+(?:(?:minha|minhas|meu|meus)\s+)?(?:pasta\s+(?:d[aeo]s?\s+)?)?'
+# "Projetos na área de trabalho" e "na área de trabalho chamada Projetos".
+_KNOWN_PLACE = (rf'"?(?P<name>[\w -]+?)"?\s+{_AT}(?P<place>[\w ]+)',
+                rf'{_AT}(?P<place>[\w ]+?)\s+(?:chamada|com o nome|de nome)\s+"?(?P<name>[\w -]+?)"?')
 _FOLDER = re.compile(r'(?:agora\s+)?cri(?:e|a|ar)\s+(?:(?:uma|a)\s+)?(?:nova\s+)?(?:sub)?pasta\s+(.+)', re.I)
 _EDIT = re.compile(r'^(?:agora[ ,]+)?(?:melhor|adicion|inclu|acrescent|alter|modifi|atualiz|corrij|ajust|mud|refaç|reformul)\w*\b', re.I)
 _SITE = re.compile(r'\b(?:site|página|cabeçalho|rodapé|html|css|layout|navbar|header|footer)\b', re.I)
@@ -54,6 +59,16 @@ def project(folder, files):
             if path.stem.lower() == 'index':
                 break
     return result
+
+
+def known_destination(raw):
+    """Nome de pasta + pasta conhecida do Windows -> caminho real. None: o local precisa ser perguntado."""
+    for pattern in _KNOWN_PLACE:
+        match = re.fullmatch(pattern, raw, re.I)
+        key = match and _ALIASES.get(_norm(match['place']))
+        if key and not re.search(r'\b(em|no|na|dentro|e)\b', match['name'], re.I):
+            return os.path.join(known_folder(key), match['name'].strip())
+    return None
 
 
 def literal_notepad(text):
@@ -124,7 +139,8 @@ def resolve_native(text, session, roots):
     def ask():
         return dict(kind='clarify', task=text, question='Qual é o caminho completo do projeto ou da pasta de destino?')
     if match:
-        raw = re.sub(r'^(?:chamada|com o nome|de nome)\s+', '', match[1], flags=re.I)
+        raw = re.sub(r'^(?:chamada|com o nome|de nome)\s+', '', _COURTESY.sub('', match[1]), flags=re.I)
+        raw = known_destination(raw) or raw
         if "{" in raw or "}" in raw or re.search(r'\s+ou\s+', raw, re.I) or len(re.findall(r'[a-zA-Z]:[\\/]', raw)) > 1:
             return ask()
         if re.search(r'\s+e\s+(?:cri|cop|mov|salv|abr|ger)', raw, re.I):

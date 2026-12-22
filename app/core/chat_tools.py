@@ -216,14 +216,6 @@ def list_folder(scope: ReadScope, path: str, depth: int = 1) -> str:
     return "\n".join(lines)
 
 
-def _is_binary(path: Path) -> bool:
-    try:
-        with open(path, "rb") as fh:
-            return b"\x00" in fh.read(8192)
-    except OSError:
-        return True
-
-
 def _image_media(raw: bytes):
     if raw.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"

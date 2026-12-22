@@ -376,10 +376,6 @@ class Brain:
         return [{**refs[key], 'retrieval_mode': 'hybrid_embeddings'}
                 for key in sorted(fused, key=lambda key: (-fused[key], key))]
 
-    def _memory_allowed(self, rel: str, metadata=None) -> bool:
-        """Compatibilidade: a autoridade vem dos bytes e recibos, nunca do chamador."""
-        return bool(self.store.read_memory(rel))
-
     def agent_notes(self, agent: str) -> str:
         """Regras + como executar + falhas conhecidas da nota do agente (o essencial do playbook)."""
         if not self.enabled:

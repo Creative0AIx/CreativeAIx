@@ -247,7 +247,9 @@ def run(usd: float, trials: int, only: str = "") -> dict:
                 for task in (LEARNING if only in ("", "aprendizado") else []):
                     planned = store.plan_for(task)
                     plan, err = (planned, "") if planned else guarded(maestro.analyze, task)
-                    status = store.observe(task, plan, True) if plan and not err else None
+                    # Fixture do algoritmo de moldes: observe() público só registra falhas; o app só conta sucesso
+                    # com efeito verificado, que este teste (sem execução) não tem.
+                    status = store._observe(task, plan, True) if plan and not err else None
                     report["aprendizado"].append({
                         "pedido": task, "chamou_modelo": planned is None, "status": status, "erro": err,
                         "plano": (plan or {}).get("subtasks", [])})

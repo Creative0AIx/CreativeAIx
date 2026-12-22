@@ -461,19 +461,6 @@ class BrainStore:
             os.fsync(stream.fileno())
         _replace(temporary, path)
 
-    def retrieval_allowed(self, rel: str) -> bool:
-        """Consentimento local por conteúdo, externo ao Markdown não confiável."""
-        if self.personal is None:
-            return False
-        source = self._inside(self.personal, rel)
-        try:
-            from core.resumable_reads import _plain_source
-            if source is None or not _plain_source(source) or source.stat().st_size > 4 * MAX_NOTE_CHARS:
-                return False
-            return self._retrieval_receipt(rel, source.read_bytes()) is not None
-        except (OSError, ValueError):
-            return False
-
     def _retrieval_receipt(self, rel: str, raw: bytes):
         """Consentimento e sessão vinculados aos mesmos bytes que serão selecionados."""
         if self.personal is None:

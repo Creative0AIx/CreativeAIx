@@ -47,7 +47,6 @@ DEFAULTS = {
         "uia_cache_seconds": 5,
         "vision_confidence_min": 0.15,
         "taskbar_margin_px": 60,
-        "screenshot_max_width": 1280,
     },
 
     # Wait Engine

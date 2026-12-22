@@ -1,11 +1,8 @@
 """Configuração e diagnóstico MCP. Rotas antigas recusadas sem iniciar processos."""
 
-import glob
 import json
 import os
 import re
-import shutil
-import time
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -75,14 +72,6 @@ def snapshot(folder: str) -> Optional[dict]:
             if len(out) > SNAPSHOT_LIMIT:
                 return None
     return out
-
-
-def changed_files(before: Optional[dict], after: Optional[dict]) -> Optional[dict]:
-    if before is None or after is None:
-        return None
-    return {"added": sorted(set(after) - set(before)),
-            "removed": sorted(set(before) - set(after)),
-            "modified": sorted(k for k in before if k in after and before[k] != after[k])}
 
 
 # ── Comando e eventos ─────────────────────────────────────────────────────────

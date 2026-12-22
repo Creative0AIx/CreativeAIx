@@ -24,18 +24,3 @@ class InteractionLayer:
     def type_in_field(self, app_name, field_desc, text, *, stopped=lambda: False):
         """Resolve a edição via UIA. Visão, quando disponível, passa pelo executor."""
         return self.uia.try_type(app_name, field_desc, text, stopped=stopped)
-
-    def get_app_state(self, app_name):
-        """Identifica o estado atual de um app."""
-        # UIA
-        state = self.uia.read_app_state(app_name)
-        if state.get("identified"):
-            return state
-
-        # Fallback: OCR local
-        try:
-            from core.ocr_local import read_screen_text
-            texts = read_screen_text()
-            return {"identified": bool(texts), "method": "OCR", "visible_texts": [t["text"] for t in texts]}
-        except:
-            return {"identified": False}

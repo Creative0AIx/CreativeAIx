@@ -1,12 +1,14 @@
 """
-VisionEngine v12 — OCR local antes da API Vision; zoom em resolucao cheia.
+VisionEngine v13 — OCR local antes da API Vision; o modelo recebe a tela na resolução que processa.
 - find_element() tenta o OCR local do Windows para texto visível e inequívoco.
-- Usa o modelo Vision quando o OCR não consegue localizar o alvo.
+- Usa o modelo Vision quando o OCR não consegue localizar o alvo: uma chamada; o zoom só entra quando a captura
+  precisa ser reduzida (telas acima do limite do modelo, como 4K).
 - Minimiza janelas do Creative AIx para nao se ver na propria tela
 - Coordenadas validadas para nao apontar para a taskbar
 """
 
-import io, json, base64, time
+import io, json, base64, re, time
+from math import ceil
 import pyautogui
 from PIL import Image
 from core.ai_client import get_client
@@ -27,6 +29,24 @@ REGRAS:
 6. Em apps com barra lateral (Teams, WhatsApp), a barra lateral é a DO APP, não a do Windows.
 7. confidence: 0.9+ só se o texto/ícone é inequívoco; <0.5 se está chutando.
    Se não achar, found=false e diga o que vê. Nunca invente coordenada."""
+
+
+# Acima disso (telas com foto ou vídeo) a captura vai em JPEG: sobe mais rápido e fica longe do limite por imagem.
+MAX_PNG_B64 = 2_000_000
+
+
+def model_size(model, width, height):
+    """Maior tamanho que o modelo processa sem redimensionar; as coordenadas que ele devolve são desta imagem.
+    Claude 4.7 em diante: 2576 px no lado maior e 4784 blocos de 28x28. Anteriores ou desconhecidos: 1568 e 1568.
+    Fonte: https://platform.claude.com/docs/en/build-with-claude/vision-coordinates"""
+    version = re.search(r"-(\d+)(?:-(\d{1,2}))?(?!\d)", model or "")
+    edge, blocks = (2576, 4784) if version and (int(version[1]), int(version[2] or 0)) >= (4, 7) else (1568, 1568)
+    long, short = max(width, height), min(width, height)
+    for size in range(long, 0, -1):
+        other = max(round(size * short / long), 1)
+        if ceil(size / 28) * 28 <= edge and ceil(size / 28) * ceil(other / 28) <= blocks:
+            return (size, other) if width >= height else (other, size)
+    return width, height
 
 
 class VisionEngine:
@@ -82,17 +102,27 @@ class VisionEngine:
             return None
 
     def _capture(self, region=None, max_side=1280):
-        """Captura (a tela ou um recorte) reduzida para max_side. -> (b64, imagem em resolucao cheia, escala)."""
+        """Captura (a tela ou um recorte) reduzida para max_side; None: só o que o modelo de localização exigir.
+        -> (b64, imagem em resolucao cheia, escala)."""
         img = pyautogui.screenshot(region=region) if region else pyautogui.screenshot()
         self.last_img = img
-        if img.width > max_side or img.height > max_side:
-            r = min(max_side / img.width, max_side / img.height)
-            resized = img.resize((int(img.width * r), int(img.height * r)), Image.LANCZOS)
+        if max_side is None:
+            size = model_size(self.model, img.width, img.height)
+        else:
+            r = min(1.0, max_side / img.width, max_side / img.height)
+            size = (int(img.width * r), int(img.height * r))
+        if size != (img.width, img.height):
+            resized, r = img.resize(size, Image.LANCZOS), size[0] / img.width
         else:
             resized, r = img, 1.0
         buf = io.BytesIO()
         resized.save(buf, format="PNG", optimize=True)
-        return base64.b64encode(buf.getvalue()).decode(), img, r
+        b64 = base64.b64encode(buf.getvalue()).decode()
+        if len(b64) > MAX_PNG_B64:
+            buf = io.BytesIO()
+            resized.convert("RGB").save(buf, format="JPEG", quality=90)
+            b64 = base64.b64encode(buf.getvalue()).decode()
+        return b64, img, r
 
     def take_screenshot(self):
         """Minimiza TODAS as janelas do Creative AIx antes de capturar a tela inteira."""
@@ -190,8 +220,8 @@ class VisionEngine:
 
     def _locate(self, desc, region):
         """Um passe de localizacao numa captura (tela inteira ou recorte). Coordenadas voltam em pixels da tela."""
-        b64, orig, r = self._capture(region)
-        img_w, img_h = int(orig.width * r), int(orig.height * r)
+        b64, orig, r = self._capture(region, max_side=None)
+        img_w, img_h = round(orig.width * r), round(orig.height * r)
         ox, oy = (region[0], region[1]) if region else (0, 0)
         if region:
             where = "Imagem: recorte da janela da frente (a barra de tarefas não aparece)."
@@ -216,7 +246,7 @@ Se não encontrar: {{"found":false,"reason":"...","screen_description":"o que ve
             for k in ["x", "y", "width", "height"]:
                 if res.get(k): res[k] = int(res[k] / r)
 
-        # Zoom: a imagem foi reduzida (1920 -> 1280) e links pequenos ficam com
+        # Zoom: só quando a tela precisou ser reduzida, alvos pequenos ficam com
         # poucos pixels. Recorta a regiao em resolucao cheia e pede o ponto exato.
         if res.get("found") and r < 1.0:
             res = self._refine(orig, desc, res)
@@ -297,17 +327,6 @@ JSON: {{"answer":"...","seen":"janela ativa e o que importa, em poucas palavras"
                 return deep
         return res
 
-    def smart_action(self, goal):
-        b64, orig, r = self.take_screenshot()
-        prompt = f"""Objetivo: {goal}
-JSON: {{"action":"click/type/hotkey/none","x":int,"y":int,"text_to_type":"","keys":[],"confidence":0.0-1.0,"reasoning":"..."}}
-NUNCA retorne coordenadas na barra de tarefas (últimos 50px da tela)."""
-        res = self._call(prompt, b64)
-        if r != 1.0:
-            if res.get("x"): res["x"] = int(res["x"] / r)
-            if res.get("y"): res["y"] = int(res["y"] / r)
-        return res
-
     def verify_state(self, expected):
         b64, _, _ = self.take_screenshot()
         prompt = f"""Verificar: {expected}
@@ -349,11 +368,12 @@ JSON: {{"verified":true/false,"match_confidence":0.0-1.0,"actual_state":"..."}}"
         return None
 
     def _call(self, prompt, b64, model=None, effort=None, max_tokens=4000):
+        media = "image/jpeg" if b64.startswith("/9j/") else "image/png"   # a API recusa tipo trocado
         for attempt in range(3):
             try:
                 raw = get_client().message(
                     model=model or self.model, system=SYS, max_tokens=max_tokens,
-                    user_content=prompt, images=[{"base64": b64}],
+                    user_content=prompt, images=[{"base64": b64, "media_type": media}],
                     effort=effort or self.effort, agent="VISION")
                 if raw.startswith("```"): raw = raw.split("\n", 1)[1] if "\n" in raw else raw[3:]
                 if raw.endswith("```"): raw = raw[:-3]

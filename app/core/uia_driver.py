@@ -168,33 +168,3 @@ class UIADriver:
 
         except Exception as e:
             return {"success": False, "error": str(e)}
-
-    def read_app_state(self, app_name):
-        """Le o estado atual de um app via UIA."""
-        conn = self.connect_app(app_name)
-        if not conn["success"]:
-            return {"identified": False}
-
-        try:
-            window = conn["app"].top_window()
-            title = window.window_text()
-            visible = []
-            for ctrl in window.descendants():
-                try:
-                    t = ctrl.window_text()
-                    if t and len(t) < 200:
-                        visible.append(t)
-                except:
-                    pass
-            return {"identified": True, "method": "UIA", "window_title": title, "visible_texts": visible[:50]}
-        except Exception as e:
-            return {"identified": False, "error": str(e)}
-
-    def list_controls(self, app_name):
-        """Debug: lista todos os controles de um app."""
-        conn = self.connect_app(app_name)
-        if not conn["success"]:
-            return conn["error"]
-        window = conn["app"].top_window()
-        window.print_control_identifiers()
-        return "Controles impressos no console."

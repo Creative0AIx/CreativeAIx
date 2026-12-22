@@ -300,4 +300,5 @@ def _print(report: dict, rows: list) -> None:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # console do Windows é cp1252
     run(json_out="--json" in sys.argv)

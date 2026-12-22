@@ -47,6 +47,21 @@ class NativeChat(unittest.TestCase):
         self.assertEqual(self.resolve("crie a pasta A ou B")["kind"], "clarify")
         self.assertFalse(FileActions()._create_folder({"path": "relative"})["success"])
 
+    def test_folder_in_a_known_windows_folder_needs_no_full_path(self):
+        base = self.root / "Mesa"
+        base.mkdir()
+        with patch("core.chat_targets.known_folder", return_value=str(base)):
+            for text in ("cria a pasta Projetos na área de trabalho", "crie uma pasta chamada Projetos no desktop",
+                         "crie uma pasta na área de trabalho chamada Projetos, por favor",
+                         "crie a pasta Projetos na pasta de documentos"):
+                with self.subTest(text=text):
+                    result = resolve_native(text, Session(), [])
+                    self.assertEqual(result["kind"], "new")
+                    self.assertEqual(result["task"], f'Crie a pasta "{base / "Projetos"}"')
+            for text in ("crie a pasta Projetos na pasta Clientes", "crie a pasta A dentro de B na área de trabalho"):
+                with self.subTest(text=text):
+                    self.assertEqual(resolve_native(text, Session(), [])["kind"], "clarify")
+
     def test_same_project(self):
         from core.project_versions import apply_edit
         for text in ("agora melhore o cabeçalho do site", "Adicione mais duas seção no site. Uma de produtos e a outra de comunidade."):

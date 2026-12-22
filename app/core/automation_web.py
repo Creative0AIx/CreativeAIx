@@ -5,7 +5,6 @@ web_* continuam passando pela porta de política e de efeitos do execute() em co
 """
 
 import os
-import time
 from datetime import datetime
 
 
