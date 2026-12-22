@@ -128,6 +128,10 @@ _KNOWN_EXE = {
 # simbolo de shell transformaria a busca num comando.
 _UNSAFE_APP_NAME = re.compile(r"[\\/:*?\"<>|&^%;`$]|\s[-/]\w|\.(?:exe|bat|cmd|ps1|vbs|js|msi|lnk)\b", re.I)
 
+# Atalhos do próprio Windows: não agem na janela em foco, então não há alvo para confirmar.
+_SYSTEM_HOTKEYS = ({"win", "d"}, {"win", "e"}, {"win", "l"}, {"alt", "tab"},
+                   {"volumeup"}, {"volumedown"}, {"volumemute"})
+
 
 def _is_blank_doc(title: str) -> bool:
     """Documento novo E sem alteracoes: '*Sem titulo' e texto nao salvo do usuario."""
@@ -1518,9 +1522,11 @@ class AutomationEngine(FileActions, WebActions):
     def _hotkey(self, p):
         keys = p.get("keys",[])
         if isinstance(keys,str): keys = [k.strip() for k in keys.split("+")] if "+" in keys else [keys]
-        expected = getattr(self, "_target_hwnd", None) or self._vision_request_window()
-        if not expected or not _is_front(expected):
-            return EFFECT_STOP + "Janela do atalho não confirmada."
+        from core.action_risk import norm_keys
+        if set(norm_keys(keys)) not in _SYSTEM_HOTKEYS:
+            expected = getattr(self, "_target_hwnd", None) or self._vision_request_window()
+            if not expected or not _is_front(expected):
+                return EFFECT_STOP + "Janela do atalho não confirmada."
         try: pyautogui.hotkey(*keys); return f"⌨️ {'+'.join(keys)}"
         except Exception as e: return f"❌ {e}"
 

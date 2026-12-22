@@ -64,13 +64,13 @@ Daí vem a regra prática que aparece em quase todo guia sério: comece com um a
 
 ## Como funciona por dentro: o pipeline do Creative AIx
 
-O Creative AIx usa uma combinação de pipeline com dependências e orquestrador com trabalhadores. O orquestrador é o Maestro (`app/agents/maestro.py`). Os trabalhadores são os agentes de domínio: Desktop, Web, Data, Code, File e o agente externo que aciona Claude Code ou Codex numa pasta escolhida pela pessoa. Quem conduz a execução é o `Controller` em `app/desktop/controller.py`, e quem toca o computador é o motor em `app/core/automation.py`.
+O Creative AIx usa uma combinação de pipeline com dependências e orquestrador com trabalhadores. O orquestrador é o Maestro (`app/agents/maestro.py`). Os trabalhadores são os agentes de domínio: Desktop, Web, Data, Code e File. Um cliente externo, como o Claude Code, entra pelo servidor MCP com um plano que o app valida antes de executar. Quem conduz a execução é o `Controller` em `app/desktop/controller.py`, e quem toca o computador é o motor em `app/core/automation.py`.
 
 O fluxo, simplificado, é este:
 
 ```python
 def run(task, session):
-    plan = (vault_plan(task) or existing_plan(task, session) or extcode_plan(task, session)
+    plan = (vault_plan(task) or existing_plan(task, session)
             or continue_plan(task, session)          # atalhos sem modelo, validados igual
             or maestro.analyze(task))                 # gate de ambiguidade + LLM + validate_plan
     if plan.needs_clarification:
@@ -96,7 +96,7 @@ Cada etapa merece um comentário.
 
 ### Atalhos sem modelo
 
-Antes de chamar o Maestro, o controller tenta caminhos determinísticos. Abrir um cofre do Obsidian, abrir algo que já existe no projeto da conversa (`app/core/existing_targets.py`), mandar um pedido que cita Claude Code ou Codex ao agente externo (`app/agents/extcode_agent.py`) e continuar uma interação simples no alvo já aberto (`continue_plan` em `app/agents/maestro.py`). Dentro do Maestro, `fast_open_plan` resolve "abrir X" quando X é exatamente um app ou site do dicionário. Esses atalhos são roteamento por regra: rápidos, baratos e auditáveis. O detalhe importante é que eles passam pelas mesmas políticas de aceite que um plano do modelo. Atalho não é porta dos fundos.
+Antes de chamar o Maestro, o controller tenta caminhos determinísticos. Abrir um cofre do Obsidian, abrir algo que já existe no projeto da conversa (`app/core/existing_targets.py`) e continuar uma interação simples no alvo já aberto (`continue_plan` em `app/agents/maestro.py`). Dentro do Maestro, `fast_open_plan` resolve "abrir X" quando X é exatamente um app ou site do dicionário. Esses atalhos são roteamento por regra: rápidos, baratos e auditáveis. O detalhe importante é que eles passam pelas mesmas políticas de aceite que um plano do modelo. Atalho não é porta dos fundos.
 
 ### Gate de ambiguidade
 

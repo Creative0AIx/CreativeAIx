@@ -14,6 +14,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.voice.live import VoiceBudget
 from core.voice.live_session import BLOCK, ECHO_LEARN, RESERVE_S, LiveConversation, PlaybackBuffer, RATE, same_message
+from core.usage_meter import record
 from desktop.voice import VoiceController
 
 
@@ -643,6 +644,27 @@ class ControllerTests(unittest.TestCase):
         v = self.voice()
         v._conv_turn('abre a calculadora', self.understood('command', command='abrir calculadora'))
         v._enqueue.assert_called_once_with('abrir calculadora', 'abre a calculadora')
+
+    def test_command_on_the_app_path_is_queued_with_the_cost_of_understanding_it(self):
+        # Sem understand_fn é o caminho do app: a fala é entendida aqui e o custo segue com o pedido
+        answer = self.understood('command', command='abrir calculadora')
+
+        def with_model(heard, confidence, ctx, recent, **_):
+            record(10, 5, 0.001, True, agent='VOZ', model='m')
+            return answer(heard, confidence, ctx, recent)
+
+        def without_model(heard, confidence, ctx, recent, **_):
+            return answer(heard, confidence, ctx, recent)
+
+        for path in ('_conv_turn', 'handle_text'):           # conversa ao vivo e gravação
+            for understand, calls in ((with_model, 1), (without_model, 0)):
+                with self.subTest(path=path, calls=calls), patch('core.voice.understand.understand', understand):
+                    v = self.voice()
+                    v._say, v.line = Mock(), Mock(return_value='')
+                    getattr(v, path)('abre a calculadora')
+                    self.assertEqual(v._enqueue.call_args.args, ('abrir calculadora', 'abre a calculadora'))
+                    usage = v._enqueue.call_args.kwargs.get('usage')
+                    self.assertEqual(usage.calls if usage else 0, calls)
 
     def test_result_uses_the_delegation_of_that_command(self):
         v = self.voice()

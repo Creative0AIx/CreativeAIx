@@ -14,6 +14,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Revisão do código ([relatório](docs/architecture/revisao-codigo-2026-12-22.md))
+
+Corrigido:
+- Voz ao vivo: nenhum comando falado era executado; o pedido virava conversa, sem erro na tela.
+- Atalhos do Windows (bloquear, volume, minimizar tudo, Alt+Tab, Explorer) eram recusados por falta de janela.
+- Aba aberta pelo app deixava de ser lembrada quando o site redirecionava.
+- Custo de entender a fala entra no total também no modo gravação.
+- Ajuda da interface e biblioteca não citam mais `/claude` e `/codex`, desligados.
+
+Segurança:
+- O leitor de pesquisa confere cada redirecionamento; um link público não leva mais a um endereço da rede local.
+
+### Cliques na tela e enxugamento ([medição](docs/architecture/cliques-na-tela.md))
+
+Alterado:
+- O modelo recebe a tela na resolução que processa e localiza o alvo em uma chamada; o zoom só entra quando a captura precisa ser reduzida (telas acima do limite do modelo).
+- Capturas pesadas (foto ou vídeo na tela) vão em JPEG, longe do limite de tamanho por imagem da API.
+
+Adicionado:
+- Avaliação de precisão de cliques com alvos conhecidos, sem capturar a tela nem mover o mouse (`app/scripts/eval_grounding.py`).
+
+Corrigido:
+- "Crie a pasta X na área de trabalho" (ou em documentos, downloads) perguntava o caminho completo.
+- A avaliação paga de aprendizado nunca podia promover um molde.
+- O bench offline quebrava no console do Windows ao imprimir a tabela.
+
+Removido:
+- Métodos e imports sem uso em agentes e núcleo, e a chave `interaction.screenshot_max_width`, que ninguém lia.
+
 ### Rodada 725 ([validação](docs/architecture/validacao-p0-725.md))
 
 Adicionado:

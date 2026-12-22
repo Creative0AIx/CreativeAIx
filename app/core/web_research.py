@@ -214,6 +214,26 @@ class PublicWebReader:
             if self.pw:
                 self.pw.stop()
 
+    def _guard_redirects(self, page):
+        """context.route só vê o primeiro endereço. O protocolo do Chromium pausa também cada redirecionamento,
+        então um link público não leva o leitor à rede local."""
+        session = self.context.new_cdp_session(page)
+
+        def check(event):
+            url = event["request"]["url"]
+            try:
+                if url.startswith(("http:", "https:")) and not self.allowed(url):
+                    self.blocked_requests += 1
+                    session.send("Fetch.failRequest",
+                                 {"requestId": event["requestId"], "errorReason": "BlockedByClient"})
+                else:
+                    session.send("Fetch.continueRequest", {"requestId": event["requestId"]})
+            except Exception:
+                pass   # a aba fechou com a requisição pausada
+
+        session.on("Fetch.requestPaused", check)
+        session.send("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
+
     def read(self, url, *, source_id="P1", visuals=True):
         self._check()
         if not self.allowed(url):
@@ -226,7 +246,13 @@ class PublicWebReader:
         self.progress(f"Abrindo fonte {source_id}: {urlsplit(url).hostname}")
         blocked_before = self.blocked_requests
         try:
-            response = page.goto(url, wait_until="domcontentloaded", timeout=18000)
+            self._guard_redirects(page)
+            try:
+                response = page.goto(url, wait_until="domcontentloaded", timeout=18000)
+            except Exception as error:
+                if "ERR_BLOCKED_BY_CLIENT" in str(error):
+                    raise ValueError("Redirecionamento para endereço não permitido.") from error
+                raise
             if response and response.status >= 400:
                 raise ValueError(f"A página respondeu HTTP {response.status}; não foi tratada como fonte lida.")
             if response and "application/pdf" in response.headers.get("content-type", ""):
@@ -238,8 +264,6 @@ class PublicWebReader:
                 # A descoberta precisa só dos resultados orgânicos, sem rolar anúncios ou extrair figuras.
                 return {"search_results": page.evaluate(EXTRACT)["search_results"]}
             effective = page.url
-            if not self.allowed(effective):
-                raise ValueError("Redirecionamento para endereço não permitido.")
             if effective != url and re.search(r"/(?:login|signin|authwall|checkpoint)(?:[/?#]|$)", effective, re.I):
                 raise ValueError("A página solicitada redirecionou para autenticação; o conteúdo de origem não foi lido.")
             collected, seen, figures, links, views = [], set(), {}, {}, []

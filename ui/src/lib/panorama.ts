@@ -64,7 +64,7 @@ export const STAGES: Array<{ id: string; label: string; pos: Vec3; hint: string 
   { id: "atalho", label: "Atalho sem IA", pos: [-85, 15, 85], hint: "Abrir app, pasta ou pesquisa citada: zero modelo" },
   { id: "aprendido", label: "Plano aprendido", pos: [-80, 55, -90], hint: "Molde que já deu certo: executa sem chamar o Maestro" },
   { id: "continuar", label: "Continuar", pos: [55, -15, -70], hint: "Age no que já está aberto" },
-  { id: "externo", label: "Plano externo", pos: [175, 20, 95], hint: "Plano escrito pelo Claude (conexão MCP ou /claude); o app valida e executa" },
+  { id: "externo", label: "Plano externo", pos: [175, 20, 95], hint: "Plano escrito por um cliente MCP, como o Claude; o app valida e executa" },
   { id: "conversa", label: "Conversa", pos: [215, 140, -10], hint: "Responde com leitura de arquivos e busca; ação vai ao Maestro" },
   { id: "politicas", label: "Decisão · políticas", pos: [100, 140, 75], hint: "Validação e confirmação de efeitos · core/plan_validator.py · desktop/controller_gates.py" },
 ];

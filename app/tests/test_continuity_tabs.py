@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.chat_targets import replace_notepad
-from core.observer import observe
+from core.observer import observe, observe_web
 from core.session import Session
 
 WRITTEN = {"pid": 1, "started": 1.0, "runtime_id": [42]}
@@ -39,6 +39,35 @@ class RememberedTarget(unittest.TestCase):
         self.assertEqual(self.remember({"app": "notepad"}, selected=WRITTEN)["tab_identity"], WRITTEN)
 
 
+class RememberedTab(unittest.TestCase):
+    """A aba só é anotada se for a que o pedido abriu, mas sites redirecionam ao abrir."""
+
+    def noted(self, asked, shown):
+        snap = SimpleNamespace(url=shown, title="Página", elements=[])
+        with patch("core.browser_uia.browser_window", return_value=SimpleNamespace(handle=5)), \
+             patch("core.browser_uia.snapshot", return_value=snap):
+            return observe_web(Session(), asked)
+
+    def test_the_usual_redirects_of_the_opened_site_are_the_same_tab(self):
+        for asked, shown in (("https://youtube.com", "https://www.youtube.com/"),
+                             ("https://mail.google.com", "https://mail.google.com/mail/u/0/#inbox"),
+                             ("https://netflix.com", "https://www.netflix.com/browse"),
+                             ("http://github.com/openai/", "https://github.com/openai"),
+                             ("https://www.google.com/search?q=notebooks+baratos",
+                              "https://www.google.com/search?q=notebooks+baratos&sca_esv=1a2b")):
+            with self.subTest(asked=asked):
+                self.assertTrue(self.noted(asked, shown))
+
+    def test_another_tab_of_the_person_is_not_adopted(self):
+        for asked, shown in (("https://youtube.com", "https://notyoutube.com/"),
+                             ("https://google.com", "https://mail.google.com/mail/u/0/"),
+                             ("https://github.com/openai", "https://github.com/anthropics"),
+                             ("https://www.google.com/search?q=notebooks", "https://www.google.com/search?q=senha"),
+                             ("https://exemplo.com", "http://exemplo.com/")):
+            with self.subTest(asked=asked, shown=shown):
+                self.assertFalse(self.noted(asked, shown))
+
+
 class Engine(unittest.TestCase):
     def engine(self):
         from core.automation import AutomationEngine
@@ -65,6 +94,30 @@ class Engine(unittest.TestCase):
             result = engine._replace_document_literal({"hwnd": 10, "text": "x", "tab_identity": WRITTEN})
         self.assertTrue(result.startswith("⛔"), result)
         paste.assert_not_called()
+
+
+class Shortcuts(unittest.TestCase):
+    """A janela é exigida para atalhos que agem nela, não para os do próprio Windows."""
+
+    def press(self, keys):
+        from core.automation import AutomationEngine
+        engine = AutomationEngine.__new__(AutomationEngine)
+        engine._target_hwnd, engine.authorized_task = None, "aumentar volume"
+        with patch("pyautogui.hotkey") as sent:
+            return engine._hotkey({"keys": keys}), sent
+
+    def test_system_shortcuts_planned_without_a_window_are_sent(self):
+        for keys in (["win", "d"], ["win", "e"], ["win", "l"], ["alt", "tab"],
+                     ["volumeup"], ["volumedown"], ["volumemute"]):
+            with self.subTest(keys=keys):
+                self.press(keys)[1].assert_called_once_with(*keys)
+
+    def test_a_shortcut_that_acts_on_a_window_still_needs_a_confirmed_one(self):
+        for keys in (["alt", "f4"], ["ctrl", "s"], ["enter"]):
+            with self.subTest(keys=keys):
+                result, sent = self.press(keys)
+                self.assertIn("não confirmada", result)
+                sent.assert_not_called()
 
 
 class SpokenRequests(unittest.TestCase):

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from typing import Optional
+from urllib.parse import parse_qsl, urlsplit
 
 from core.session import Session
 
@@ -31,17 +32,25 @@ def _visible_items(snap, limit: int = 25) -> list[str]:
     return items
 
 
-def _domain(url: str) -> str:
-    from urllib.parse import urlparse
+def _opened_page(asked: str, shown: str) -> bool:
+    """A aba mostrada é a que o pedido abriu? Tolera o que os sites fazem ao abrir: www, http para https,
+    parâmetros acrescentados e, quando se pediu só a página inicial, o caminho de entrada (/browse, /mail)."""
     try:
-        host = (urlparse(url).hostname or "").lower()
+        a, b = urlsplit(asked), urlsplit(shown)
     except ValueError:
-        return ""
-    return host[4:] if host.startswith("www.") else host
+        return False
+    if a.scheme != b.scheme and (a.scheme, b.scheme) != ("http", "https"):
+        return False
+    if a.netloc.lower().removeprefix("www.") != b.netloc.lower().removeprefix("www."):
+        return False
+    home = not a.path.rstrip("/") and not a.query
+    if not home and a.path.rstrip("/") != b.path.rstrip("/"):
+        return False
+    return set(parse_qsl(a.query, keep_blank_values=True)) <= set(parse_qsl(b.query, keep_blank_values=True))
 
 
 def observe_web(session: Session, expect_url: str = "") -> bool:
-    """Anota a aba em foco. Com expect_url, so anota se for o MESMO site que o
+    """Anota a aba em foco. Com expect_url, so anota se for a pagina que o
     pedido abriu: nunca adotar uma aba do usuario (outro navegador em primeiro plano)."""
     from core import browser_uia as B
     win = B.browser_window()
@@ -50,10 +59,8 @@ def observe_web(session: Session, expect_url: str = "") -> bool:
     snap = B.snapshot(win)
     if snap is None or not snap.url or snap.url.startswith(("about:", "edge://", "chrome://")):
         return False
-    if expect_url:
-        from core.web_read import _same_page
-        if not _same_page(expect_url, snap.url):
-            return False
+    if expect_url and not _opened_page(expect_url, snap.url):
+        return False
     session.remember_web(win.handle, snap.url, snap.title, _visible_items(snap))
     return True
 

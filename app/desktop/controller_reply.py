@@ -259,6 +259,7 @@ class ReplyMixin:
         from core.ai_client import LLMCancelled
         from core.egress import EgressDenied
         agent = getattr(self, "chat", None)
+        selection = {}                       # o except abaixo depende de saber se a fonte foi escolhida pela pessoa
         try:
             from core.user_settings import load
             selection = load().get("chat_response", {"mode": "platform"})
@@ -289,7 +290,7 @@ class ReplyMixin:
                 on_reset("")
             if getattr(error, "status_code", None) == 401 or type(error).__name__ == "AuthenticationError":
                 return ChatResult("failed", "O modelo configurado recusou a autenticação. Confira Modelos e chaves em Configurações.")
-            if locals().get("selection", {}).get("mode") in ("api", "mcp"):
+            if selection.get("mode") in ("api", "mcp"):
                 self._log("WARN", "CHAT", f"Fonte escolhida indisponível ({type(error).__name__}).")
                 return ChatResult("failed", "A fonte escolhida não conseguiu responder. Confira a conexão ou escolha outra fonte no chat.")
             self._log("WARN", "CHAT", f"Conversa indisponível ({type(error).__name__}); seguindo sem ela.")

@@ -530,8 +530,11 @@ class VoiceController:
         session = self.ctrl.session
         epoch = self._voice_epoch
         ctx = "" if session is None or session.empty else session.context_block(VOICE_CONTEXT_CHARS)
+        voice_usage = None
         if understand_fn is None:
-            u = understand(heard, 1.0, ctx, self._recent, session=session, mode="live")
+            from core.usage_meter import metering
+            with metering() as voice_usage:
+                u = understand(heard, 1.0, ctx, self._recent, session=session, mode="live")
         else:
             u = understand_fn(heard, 1.0, ctx, self._recent)
         if epoch != self._voice_epoch:
@@ -571,7 +574,7 @@ class VoiceController:
                 if conv is not None:
                     conv.think("A tarefa anterior foi parada; agora sera feito: " + _short(u["command"]), delegation)
                 return u
-            if understand_fn is None and voice_usage.calls:
+            if voice_usage is not None and voice_usage.calls:
                 self._enqueue(u["command"], heard, usage=voice_usage)
             else:
                 self._enqueue(u["command"], heard)
@@ -772,7 +775,10 @@ class VoiceController:
                 self.ctrl.voice_hint(u["command"], {"kind": "continue" if u.get("target") else "new",
                                                     "target": u.get("target") or ""})
             # O pedido entra antes da fala: a confirmacao aparece no balao do pedido novo
-            self._enqueue(u["command"], heard)
+            if understand_fn is None and voice_usage.calls:
+                self._enqueue(u["command"], heard, usage=voice_usage)
+            else:
+                self._enqueue(u["command"], heard)
             if busy:
                 self._say(self.line("queued", cmd=_short(u["command"])))
             else:

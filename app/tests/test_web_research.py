@@ -30,9 +30,17 @@ SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="460" height="180"><rect w
 
 
 class Handler(BaseHTTPRequestHandler):
+    hits = []          # caminhos requisitados, para provar o que o leitor nem chegou a pedir
+
     def do_GET(self):
+        self.hits.append(self.path)
         if self.path == "/denied":
             self.send_error(403)
+            return
+        if self.path.startswith("/hop"):
+            self.send_response(302)
+            self.send_header("Location", self.path.replace("/hop", "/private"))
+            self.end_headers()
             return
         data, mime = (SVG, "image/svg+xml") if self.path == "/chart.svg" else (HTML, "text/html; charset=utf-8")
         self.send_response(200)
@@ -141,6 +149,21 @@ class BrowserCollectionTests(unittest.TestCase):
         self.assertIn("CONTEUDO_CARREGADO_AO_ROLAR", result["web_sources"][0]["text"])
         self.assertNotIn("base64", str(result["web_sources"]))
         self.assertIn("Fontes e cobertura", result["say"])
+
+    def test_redirect_to_a_refused_address_is_never_requested(self):
+        class Guarded(PublicWebReader):
+            def allowed(self, url):        # "/private" faz o papel do endereço interno
+                return "/private" not in url and super().allowed(url)
+        page = HTML.replace(b"<h1>", b'<img src="/hop-img" width="200" height="200"><h1>')
+        Handler.hits.clear()
+        with patch(__name__ + ".HTML", page), Guarded(allow_loopback=True, limits=ReadLimits(seconds=30, scrolls=2)) as reader:
+            result = reader.read(self.origin + "/article", visuals=False)
+            with self.assertRaisesRegex(ValueError, "endereço não permitido"):
+                reader.read(self.origin + "/hop-nav", visuals=False)
+        self.assertIn("/hop-img", Handler.hits)
+        self.assertIn("/hop-nav", Handler.hits)
+        self.assertFalse([path for path in Handler.hits if path.startswith("/private")])
+        self.assertEqual(result["coverage"]["blocked_resources"], 1)
 
     def test_denied_page_is_not_summarized_and_private_addresses_are_not_public_sources(self):
         with self.reader() as reader:
