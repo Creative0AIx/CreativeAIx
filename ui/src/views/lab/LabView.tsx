@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { AppDialog, Button, EmptyState, Icon, Segmented, Skeleton } from "../../components/ui";
+import { AppDialog, Button, EmptyState, Segmented, Skeleton } from "../../components/ui";
+import { AgentAvatar, AgentCard, AgentCustomizerDialog } from "../../components/agents";
+import { getAgentDisplayName, getAgentPresentation } from "../../lib/agents";
+import { useAllAgentCustomizations } from "../../lib/agentCustomization";
 import { cn } from "../../lib/cn";
 import { core } from "../../lib/host";
 import { AgentCode } from "./AgentCode";
@@ -62,6 +65,8 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
   const [pending, setPending] = useState<Move | null>(null);
   const [note, setNote] = useState("");
   const [memTab, setMemTab] = useState<"conhecimento" | "memoria">("conhecimento");
+  const [customizerOpen, setCustomizerOpen] = useState(false);
+  useAllAgentCustomizations();
   const { knowledge, error: knowledgeError, reload: reloadKnowledge } = useAgentKnowledge();
   const tabsRef = useRef<HTMLDivElement>(null);
 
@@ -103,13 +108,39 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
   };
 
   const look = AGENT_LOOK[agent]!;
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const onAgentKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const i = AGENTS.indexOf(agent as (typeof AGENTS)[number]);
+    const next = AGENTS[(i + (e.key === "ArrowRight" ? 1 : AGENTS.length - 1)) % AGENTS.length]!;
+    go({ agent: next });
+    requestAnimationFrame(() => pickerRef.current?.querySelector<HTMLButtonElement>(`[data-agent-card="${next}"]`)?.focus());
+  };
   const agentPicker = (
-    <label className="lab-agent-select">
-      <span className="sr-only">Agente</span>
-      <select value={agent} onChange={(e) => go({ agent: e.target.value })}>
-        {AGENTS.map((id) => <option key={id} value={id}>{AGENT_LOOK[id]!.name}</option>)}
-      </select>
-    </label>
+    <div
+      ref={pickerRef}
+      role="tablist"
+      aria-label="Selecionar agente"
+      onKeyDown={onAgentKey}
+      className="no-scrollbar grid w-full grid-cols-2 gap-2 py-2 sm:grid-cols-3 lg:grid-cols-6"
+    >
+      {AGENTS.map((id) => {
+        const selected = id === agent;
+        return (
+          <AgentCard
+            key={id}
+            agent={id}
+            role="tab"
+            selectionMode="selected"
+            selected={selected}
+            tabIndex={selected ? 0 : -1}
+            avatarSize={44}
+            onClick={() => !selected && go({ agent: id })}
+          />
+        );
+      })}
+    </div>
   );
 
   return (
@@ -132,13 +163,15 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
               )}
               <section className="lab-memory-editor" aria-label={`Conhecimento de ${look.name}`}>
                 <header>
-                  <span className="lab-editor-emblem" style={{ "--agent-color": look.color } as React.CSSProperties}><Icon name={look.icon} size={18} /></span>
-                  <h2 className="text-lg font-semibold text-fg">{look.name}</h2>
+                  <AgentAvatar agent={agent} size={44} decorative interactive />
+                  <div className="min-w-0">
+                    <h2 className="text-lg font-semibold text-fg">{getAgentDisplayName(agent)}</h2>
+                    <p className="text-xs text-fg-muted">{getAgentPresentation(agent).role}</p>
+                  </div>
                   <Segmented label="Parte da memória" value={memTab} onValueChange={(v) => !dirty ? setMemTab(v as typeof memTab) : undefined}
                     options={[{ value: "conhecimento", label: "Conhecimento" }, { value: "memoria", label: "Memória e contexto" }]} />
-                  <span className="flex-1" />
-                  {agentPicker}
                 </header>
+                {agentPicker}
                 {memTab === "memoria" ? <AgentMemoryEditor key={agent} agent={agent} onDirty={setDirty} />
                   : knowledge ? <AgentKnowledge key={agent} agent={agent} knowledge={knowledge} rel={note}
                     onRel={(rel) => rel !== note && go({ note: rel })} onDirty={setDirty} onChanged={reloadKnowledge} />
@@ -154,13 +187,16 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
               <Button icon="arrow-left" size="compact" onClick={() => go({ area: area === "agent" ? "agents" : "hub" })}>
                 {area === "agent" ? "Agentes" : "Laboratório"}
               </Button>
-              <span className="lab-editor-emblem" style={{ "--agent-color": look.color } as React.CSSProperties}><Icon name={look.icon} size={18} /></span>
-              <div className="min-w-0">
-                <h2 className="truncate text-lg font-semibold text-fg">{area === "agent" ? look.name : `Experimentos · ${look.name}`}</h2>
-                <p className="truncate text-xs text-fg-muted">{area === "agent" ? spec?.role ?? "" : "Variantes, casos e comparação com a versão ativa"}</p>
+              <AgentAvatar agent={agent} size={48} decorative interactive />
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-lg font-semibold text-fg">{area === "agent" ? getAgentDisplayName(agent) : `Experimentos · ${getAgentDisplayName(agent)}`}</h2>
+                <p className="truncate text-xs text-fg-muted">{area === "agent" ? spec?.role || getAgentPresentation(agent).role : "Variantes, casos e comparação com a versão ativa"}</p>
               </div>
-              {agentPicker}
+              <Button size="compact" icon="palette" onClick={() => setCustomizerOpen(true)}>
+                Personalizar visual
+              </Button>
             </header>
+            <div className="px-3">{agentPicker}</div>
 
             {area === "agent" ? <>
               <div ref={tabsRef} role="tablist" aria-label="Seções do agente" onKeyDown={onTabKey} className="no-scrollbar lab-editor-tabs flex gap-1 overflow-x-auto p-1">
@@ -205,6 +241,7 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
         </div>
       )}
 
+      <AgentCustomizerDialog open={customizerOpen} onOpenChange={setCustomizerOpen} initialAgent={agent} />
       <AppDialog
         open={!!pending}
         onOpenChange={(o) => !o && setPending(null)}

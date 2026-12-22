@@ -20,6 +20,8 @@ import {
   type IconName,
 } from "./components/ui";
 import { applyAppearance } from "./lib/appearance";
+import { AgentAvatar, AgentCard, AgentCustomizerStudio, AgentStatus } from "./components/agents";
+import { COMPANION_AGENT_IDS } from "./lib/agents";
 import { ICONS } from "./lib/icons.gen";
 
 // Galeria do design system (abrir com #galeria). Serve para revisar os componentes nos dois temas,
@@ -34,6 +36,7 @@ export function Gallery() {
   const [motion, setMotion] = useState(true);
   const [chip, setChip] = useState("todos");
   const [dialog, setDialog] = useState(false);
+  const [selectedAgent, setSelectedAgent] = useState<string>("MAESTRO");
 
   useEffect(() => applyAppearance({ mode, palette, radius, motion }), [mode, palette, radius, motion]);
 
@@ -174,6 +177,44 @@ export function Gallery() {
               ))}
             </div>
           </Section>
+
+          <div className="md:col-span-2">
+            <Section title="Identidade dos agentes (companions 3D)">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {COMPANION_AGENT_IDS.map((id) => (
+                  <AgentCard
+                    key={id}
+                    agent={id}
+                    selected={selectedAgent === id}
+                    avatarSize={68}
+                    statusState={selectedAgent === id ? "running" : "available"}
+                    statusLabel={selectedAgent === id ? undefined : "Disponível"}
+                    onClick={() => setSelectedAgent(id)}
+                  />
+                ))}
+              </div>
+              <div className="mt-5 border-t border-hairline pt-5">
+                <AgentCustomizerStudio agent={selectedAgent} onAgentChange={setSelectedAgent} showAgentTabs />
+              </div>
+              <div className="mt-5 flex flex-wrap items-end gap-4 border-t border-hairline pt-4">
+                {([24, 32, 44, 72, 128] as const).map((sz) => (
+                  <div key={sz} className="flex flex-col items-center gap-1.5">
+                    <AgentAvatar agent={selectedAgent} size={sz} />
+                    <span className="font-mono text-[11px] text-fg-muted">{sz}px</span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-hairline pt-4">
+                <AgentStatus state="available" label="Disponível" />
+                <AgentStatus state="planning" label="Planejando" animate />
+                <AgentStatus state="running" label="Lendo documentos" animate />
+                <AgentStatus state="awaiting_approval" label="Aguardando aprovação" />
+                <AgentStatus state="completed" label="Concluído" />
+                <AgentStatus state="error" label="Erro na etapa" />
+                <AgentStatus state="unavailable" label="Indisponível" />
+              </div>
+            </Section>
+          </div>
         </main>
 
         <AppDialog

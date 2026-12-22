@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button, EmptyState, GlassPanel, Icon, Skeleton, StatusDot } from "../components/ui";
-import { agentIcon, agentLabel } from "../lib/agents";
+import { Button, EmptyState, GlassPanel, Skeleton, StatusDot } from "../components/ui";
+import { AgentAvatar } from "../components/agents";
+import { agentLabel } from "../lib/agents";
 import { core } from "../lib/host";
 import { fmtCost, fmtDuration, fmtTokens } from "../lib/taskStore";
 import { useCoreEvent } from "../lib/useCore";
@@ -112,7 +113,14 @@ export function ActivityView({ onAnswer }: { onAnswer?: () => void }) {
                     <span className="w-11 text-xs tabular-nums text-fg-subtle">{t.time}</span>
                     <StatusDot status={t.ok ? "ok" : "failed"} size={14} />
                     <span className="min-w-0 flex-1 truncate text-md text-fg">{t.task}</span>
-                    <span className="hidden text-xs text-fg-subtle sm:inline">{t.agents.map(agentLabel).join(", ")}</span>
+                    <span className="hidden items-center gap-2 text-xs text-fg-subtle sm:inline-flex">
+                      {t.agents.map((ag) => (
+                        <span key={ag} className="inline-flex items-center gap-1">
+                          <AgentAvatar agent={ag} size={24} decorative />
+                          <span>{agentLabel(ag)}</span>
+                        </span>
+                      ))}
+                    </span>
                     <span className="w-14 text-right text-xs tabular-nums text-fg-muted">{fmtDuration(t.duration_ms)}</span>
                   </li>
                 ))}
@@ -193,8 +201,8 @@ function AgentBars({ segments }: { segments: Summary["usage"]["segments"] }) {
           {segments.map((sg) => (
             <li key={sg.agent} title={`${agentLabel(sg.agent)}: ${fmtCost(sg.cost)} (${Math.round(sg.share * 100)}%)`}>
               <div className="mb-1 flex justify-between text-sm">
-                <span className="flex items-center gap-1.5 text-fg">
-                  <Icon name={agentIcon(sg.agent)} size={13} className="text-fg-muted" /> {agentLabel(sg.agent)}
+                <span className="flex items-center gap-2 text-fg">
+                  <AgentAvatar agent={sg.agent} size={24} decorative /> {agentLabel(sg.agent)}
                 </span>
                 <span className="tabular-nums text-fg-muted">
                   {fmtCost(sg.cost)} · {Math.round(sg.share * 100)}%

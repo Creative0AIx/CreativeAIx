@@ -1,8 +1,11 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button, Icon, IconButton, Spinner, StatusDot } from "./components/ui";
-import { agentLabel } from "./lib/agents";
-import { applyAppearance, type Appearance } from "./lib/appearance";
+import { AgentAvatar, AgentStatus } from "./components/agents";
+import { agentLabel, getAgentDisplayName } from "./lib/agents";
+import { useAllAgentCustomizations } from "./lib/agentCustomization";
+import { deriveAgentExecution } from "./lib/agentExecution";
+import { applyAppearance, wirePageVisibility, type Appearance } from "./lib/appearance";
 import { cn } from "./lib/cn";
 import { taskStore, useTask, useVoice, wireTaskEvents, wireVoiceEvents } from "./lib/stores";
 import { core, demoMode, inApp } from "./lib/host";
@@ -29,6 +32,10 @@ function Mini() {
   const current = s.steps.filter((x) => x.kind === "step");
   const running = current.find((x) => x.state === "running");
   const done = current.filter((x) => x.state === "ok").length;
+  const exec = deriveAgentExecution(s);
+  useAllAgentCustomizations();
+
+  useEffect(() => wirePageVisibility(), []);
 
   useEffect(() => {
     if (status !== "open") return;
@@ -50,11 +57,17 @@ function Mini() {
   return (
     <div className="flex h-full flex-col justify-end p-2">
       <div className="animate-enter flex max-h-full flex-col overflow-hidden rounded-r4 border border-edge bg-glass-hi shadow-[0_18px_48px_var(--shadow)] backdrop-blur-2xl">
-        <header className="flex items-center gap-2 border-b border-hairline py-1.5 pl-3 pr-1.5">
-          <Orb busy={s.busy} status={s.status} />
-          <span className="flex-1 truncate text-[13px] font-medium text-fg">
-            {s.busy ? s.phaseMsg || "Trabalhando" : s.status === "idle" ? "Creative AIx" : statusLabel(s.status)}
+        <header className="flex items-center gap-2 border-b border-hairline py-1.5 pl-2.5 pr-1.5">
+          <AgentAvatar agent={exec.agentId} size={28} decorative />
+          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">
+            {getAgentDisplayName(exec.agentId)}
           </span>
+          <AgentStatus
+            state={exec.state}
+            label={s.busy && !s.review ? s.phaseMsg || exec.label : s.status === "idle" ? "Disponível" : statusLabel(s.status) || exec.label}
+            animate={exec.animate}
+            live
+          />
           {(!s.busy || s.review) && (
             <IconButton icon="external" label="Abrir a janela completa" flat className="size-7" onClick={restoreMain} />
           )}
@@ -167,17 +180,6 @@ function MiniReview({ review }: { review: NonNullable<ReturnType<typeof useTask>
 
 function statusLabel(s: string): string {
   return { done: "Concluído", failed: "Não deu certo", cancelled: "Interrompido", clarify: "Preciso de uma resposta", limited: "Não posso fazer assim" }[s] ?? "";
-}
-
-/** TaskOrb, simplificado: a orbe respira enquanto o agente trabalha. */
-function Orb({ busy, status }: { busy: boolean; status: string }) {
-  const tone = busy ? "bg-accent" : status === "failed" ? "bg-bad" : status === "done" ? "bg-ok" : "bg-fg-subtle";
-  return (
-    <span className="relative grid size-5 place-items-center" aria-hidden>
-      {busy && <span className="absolute inset-0 animate-ping rounded-full bg-accent/40" />}
-      <span className={cn("size-2.5 rounded-full", tone)} />
-    </span>
-  );
 }
 
 createRoot(document.getElementById("root")!).render(

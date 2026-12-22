@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { AppDialog, Button, Field, Icon } from "../../components/ui";
+import { AgentAvatar, AgentCustomizerDialog, AgentStatus, GrokBotShapeSvg } from "../../components/agents";
+import { getAgentDisplayName, getAgentPresentation } from "../../lib/agents";
+import {
+  AGENT_COLOR_PRESETS,
+  AGENT_FORM_PRESETS,
+  getAgentColorPreset,
+  useAllAgentCustomizations,
+  type AgentColorId,
+  type AgentFormId,
+} from "../../lib/agentCustomization";
 import { core } from "../../lib/host";
 import { skillSlug } from "../../lib/skillNote";
 import { AgentArtwork } from "./AgentArtwork";
@@ -28,6 +38,7 @@ const AREAS: Array<{ id: LabArea; title: string; lead: string; art: (typeof AGEN
     how: "Gire e aproxime a cena, clique num agente ou numa nota e edite logo abaixo." },
 ];
 
+/** Tela principal do AI Research Lab preservada integralmente com as ilustrações originais em meio-tom (AgentArtwork). */
 export function LabHub({ onOpen }: { onOpen: (area: LabArea) => void }) {
   return (
     <div className="lab-hub" role="list" aria-label="Áreas do laboratório">
@@ -51,42 +62,124 @@ export function LabHub({ onOpen }: { onOpen: (area: LabArea) => void }) {
 }
 
 export const DRAFTS_DIR = "10 Agentes/Rascunhos";
-type Draft = { rel: string; name: string };
+type Draft = { rel: string; name: string; color?: AgentColorId; form?: Exclude<AgentFormId, "companion"> };
 
-/** Lista dos agentes (cartoes grandes com a ilustracao) + rascunhos de agentes novos + o cartao "+". */
+function parseDraftFrontmatter(text: string): Pick<Draft, "color" | "form"> {
+  const m = /^---\s*\n([\s\S]*?)\n---/.exec(text);
+  if (!m) return {};
+  const body = m[1]!;
+  const colorMatch = /^cor:\s*([a-z]+)\s*$/m.exec(body);
+  const formMatch = /^forma:\s*([a-z]+)\s*$/m.exec(body);
+  const color = AGENT_COLOR_PRESETS.some((c) => c.id === colorMatch?.[1]) ? (colorMatch![1] as AgentColorId) : undefined;
+  const form = AGENT_FORM_PRESETS.some((f) => f.id !== "companion" && f.id === formMatch?.[1])
+    ? (formMatch![1] as Exclude<AgentFormId, "companion">)
+    : undefined;
+  return { color, form };
+}
+
+/** Grade interna de agentes (PNGs transparentes animados + personalização estilo Grok Bot) + rascunhos + "+". */
 export function AgentList({ onOpen }: { onOpen: (agent: string) => void }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [creating, setCreating] = useState(false);
+  const [customizing, setCustomizing] = useState<string | null>(null);
   const [view, setView] = useState<{ rel: string; text: string } | null>(null);
+  const allCustom = useAllAgentCustomizations();
 
   const load = useCallback(async () => {
     const ov = await call(core().call("brainOverview"));
     const notes = ((ov.notes as Array<{ rel: string; folder: string }>) ?? []).filter((n) => n.folder === DRAFTS_DIR);
-    setDrafts(notes.map((n) => ({ rel: n.rel, name: n.rel.split("/").pop()!.replace(/\.md$/i, "") })));
+    const loaded = await Promise.all(
+      notes.map(async (n) => {
+        const name = n.rel.split("/").pop()!.replace(/\.md$/i, "");
+        try {
+          const r = await call(core().call("brainRead", n.rel));
+          const meta = parseDraftFrontmatter(String(r.text ?? ""));
+          return { rel: n.rel, name, ...meta };
+        } catch {
+          return { rel: n.rel, name };
+        }
+      }),
+    );
+    setDrafts(loaded);
   }, []);
   useEffect(() => { void load(); }, [load]);
 
   return (
     <>
+      <div className="mx-auto mb-3 flex max-w-[1280px] justify-end px-[18px]">
+        <Button size="compact" icon="palette" onClick={() => setCustomizing("MAESTRO")}>
+          Personalizar visual dos agentes
+        </Button>
+      </div>
       <div className="lab-agents" role="list" aria-label="Agentes">
-        {AGENTS.map((id) => (
-          <button key={id} type="button" role="listitem" className="lab-agent-card" onClick={() => onOpen(id)}>
-            <span className="lab-agent-art"><AgentArtwork agent={id} /></span>
-            <strong>{AGENT_LOOK[id]!.name}</strong>
-          </button>
-        ))}
-        {drafts.map((d) => (
-          <button key={d.rel} type="button" role="listitem" className="lab-agent-card lab-agent-draft"
-            onClick={() => void call(core().call("brainRead", d.rel)).then((r) => setView({ rel: d.rel, text: String(r.text ?? "") }))}>
-            <span className="lab-agent-art lab-agent-art-draft" aria-hidden><Icon name="file-text" size={34} weight={1.3} /></span>
-            <strong>{d.name}<small>Rascunho</small></strong>
-          </button>
-        ))}
+        {AGENTS.map((id) => {
+          const info = getAgentPresentation(id);
+          const custom = allCustom[id];
+          const tintHex = getAgentColorPreset(custom?.color ?? "cobalt").hex;
+          const displayName = getAgentDisplayName(id);
+          return (
+            <div key={id} role="listitem" className="lab-agent-card">
+              <button
+                type="button"
+                className="lab-agent-card-hit"
+                onClick={() => onOpen(id)}
+              >
+                <span
+                  className="lab-agent-art cx-agent-stage"
+                  style={{ "--cx-stage-tint": tintHex } as CSSProperties}
+                >
+                  <AgentAvatar agent={id} size={172} decorative interactive frameless />
+                </span>
+                <strong>
+                  <span>{displayName}</span>
+                  <AgentStatus state="available" label="Disponível" />
+                </strong>
+                <span className="lab-agent-card-role">{info.role}</span>
+              </button>
+              <button
+                type="button"
+                className="lab-agent-customize-btn"
+                aria-label={`Personalizar visual de ${displayName}`}
+                title={`Personalizar cor, forma e animação de ${displayName}`}
+                onClick={() => setCustomizing(id)}
+              >
+                <Icon name="palette" size={14} />
+              </button>
+            </div>
+          );
+        })}
+        {drafts.map((d) => {
+          const hex = getAgentColorPreset(d.color ?? "cobalt").hex;
+          return (
+            <button key={d.rel} type="button" role="listitem" className="lab-agent-card lab-agent-draft"
+              onClick={() => void call(core().call("brainRead", d.rel)).then((r) => setView({ rel: d.rel, text: String(r.text ?? "") }))}>
+              <span
+                className="lab-agent-art cx-agent-stage"
+                style={{ "--cx-stage-tint": hex } as CSSProperties}
+                aria-hidden
+              >
+                {d.form ? (
+                  <span className="inline-flex h-[132px] w-[132px] items-center justify-center">
+                    <GrokBotShapeSvg form={d.form} hex={hex} uid={`draft-${d.rel}`} />
+                  </span>
+                ) : (
+                  <Icon name="file-text" size={34} weight={1.3} />
+                )}
+              </span>
+              <strong>{d.name}<small>Rascunho</small></strong>
+            </button>
+          );
+        })}
         <button type="button" role="listitem" className="lab-agent-card lab-agent-add" onClick={() => setCreating(true)} aria-label="Adicionar um agente">
           <span className="lab-agent-art" aria-hidden><Icon name="plus" size={40} weight={1.4} /></span>
           <strong>Novo agente</strong>
         </button>
       </div>
+      <AgentCustomizerDialog
+        open={customizing !== null}
+        onOpenChange={(o) => !o && setCustomizing(null)}
+        initialAgent={customizing ?? "MAESTRO"}
+      />
       <NewAgentDialog open={creating} onOpenChange={setCreating} onCreated={() => { setCreating(false); void load(); }} />
       <AppDialog open={!!view} onOpenChange={(o) => !o && setView(null)} title={view?.rel.split("/").pop()?.replace(/\.md$/i, "") ?? ""}
         description="Revise o rascunho e teste a rota com pedidos sintéticos no laboratório."
@@ -104,18 +197,31 @@ export function AgentList({ onOpen }: { onOpen: (agent: string) => void }) {
   );
 }
 
+const GROK_DRAFT_FORMS = AGENT_FORM_PRESETS.filter(
+  (f): f is { id: Exclude<AgentFormId, "companion">; label: string; hint: string } => f.id !== "companion",
+);
+
 function NewAgentDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: () => void }) {
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
   const [base, setBase] = useState<string>("DESKTOP");
+  const [color, setColor] = useState<AgentColorId>("cobalt");
+  const [form, setForm] = useState<Exclude<AgentFormId, "companion">>("orb");
   const [instructions, setInstructions] = useState("");
   const [error, setError] = useState("");
   const ready = name.trim().length >= 3 && role.trim().length >= 10;
+  const activeHex = getAgentColorPreset(color).hex;
 
   const create = async () => {
     setError("");
     const text = [
-      "---", "tipo: agente-rascunho", `base: ${base}`, `criado: ${new Date().toLocaleDateString("sv-SE")}`, "---",
+      "---",
+      "tipo: agente-rascunho",
+      `base: ${base}`,
+      `cor: ${color}`,
+      `forma: ${form}`,
+      `criado: ${new Date().toLocaleDateString("sv-SE")}`,
+      "---",
       `# ${name.trim()}`, "", "> [!info] Rascunho", "> A rota pode ser testada no laboratório.", "",
       "## Papel", role.trim(), "",
       "## Ferramentas", `Mesmas de [[${AGENT_LOOK[base]!.name}]] (o executor valida o agente dono de cada ação).`, "",
@@ -129,12 +235,52 @@ function NewAgentDialog({ open, onOpenChange, onCreated }: { open: boolean; onOp
 
   return (
     <AppDialog open={open} onOpenChange={onOpenChange} title="Novo agente"
-      description="Descreva um rascunho para testar sua rota no laboratório."
+      description="Escolha o visual estilo Grok Bot e descreva o rascunho para testar sua rota."
       actions={<>
         <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
         <Button variant="primary" disabled={!ready} onClick={() => void create()}>Criar rascunho</Button>
       </>}>
-      <div className="grid gap-3">
+      <div className="grid gap-3.5" style={{ "--cx-studio-hex": activeHex } as CSSProperties}>
+        {/* Seletor visual estilo Grok Bot (prévia + 10 cores + 7 formas) */}
+        <div className="flex flex-col items-center gap-2.5 rounded-r3 border border-hairline bg-surface/50 p-3">
+          <span className="inline-flex h-[88px] w-[88px] items-center justify-center">
+            <GrokBotShapeSvg form={form} hex={activeHex} uid="new-bot-preview" />
+          </span>
+          <div className="cx-grok-swatches" role="radiogroup" aria-label="Cor do novo agente">
+            {AGENT_COLOR_PRESETS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="radio"
+                aria-checked={color === c.id}
+                aria-label={c.label}
+                title={c.label}
+                onClick={() => setColor(c.id)}
+                className="cx-grok-swatch"
+                style={{ "--swatch-hex": c.hex, width: "26px", height: "26px" } as CSSProperties}
+              />
+            ))}
+          </div>
+          <div className="flex flex-wrap justify-center gap-1.5" role="radiogroup" aria-label="Forma do novo agente">
+            {GROK_DRAFT_FORMS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                role="radio"
+                aria-checked={form === f.id}
+                title={f.hint}
+                onClick={() => setForm(f.id)}
+                className="cx-grok-form-btn"
+                style={{ width: "44px", padding: "5px 3px" }}
+              >
+                <span className="inline-flex h-[26px] w-[26px] items-center justify-center">
+                  <GrokBotShapeSvg form={f.id} hex={activeHex} uid={`new-form-${f.id}`} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
         <Field aria-label="Nome do agente" placeholder="Nome (ex.: Agenda)" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
         <Field aria-label="Papel do agente" placeholder="O que ele faz (ex.: marca e confere compromissos)" value={role} maxLength={200} onChange={(e) => setRole(e.target.value)} />
         <label className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">Ferramentas de
@@ -142,7 +288,7 @@ function NewAgentDialog({ open, onOpenChange, onCreated }: { open: boolean; onOp
             {AGENTS.filter((a) => a !== "MAESTRO").map((a) => <option key={a} value={a}>{AGENT_LOOK[a]!.name}</option>)}
           </select>
         </label>
-        <textarea className="w-full resize-y rounded-r2 border border-hairline bg-surface p-3 text-sm text-fg" rows={4} maxLength={700}
+        <textarea className="w-full resize-y rounded-r2 border border-hairline bg-surface p-3 text-sm text-fg" rows={3} maxLength={700}
           aria-label="Instruções do agente" placeholder="Instruções: estilo, prioridades, o que conferir antes de concluir" value={instructions} onChange={(e) => setInstructions(e.target.value)} />
         {error && <p role="alert" className="text-sm text-bad-ink">{error}</p>}
       </div>

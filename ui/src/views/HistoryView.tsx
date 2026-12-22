@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Chip, EmptyState, Field, Icon, Skeleton, Spinner, StatusDot, type IconName } from "../components/ui";
+import { AgentAvatar } from "../components/agents";
 import { agentLabel } from "../lib/agents";
 import { cn } from "../lib/cn";
 import { core } from "../lib/host";
@@ -169,8 +170,13 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
                         <Icon name="calendar" size={11} /> {when(e.started_at ?? e.created_at)}
                       </span>
                       {entryAgents(e).length > 0 && (
-                        <span className="flex items-center gap-1">
-                          <Icon name="network" size={11} /> {entryAgents(e).map(agentLabel).join(", ")}
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          {entryAgents(e).map((ag) => (
+                            <span key={ag} className="inline-flex items-center gap-1">
+                              <AgentAvatar agent={ag} size={24} decorative />
+                              <span>{agentLabel(ag)}</span>
+                            </span>
+                          ))}
                         </span>
                       )}
                       <span className={cn("font-mono uppercase tracking-[0.08em]", e.status === "paused" ? "text-warn-ink" : e.success ? "text-ok-ink" : "text-bad-ink")}>{e.status === "paused" ? "pausada" : e.outcome === "partial" ? "parcial" : e.outcome === "uncertain" ? "incerta" : e.goal_verified && e.evidence_level === 4 ? "objetivo conferido" : e.success ? "executada" : "falhou"}</span>
