@@ -102,7 +102,7 @@ def main():
             try:
                 # A suíte completa já se aproxima de cinco minutos em máquinas ocupadas.
                 # Mantém um limite finito sem interromper regressões válidas por disputa de CPU.
-                timeout = 600 if name == 'regressions' else 300
+                timeout = 1200 if name == 'regressions' else 300
                 process = subprocess.run(command, cwd=APP if name == "impact" else REPO, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
                 passed, code = process.returncode == 0, process.returncode
             except subprocess.TimeoutExpired:

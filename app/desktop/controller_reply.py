@@ -187,6 +187,25 @@ class ReplyMixin:
             return False
         return bool(config.get("chat.voice", True)) if from_voice else True
 
+    def _enforce_response(self, run, entry: dict, answer: str) -> str:
+        """Confere formato, extensão e termos pedidos; reprovou, faz uma reescrita pelo mesmo modelo do chat.
+        Resposta vinda de MCP não é reenviada a outro modelo: só é conferida."""
+        from core.response_constraints import enforce
+        selection = entry.get("chat_response") or {}
+        rewrite = None
+        if selection.get("mode") != "mcp":
+            model = selection.get("model") if selection.get("mode") == "api" else self._config.get_model("chat")
+
+            def rewrite(system, payload):
+                return self._ai_client.message(model=model, system=system, user_content=payload,
+                                               max_tokens=6000, agent="CHAT")
+        answer, checked = enforce(run.contract.original, answer, rewrite, should_stop=lambda: not self._alive())
+        if checked:
+            run.response_check = entry["response_check"] = checked
+            if checked["attempts"]:
+                self._emit_usage()
+        return answer
+
     def _run_chat(self, said: str, task: str, entry: dict, spoken: bool = False, allow_actions: bool = True):
         """Uma volta da conversa (agents/chat_agent.py) com texto em streaming e cada leitura como passo na tela.
         Falha do modelo nunca derruba o pedido: devolve None e o pedido segue pelo Maestro."""

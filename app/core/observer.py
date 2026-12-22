@@ -98,8 +98,10 @@ def _app_window(key: str) -> Optional[tuple[int, str]]:
     return None
 
 
-def observe(agent: str, params: dict, extracted: dict, session: Session) -> str:
-    """Atualiza a sessao conforme o agente que acabou de rodar. Devolve um resumo para log."""
+def observe(agent: str, params: dict, extracted: dict, session: Session, written=None) -> str:
+    """Atualiza a sessao conforme o agente que acabou de rodar. Devolve um resumo para log.
+
+    written: janela e aba em que o motor de fato escreveu; vale mais que o que está na frente agora."""
     try:
         cont = params.get("continue") or {}
         if agent == "WEB":
@@ -116,8 +118,14 @@ def observe(agent: str, params: dict, extracted: dict, session: Session) -> str:
             from core.lexicon import get_lexicon
             key = cont.get("key") or get_lexicon().app_key(params.get("app") or "")
             fg = _foreground()
-            if cont.get("type") == "app" and cont.get("hwnd"):
-                hwnd, title = cont["hwnd"], (fg[1] if fg and fg[0] == cont["hwnd"] else cont.get("title", ""))
+            written = written if isinstance(written, dict) and written.get("hwnd") else {}
+            known = written.get("hwnd") or (cont.get("hwnd") if cont.get("type") == "app" else None)
+            if known:
+                title = fg[1] if fg and fg[0] == known else cont.get("title", "")
+                if not title:
+                    from core.automation import _window_title
+                    title = _window_title(known) or ""
+                hwnd = known
             else:
                 win = _app_window(key)
                 if not win:
@@ -136,7 +144,9 @@ def observe(agent: str, params: dict, extracted: dict, session: Session) -> str:
                                  (prev + "\n" + text).strip() if text else prev)
             if key == "notepad":
                 from core.desktop_identity import selected_tab
-                identity = selected_tab(hwnd)
+                # A aba escrita (ou a já confirmada da conversa) não é trocada pela que o usuário abriu depois.
+                identity = (written.get("tab") if written.get("hwnd") == hwnd else None) \
+                    or (cont.get("tab_identity") if cont.get("hwnd") == hwnd else None) or selected_tab(hwnd)
                 if identity:
                     session.apps[key]["tab_identity"] = identity
             return f"app: {title[:40]}"

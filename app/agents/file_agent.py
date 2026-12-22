@@ -59,7 +59,8 @@ OPERATIONS: dict[str, dict] = {
     },
     "move": {
         # imperativo ("mova", "movam") e o jeito comum de pedir; antes so "mover"/"move" eram reconhecidos
-        "keywords": ["mover ", "move ", "mova ", "movam ", "transferir", "transfira", "passar para"],
+        "keywords": ["mover ", "move ", "mova ", "movam ", "transferir", "transfira", "passar para",
+                     "junte ", "juntar ", "reúna ", "reuna "],
         "destructive": False,
     },
     "copy": {
@@ -143,6 +144,7 @@ def _detect_operation(task: str) -> Optional[str]:
 
 _INSPECT_ONLY = {"list_files", "find_files", "read_file"}
 _ACTING_OPS = {"organize", "move", "copy", "rename"}
+_FULFILLING = {"copy_file", "move_file"}          # o que de fato move, copia ou renomeia; criar pasta não cumpre
 _OBSERVE_MAX = 3000
 
 
@@ -168,6 +170,27 @@ def _observe(steps: list) -> str:
             text = f"falhou: {type(e).__name__}"
         out.append(f"{st.get('action')} {json.dumps(st.get('params') or {}, ensure_ascii=False)}:\n{str(text)[:1500]}")
     return "\n".join(out)[:_OBSERVE_MAX]
+
+
+def _folder_key(value) -> str:
+    return os.path.normcase(os.path.normpath(value)) if isinstance(value, str) and value else ""
+
+
+def _drop_blind_inspections(steps: list) -> list:
+    """Tira a listagem, planejada antes da escrita, de uma pasta em que o próprio plano vai escrever.
+
+    O modelo listava o destino que ainda não existia e o passo falhava ("Pasta ausente"), reprovando uma cópia
+    que daria certo. O conflito de nomes continua coberto: mover e copiar recusam destino existente."""
+    first = next((i for i, st in enumerate(steps) if st.get("action") in _FULFILLING), len(steps))
+    targets = {_folder_key(os.path.dirname((st.get("params") or {}).get("destination") or ""))
+               for st in steps if st.get("action") in _FULFILLING}
+    sources = {_folder_key(os.path.dirname((st.get("params") or {}).get("source") or ""))
+               for st in steps if st.get("action") in _FULFILLING}
+    targets -= sources | {""}
+    kept = [st for i, st in enumerate(steps) if not (
+        i < first and st.get("action") in ("list_files", "find_files")
+        and _folder_key((st.get("params") or {}).get("path")) in targets)]
+    return [{**st, "step": i} for i, st in enumerate(kept, 1)] if len(kept) != len(steps) else steps
 
 
 def _is_destructive(op: Optional[str]) -> bool:
@@ -384,21 +407,32 @@ class FileAgent(BaseAgent):
     def _act_after_looking(self, op: Optional[str], steps: list, prompt: str, *, lab_root=None) -> list:
         """O prompt manda listar e parar quando nao conhece a pasta. Num pedido de ACAO isso terminava a tarefa
         sem mover/copiar nada (achado no AI Research Lab, conferido no disco). Aqui a leitura ja validada no
-        escopo roda localmente (so leitura) e o modelo planeja de novo com os nomes reais. Uma rodada, no maximo."""
-        if op not in _ACTING_OPS or not steps or not all(st.get("action") in _INSPECT_ONLY for st in steps):
+        escopo roda localmente (so leitura) e o modelo planeja de novo com os nomes reais. Uma rodada, no maximo.
+
+        Vale tambem para "listar + criar a pasta de destino" sem a operacao (RSI de 21/12/2026: as duas versoes
+        criavam 2025/ e 2026/ e nao moviam nada)."""
+        if op not in _ACTING_OPS or not steps:
             return steps
-        seen = _observe(steps)
+        if any(st.get("action") in _FULFILLING for st in steps):
+            return _drop_blind_inspections(steps)
+        reads = [st for st in steps if st.get("action") in _INSPECT_ONLY]
+        if not reads:
+            return steps
+        only_reads = len(reads) == len(steps)
+        seen = _observe(reads)
         if not seen:
-            return []
+            return [] if only_reads else steps
         if lab_root is not None:
             seen = seen.replace(str(lab_root), "{ws}")
         second = self._call_and_validate(
             prompt + "\n\nO QUE HA NA PASTA (leitura real, ja feita):\n" + seen
-            + "\nAgora planeje a operacao pedida usando esses nomes reais. Nao liste de novo.", retry_feedback=None, lab_root=lab_root)
-        if second["ok"] and not all(st.get("action") in _INSPECT_ONLY for st in second["steps"]):
+            + "\nAgora planeje a operacao pedida usando esses nomes reais, incluindo cada arquivo a mover ou copiar "
+              "(criar a pasta nao basta). Nao liste de novo.", retry_feedback=None, lab_root=lab_root)
+        if second["ok"] and any(st.get("action") in _FULFILLING for st in second["steps"]):
             self.logger.info("Segunda rodada: acao planejada depois de inspecionar a pasta")
-            return second["steps"]
-        return []
+            return _drop_blind_inspections(second["steps"])
+        # Sem a operacao: plano so de leitura nao e entrega; um plano que tambem escrevia segue como veio.
+        return [] if only_reads else steps
 
     def _wrap_steps(self, steps: list) -> dict:
         if not steps:

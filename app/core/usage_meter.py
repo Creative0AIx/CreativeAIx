@@ -47,6 +47,11 @@ class Usage:
         return total
 
 
+def current():
+    """Medidor do contexto em execução; None fora de um escopo `metering()`."""
+    return _meter.get()
+
+
 def record(input_tokens, output_tokens, cost, cost_known, *, agent="", model="", ms=0, read=0, write=0):
     meter = _meter.get()
     if meter is None:

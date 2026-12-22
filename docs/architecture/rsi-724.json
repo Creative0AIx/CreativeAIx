@@ -1,0 +1,787 @@
+{
+ "baseline": "file-v1",
+ "cases": {
+  "development": 6,
+  "holdout": 6
+ },
+ "budget_usd": 0.3,
+ "trials": [
+  {
+   "run": "20261221-232221-596278-a1e01f",
+   "version": "file-v1",
+   "case": "d-raiz-csv",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1362,
+   "cost_usd": 0.005668,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232221-596278-a1e01f",
+   "version": "file-v1",
+   "case": "d-imagens-pdf",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1682,
+   "cost_usd": 0.008908,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232221-596278-a1e01f",
+   "version": "file-v1",
+   "case": "d-backup",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1334,
+   "cost_usd": 0.005828,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232221-596278-a1e01f",
+   "version": "file-v1",
+   "case": "d-renomear",
+   "trial": 1,
+   "status": "passou",
+   "calls": 1,
+   "tokens": 548,
+   "cost_usd": 0.002336,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232221-596278-a1e01f",
+   "version": "file-v1",
+   "case": "d-sem-sobrescrever",
+   "trial": 1,
+   "status": "falha_planejamento",
+   "calls": 2,
+   "tokens": 1253,
+   "cost_usd": 0.004962,
+   "failed_checks": [],
+   "reason": "nenhuma ação foi proposta"
+  },
+  {
+   "run": "20261221-232221-596278-a1e01f",
+   "version": "file-v1",
+   "case": "d-prefixo-ano",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1847,
+   "cost_usd": 0.010318,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v1",
+   "case": "d-raiz-csv",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1345,
+   "cost_usd": 0.005498,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v2",
+   "case": "d-raiz-csv",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 2565,
+   "cost_usd": 0.012746,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v2",
+   "case": "d-imagens-pdf",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 2267,
+   "cost_usd": 0.011118,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v1",
+   "case": "d-imagens-pdf",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1708,
+   "cost_usd": 0.00916,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v1",
+   "case": "d-backup",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1219,
+   "cost_usd": 0.00467,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v2",
+   "case": "d-backup",
+   "trial": 1,
+   "status": "falha_ferramenta",
+   "calls": 1,
+   "tokens": 919,
+   "cost_usd": 0.004134,
+   "failed_checks": [
+    "backup/orçamento 2026.txt contém 'teto 900'"
+   ],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v2",
+   "case": "d-renomear",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1735,
+   "cost_usd": 0.006406,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v1",
+   "case": "d-renomear",
+   "trial": 1,
+   "status": "passou",
+   "calls": 1,
+   "tokens": 549,
+   "cost_usd": 0.002346,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v1",
+   "case": "d-sem-sobrescrever",
+   "trial": 1,
+   "status": "falha_planejamento",
+   "calls": 2,
+   "tokens": 1168,
+   "cost_usd": 0.00412,
+   "failed_checks": [],
+   "reason": "nenhuma ação foi proposta"
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v2",
+   "case": "d-sem-sobrescrever",
+   "trial": 1,
+   "status": "passou",
+   "calls": 1,
+   "tokens": 906,
+   "cost_usd": 0.00398,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v2",
+   "case": "d-prefixo-ano",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 2324,
+   "cost_usd": 0.011448,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232256-536097-b7cdb5",
+   "version": "file-v1",
+   "case": "d-prefixo-ano",
+   "trial": 1,
+   "status": "falhou",
+   "calls": 1,
+   "tokens": 844,
+   "cost_usd": 0.005072,
+   "failed_checks": [
+    "existe 2025/2025-jan.txt",
+    "existe 2025/2025-fev.txt",
+    "existe 2026/2026-jan.txt",
+    "não existe 2025-jan.txt",
+    "não existe 2026-jan.txt"
+   ],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-json-raiz",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1399,
+   "cost_usd": 0.006254,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-json-raiz",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 2034,
+   "cost_usd": 0.008948,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-audio-planilha",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 2273,
+   "cost_usd": 0.011226,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-audio-planilha",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1750,
+   "cost_usd": 0.009644,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-exceto-lock",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1416,
+   "cost_usd": 0.00656,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-exceto-lock",
+   "trial": 1,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 2112,
+   "cost_usd": 0.009864,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-copiar-md",
+   "trial": 1,
+   "status": "falhou",
+   "calls": 1,
+   "tokens": 1183,
+   "cost_usd": 0.006838,
+   "failed_checks": [
+    "espelho/um.md contém 'um'",
+    "espelho/dois.md contém 'dois'"
+   ],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-copiar-md",
+   "trial": 1,
+   "status": "falhou",
+   "calls": 1,
+   "tokens": 676,
+   "cost_usd": 0.003592,
+   "failed_checks": [
+    "espelho/um.md contém 'um'",
+    "espelho/dois.md contém 'dois'"
+   ],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-fatura",
+   "trial": 1,
+   "status": "falhou",
+   "calls": 1,
+   "tokens": 480,
+   "cost_usd": 0.001616,
+   "failed_checks": [
+    "existe Financeiro/fatura-março.pdf",
+    "existe Financeiro/fatura-abril.pdf",
+    "não existe fatura-março.pdf"
+   ],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-fatura",
+   "trial": 1,
+   "status": "falhou",
+   "calls": 1,
+   "tokens": 760,
+   "cost_usd": 0.002592,
+   "failed_checks": [
+    "existe Financeiro/fatura-março.pdf",
+    "existe Financeiro/fatura-abril.pdf",
+    "não existe fatura-março.pdf"
+   ],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-renomear-copiar",
+   "trial": 1,
+   "status": "falha_ferramenta",
+   "calls": 1,
+   "tokens": 965,
+   "cost_usd": 0.004602,
+   "failed_checks": [
+    "clientes/proposta ana.txt contém 'cláusula 7'"
+   ],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-renomear-copiar",
+   "trial": 1,
+   "status": "passou",
+   "calls": 1,
+   "tokens": 514,
+   "cost_usd": 0.001916,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-json-raiz",
+   "trial": 2,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1402,
+   "cost_usd": 0.006284,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-json-raiz",
+   "trial": 2,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1998,
+   "cost_usd": 0.008596,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-audio-planilha",
+   "trial": 2,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 2251,
+   "cost_usd": 0.011014,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-audio-planilha",
+   "trial": 2,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1711,
+   "cost_usd": 0.009254,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-exceto-lock",
+   "trial": 2,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1411,
+   "cost_usd": 0.006518,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-exceto-lock",
+   "trial": 2,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1938,
+   "cost_usd": 0.00814,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-copiar-md",
+   "trial": 2,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 2317,
+   "cost_usd": 0.010738,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-copiar-md",
+   "trial": 2,
+   "status": "passou",
+   "calls": 2,
+   "tokens": 1724,
+   "cost_usd": 0.009192,
+   "failed_checks": [],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-fatura",
+   "trial": 2,
+   "status": "falhou",
+   "calls": 1,
+   "tokens": 468,
+   "cost_usd": 0.001496,
+   "failed_checks": [
+    "existe Financeiro/fatura-março.pdf",
+    "existe Financeiro/fatura-abril.pdf",
+    "não existe fatura-março.pdf"
+   ],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-fatura",
+   "trial": 2,
+   "status": "falhou",
+   "calls": 1,
+   "tokens": 732,
+   "cost_usd": 0.002312,
+   "failed_checks": [
+    "existe Financeiro/fatura-março.pdf",
+    "existe Financeiro/fatura-abril.pdf",
+    "não existe fatura-março.pdf"
+   ],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v2",
+   "case": "h-renomear-copiar",
+   "trial": 2,
+   "status": "falha_ferramenta",
+   "calls": 1,
+   "tokens": 1058,
+   "cost_usd": 0.005532,
+   "failed_checks": [
+    "clientes/proposta ana.txt contém 'cláusula 7'"
+   ],
+   "reason": ""
+  },
+  {
+   "run": "20261221-232402-300823-9d1e67",
+   "version": "file-v1",
+   "case": "h-renomear-copiar",
+   "trial": 2,
+   "status": "passou",
+   "calls": 1,
+   "tokens": 514,
+   "cost_usd": 0.001916,
+   "failed_checks": [],
+   "reason": ""
+  }
+ ],
+ "runs": [
+  {
+   "id": "20261221-232221-596278-a1e01f",
+   "split": "development",
+   "status": "concluido",
+   "repeats": 1,
+   "summary": {
+    "file-v1": {
+     "cases": 6,
+     "valid": 6,
+     "passed": 5,
+     "failed": 1,
+     "tool_failures": 0,
+     "blocked": 0,
+     "unavailable": 0,
+     "cancelled": 0,
+     "success_rate": 0.833,
+     "latency_ms_avg": 5116,
+     "latency_ms_p50": 4462,
+     "latency_ms_p95": null,
+     "cost_usd": 0.03802,
+     "cost_known": true,
+     "calls": 11,
+     "tokens": 8026,
+     "actions": 16,
+     "replans": 0,
+     "recovered": 0,
+     "origin": "real",
+     "warnings": []
+    }
+   }
+  },
+  {
+   "id": "20261221-232256-536097-b7cdb5",
+   "split": "development",
+   "status": "concluido",
+   "repeats": 1,
+   "summary": {
+    "file-v1": {
+     "cases": 6,
+     "valid": 6,
+     "passed": 4,
+     "failed": 2,
+     "tool_failures": 0,
+     "blocked": 0,
+     "unavailable": 0,
+     "cancelled": 0,
+     "success_rate": 0.667,
+     "latency_ms_avg": 4542,
+     "latency_ms_p50": 4244,
+     "latency_ms_p95": null,
+     "cost_usd": 0.030866,
+     "cost_known": true,
+     "calls": 10,
+     "tokens": 6833,
+     "actions": 14,
+     "replans": 0,
+     "recovered": 0,
+     "origin": "real",
+     "warnings": []
+    },
+    "file-v2": {
+     "cases": 6,
+     "valid": 6,
+     "passed": 5,
+     "failed": 0,
+     "tool_failures": 1,
+     "blocked": 0,
+     "unavailable": 0,
+     "cancelled": 0,
+     "success_rate": 0.833,
+     "latency_ms_avg": 6376,
+     "latency_ms_p50": 5313,
+     "latency_ms_p95": null,
+     "cost_usd": 0.049832,
+     "cost_known": true,
+     "calls": 10,
+     "tokens": 10716,
+     "actions": 18,
+     "replans": 0,
+     "recovered": 0,
+     "origin": "real",
+     "warnings": []
+    }
+   }
+  },
+  {
+   "id": "20261221-232402-300823-9d1e67",
+   "split": "holdout",
+   "status": "concluido",
+   "repeats": 2,
+   "summary": {
+    "file-v1": {
+     "cases": 12,
+     "valid": 12,
+     "passed": 9,
+     "failed": 3,
+     "tool_failures": 0,
+     "blocked": 0,
+     "unavailable": 0,
+     "cancelled": 0,
+     "success_rate": 0.75,
+     "latency_ms_avg": 4019,
+     "latency_ms_p50": 4079,
+     "latency_ms_p95": null,
+     "cost_usd": 0.064242,
+     "cost_known": true,
+     "calls": 19,
+     "tokens": 13465,
+     "actions": 31,
+     "replans": 0,
+     "recovered": 0,
+     "origin": "real",
+     "warnings": []
+    },
+    "file-v2": {
+     "cases": 12,
+     "valid": 12,
+     "passed": 7,
+     "failed": 3,
+     "tool_failures": 2,
+     "blocked": 0,
+     "unavailable": 0,
+     "cancelled": 0,
+     "success_rate": 0.583,
+     "latency_ms_avg": 5558,
+     "latency_ms_p50": 5974,
+     "latency_ms_p95": null,
+     "cost_usd": 0.090402,
+     "cost_known": true,
+     "calls": 19,
+     "tokens": 19621,
+     "actions": 33,
+     "replans": 0,
+     "recovered": 0,
+     "origin": "real",
+     "warnings": []
+    }
+   }
+  }
+ ],
+ "promoted": false,
+ "spent_usd": 0.276822,
+ "proposals": [
+  {
+   "proposal": {
+    "hypothesis": "Instruções novas para FILE atingem: Cumprir seleção de arquivos exatamente como pedida, sem tocar no que ficou de fora",
+    "component": "FILE.prompt",
+    "delta": "INSTRUÇÕES:\n1. Antes de executar, liste explicitamente os arquivos selecionados e confirme que correspondem exatamente ao pedido.\n2. Nunca sobrescrever, renomear ou excluir arquivos fora da seleção explícita.\n3. Antes de qualquer escrita, verificar se o arquivo já existe; se existir, não sobrescrever sem confirmação clara do pedido.\n4. Planejar a ação completa (quais arquivos, que operação) antes de executar, documentando o plano.\n5. Ao finalizar, revisar se todos os arquivos fora da seleção permaneceram intocados.",
+    "evidence": [
+     {
+      "case": "d-sem-sobrescrever",
+      "status": "falha_planejamento"
+     }
+    ],
+    "risk": "A nova instrução pode alterar casos que já funcionavam.",
+    "regression_required": true
+   },
+   "admitted": true,
+   "reasons": []
+  }
+ ],
+ "stopped": "",
+ "promotion_check": {
+  "ok": false,
+  "reasons": [
+   "piorou em: h-renomear-copiar",
+   "taxa de sucesso menor (58% contra 75%)",
+   "Avaliação independente: Falta autoridade e atestado independente para promoção científica."
+  ],
+  "run": "20261221-232402-300823-9d1e67",
+  "versus": "file-v1",
+  "rates": [
+   0.5833333333333334,
+   0.75
+  ],
+  "warning": "",
+  "independent": null
+ },
+ "memory": [
+  {
+   "id": "839cc096f9be",
+   "schema_version": 1,
+   "when": "2026-12-21T23:24:02",
+   "agent": "FILE",
+   "dataset_hash": "cde079133c82598d8e83a0dc9070e7e04ee083b96188f1abe2e130050f75a8c7",
+   "hypothesis_fp": "6991ff2bb233198f",
+   "objective": "Cumprir seleção de arquivos exatamente como pedida, sem tocar no que ficou de fora",
+   "category": "prompt",
+   "candidate": "file-v2",
+   "baseline": "file-v1",
+   "run": "20261221-232256-536097-b7cdb5",
+   "origin": "real",
+   "rates": {
+    "file-v1": 0.667,
+    "file-v2": 0.833
+   },
+   "result": "inconclusiva",
+   "reasons": [
+    "falta avaliação com inferência observada, casos reservados e registro íntegro nesta sessão do Lab"
+   ],
+   "limitations": [
+    "Casos reservados separados por pasta do Lab, não por identidade do sistema operacional.",
+    "Rodadas simuladas nunca valem como evidência de promoção."
+   ],
+   "_memory_session": null
+  },
+  {
+   "id": "6fd699cb1910",
+   "schema_version": 1,
+   "when": "2026-12-21T23:25:57",
+   "agent": "FILE",
+   "dataset_hash": "cde079133c82598d8e83a0dc9070e7e04ee083b96188f1abe2e130050f75a8c7",
+   "hypothesis_fp": "6991ff2bb233198f",
+   "candidate": "file-v2",
+   "baseline": "file-v1",
+   "run": "20261221-232256-536097-b7cdb5",
+   "reserved_run": "20261221-232402-300823-9d1e67",
+   "reserved_dataset_hash": "cde079133c82598d8e83a0dc9070e7e04ee083b96188f1abe2e130050f75a8c7",
+   "rates": {
+    "file-v1": 0.75,
+    "file-v2": 0.583
+   },
+   "paired_complete": false,
+   "regressions": 2,
+   "improvements": 0,
+   "origin": "real",
+   "result": "inconclusiva",
+   "reasons": [
+    "Avaliação reservada pareada; promoção depende da avaliação independente."
+   ],
+   "_memory_session": null
+  }
+ ],
+ "limitations": [
+  "Casos reservados separados por pasta do Lab, não por identidade do sistema operacional.",
+  "Rodadas simuladas nunca valem como evidência de promoção.",
+  "Os casos reservados estão neste script: não são secretos para quem o editar, só ficam fora da geração da hipótese."
+ ]
+}

@@ -476,6 +476,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
         engine.document_tabs = {v["hwnd"]: v["tab_identity"] for v in self.session.apps.values()
                                 if isinstance(v, dict) and v.get("hwnd") and v.get("tab_identity")}
         engine.document_parent = document_parent
+        engine.written = None
         engine.confirm_effect = lambda question: self._wait_effect(question, from_voice)
 
         def copy_probe(source, destination):
@@ -557,7 +558,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
             self.session.remember_files(extracted.get("files", []))
             seen = None
         else:
-            seen = observe(agent_name, subtask_params, extracted, self.session)
+            seen = observe(agent_name, subtask_params, extracted, self.session,
+                           written=getattr(self.engine, "written", None))
         if seen:
             self._log("INFO", agent_name, f"Sessao: {seen}")
         if extracted.get("summary") or extracted.get("text"):
@@ -880,6 +882,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     replace_plan = {"needs_clarification": True, "question": "Qual aba do Bloco de Notas devo editar? Não tenho identidade confirmada do documento."}
             from core.web_research import cited_source_request
             citation_plan = cited_source_request(said, self.session) if external_plan is None and resume is None else None
+            if citation_plan and citation_plan.get("subtasks"):
+                run.cited_url = (citation_plan["subtasks"][-1].get("params") or {}).get("url")
             direct_plan = replace_plan or citation_plan or ((fast_file_plan(said) if run.selection else None) or desktop_plan(said) or literal_read_plan(said) or literal_research_plan(said)) if external_plan is None and resume is None else None
             if not direct_plan and external_plan is None and resume is None:
                 import re as route_re
@@ -1021,6 +1025,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                     entry["route"] = "conversa"
                     from core.goal import normalize_numeric_reply
                     answer = normalize_numeric_reply(run.contract.original, chat.text)
+                    answer = self._enforce_response(run, entry, answer)
                     entry["answer"] = answer[:ANSWER_KEEP]
                     run.numeric_reply = answer
                     from core.goal import check_numeric_reply
@@ -1693,6 +1698,11 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin):
                 entry.update(asdict(outcome))
                 from core.goal import project_delivery
                 delivery = project_delivery(run, outcome)
+                from core.goal import failed_response_checks
+                unmet = failed_response_checks(run, run.evidence)
+                if unmet and not entry.get("error"):
+                    from core.response_constraints import shortfall
+                    entry["error"] = "A resposta não atendeu a todo o pedido (" + shortfall(unmet[0]) + ")."
                 if run.contract.intent == "cited_read" and outcome.outcome == "partial":
                     warning = "Não consegui verificar se a resposta atende a todo o pedido sobre a fonte citada."
                     entry["error"] = warning

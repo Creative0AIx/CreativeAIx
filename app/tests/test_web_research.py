@@ -87,6 +87,14 @@ class BrowserCollectionTests(unittest.TestCase):
     def reader(self, **kwargs):
         return PublicWebReader(allow_loopback=True, limits=ReadLimits(seconds=30, scrolls=40, views=4), **kwargs)
 
+    def test_auto_captures_only_where_the_page_has_almost_no_text(self):
+        with self.reader() as reader:          # uma só abertura de navegador para as duas leituras
+            long_page = reader.read(self.origin + "/article", visuals="auto")
+            with patch(__name__ + ".HTML", b"<html><body><p>Menu</p></body></html>"):
+                sparse_page = reader.read(self.origin + "/article", visuals="auto")
+        self.assertFalse(long_page["views"])
+        self.assertEqual(len(sparse_page["views"]), 1)
+
     def test_timeout_keeps_text(self):
         from playwright.sync_api import Page, TimeoutError
         with patch.object(Page, "screenshot", side_effect=TimeoutError("capture")), self.reader() as reader:
@@ -179,6 +187,7 @@ class EvidenceAndResearchTests(unittest.TestCase):
         self.assertEqual(reader.search_attempts[0]["results"], 0)
         self.assertEqual(reader._search_links(footer), [])
 
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "Playwright opcional não está instalado.")
     def test_cancel_and_offline_prevent_browser_startup(self):
         from core.egress import EgressDenied
         from core.web_research import ReadStopped

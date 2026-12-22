@@ -28,15 +28,19 @@ class SaveInOpenEditor(unittest.TestCase):
             self.assertEqual(actions, ["app_task"], task)
             self.assertNotIn("blank_document", actions)
 
-    def test_write_then_save_writes_first_then_saves(self):
-        steps = self.plan("abre o bloco de notas, escreve oi e salva", {"app": "notepad", "text": "oi"})
-        actions = [s["action"] for s in steps]
-        self.assertIn("app_type", actions)
-        self.assertEqual(actions[-1], "app_task")
+    def test_write_then_save_leaves_the_whole_edit_to_the_pilot(self):
+        # Abrir é o único preparo: digitar antes e de novo no piloto escrevia o texto duas vezes.
+        task = "abre o bloco de notas, escreve oi e salva"
+        steps = self.plan(task, {"app": "notepad", "text": "oi"})
+        self.assertEqual([s["action"] for s in steps], ["app_search", "wait", "app_task"])
+        self.assertEqual(steps[-1]["params"]["goal"], task)
 
-    def test_plain_open_and_write_are_unchanged(self):
+    def test_plain_open_only_opens_and_writing_uses_a_blank_document(self):
         self.assertEqual([s["action"] for s in self.plan("abre o bloco de notas", {"app": "notepad"})],
-                         ["app_search", "wait", "blank_document"])
+                         ["app_search", "wait"])
+        self.assertEqual([s["action"] for s in self.plan("abre o bloco de notas e escreve oi",
+                                                         {"app": "notepad", "text": "oi", "action_type": "write_text"})],
+                         ["app_search", "wait", "blank_document", "app_type"])
 
     def test_plan_that_does_not_save_is_reproved_with_the_reason(self):
         from agents.desktop_agent import _build_steps

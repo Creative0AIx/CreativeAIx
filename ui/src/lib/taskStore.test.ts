@@ -104,14 +104,32 @@ describe("taskReducer", () => {
     expect(run([ev("phaseChanged", { run_id: 5 })], fresh).runId).toBe(5);
   });
 
-  it("preserva eventos sem id do núcleo legado e eventos globais", () => {
+  it("conta só o uso da própria execução, sem herdar o do pedido anterior", () => {
+    const first = run([
+      { type: "start", text: "pesquisa", dryRun: false, now: 1 },
+      ev("phaseChanged", { run_id: 1 }),
+      ev("apiUsage", { run_id: 1, calls: 4, tokens_est: 53000, cost_usd: 0.14 }),
+      ev("executionFinished", { run_id: 1, success: true }),
+    ]);
+    const next = run([
+      { type: "start", text: "leia a fonte", dryRun: false, now: 2 },
+      ev("phaseChanged", { run_id: 2 }),
+      ev("apiUsage", { run_id: 1, calls: 5, tokens_est: 60000, cost_usd: 0.15 }),
+    ], first);
+    expect(next.usage.calls).toBe(0);
+    expect(usageLine(next, 1000)).toBe("1s");
+    const own = run([ev("apiUsage", { run_id: 2, calls: 1, tokens_est: 900, cost_usd: 0.01 })], next);
+    expect(own.usage.calls).toBe(1);
+  });
+
+  it("preserva eventos sem id do núcleo legado", () => {
     const active = run([
       { type: "start", text: "pedido", dryRun: false, now: 1 },
       ev("phaseChanged", { run_id: 8 }),
-      ev("apiUsage", { run_id: 7, calls: 3 }),
+      ev("apiUsage", { calls: 3 }),
       ev("stepStart", { step: 1, desc: "legado" }),
     ]);
-    expect(active.usageNow.calls).toBe(3);
+    expect(active.usage.calls).toBe(3);
     expect(active.steps[0]?.desc).toBe("legado");
     expect(run([ev("executionFinished", {})], active).busy).toBe(false);
   });

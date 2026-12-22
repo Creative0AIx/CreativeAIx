@@ -1,4 +1,5 @@
 import hashlib
+import importlib.util
 import unittest
 from types import SimpleNamespace
 
@@ -29,6 +30,7 @@ class Evidence(unittest.TestCase):
             docs[0]["text"] += "!"
             self.assertIsNone(verify(task, row, records))
 
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "Playwright opcional não está instalado.")
     def test_real_browser(self):
         from playwright.sync_api import sync_playwright
         from core.automation_web import BrowserController

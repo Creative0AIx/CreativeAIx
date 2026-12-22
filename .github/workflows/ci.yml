@@ -77,6 +77,23 @@ jobs:
       - name: Build frontend
         run: npx vite build
 
+  isolated-executor:
+    # O executor dos projetos gerados só usa contêiner Linux; o runner Windows do GitHub não oferece um.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Prove isolation against a real Docker daemon
+        working-directory: app
+        env:
+          AIX_DOCKER_REQUIRED: "1"
+        run: |
+          docker pull -q python:3.11-slim
+          AIX_DOCKER_IMAGE="$(docker image inspect --format '{{.Id}}' python:3.11-slim)" \
+            python -m unittest tests.test_executor_docker -v
+
   relay:
     runs-on: ubuntu-latest
     steps:

@@ -2932,7 +2932,7 @@ def test_round7_fluid_conversation(_scratch):
     check("controller responde lendo o arquivo ANTES de planejar",
           "artifact_qa.wants_answer" in answer_src
           and run_src.index("self._answer_without_running(") < run_src.index("continue_plan(")
-          < run_src.index("self.maestro.analyze("))
+          < run_src.index("selected_planner(self.maestro).analyze("))
     from core.observer import observe
     s2 = Session()
     observe("DATA", {}, {"files": [xlsx], "primary_path": xlsx}, s2)

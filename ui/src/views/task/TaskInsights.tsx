@@ -44,9 +44,9 @@ export function TaskInsights({ s, now }: { s: TaskState; now: number }) {
   useCoreEvent("executionFinished", refresh);
 
   const m = s.finalMetrics;
-  const calls = m ? m.api_calls : s.usageNow.calls - s.usageBase.calls;
-  const tokens = m ? m.tokens_est : s.usageNow.tokens_est - s.usageBase.tokens_est;
-  const cost = m ? m.cost_usd : s.usageNow.cost_usd - s.usageBase.cost_usd;
+  const calls = m ? m.api_calls : s.usage.calls;
+  const tokens = m ? m.tokens_est : s.usage.tokens_est;
+  const cost = m ? m.cost_usd : s.usage.cost_usd;
   const elapsed = s.finishedMs ?? (s.busy && s.startedAt ? now - s.startedAt : 0);
   const steps = s.steps.filter((x) => x.kind === "step");
   const ok = steps.filter((x) => x.state === "ok").length;

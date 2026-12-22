@@ -44,21 +44,27 @@ class TelemetryMixin:
         self._emit("log", payload)
 
     def _emit_usage(self) -> None:
-        """Emite uso REAL agregado do AIClient (custo por modelo + tokens)."""
-        m = self._ai_client.metrics
-        payload = {
-            "calls": m["total_calls"],
-            "tokens_est": (m["total_input_tokens"] + m["total_output_tokens"]
-                           + m.get("total_cache_read_tokens", 0)
-                           + m.get("total_cache_write_tokens", 0)),
-            "input_tokens": m["total_input_tokens"],
-            "output_tokens": m["total_output_tokens"],
-            "cache_read_tokens": m.get("total_cache_read_tokens", 0),
-            "cost_usd": round(m["total_cost_usd"], 5),
-            "unknown_cost_calls": m.get("unknown_cost_calls", 0),
-            "by_model": m.get("calls_by_model", {}),
-        }
-        self._emit("api_usage", payload)
+        """Emite o uso DESTA execução, identificado pelo run_id.
+
+        Os totais do AIClient são do processo inteiro: a tela subtraía o último total visto e, até o próximo
+        evento, o que o pedido anterior (resposta em segundo plano) gastou aparecia como deste."""
+        from core.usage_meter import current
+        meter = current()
+        if meter is None:
+            return
+        with meter.lock:
+            used = meter.merge({})
+        self._emit("api_usage", {
+            "run_id": getattr(self._tls, "run_id", None),
+            "calls": used["api_calls"],
+            "tokens_est": used["tokens_est"],
+            "input_tokens": used["input_tokens"],
+            "output_tokens": used["output_tokens"],
+            "cache_read_tokens": used["cache_read_tokens"],
+            "cost_usd": round(used["cost_usd"], 5),
+            "unknown_cost_calls": used["unknown_cost_calls"],
+            "by_model": used["by_model"],
+        })
 
     @staticmethod
     def _metrics_delta(before: Dict[str, Any], after: Dict[str, Any]) -> Dict[str, Any]:

@@ -430,7 +430,7 @@ function simulate(task: string, emit: (name: string, payload: unknown) => void) 
   steps.forEach((d, i) => {
     at(1200 + i * 1400, () => emit("stepStart", { step: i + 1, desc: d, total: steps.length, progress: (i / steps.length) * 100 }));
     at(1900 + i * 1400, () => emit("stepDone", { step: i + 1, desc: d, ok: true, result: i === 2 ? "C:\\Users\\voce\\Documents\\Gastos-novembro.xlsx" : "ok", progress: ((i + 1) / steps.length) * 100 }));
-    at(1950 + i * 1400, () => emit("apiUsage", { calls: (i + 1) * 2, tokens_est: (i + 1) * 3000, cost_usd: (i + 1) * 0.013 }));
+    at(1950 + i * 1400, () => emit("apiUsage", { run_id: demoRun, calls: (i + 1) * 2, tokens_est: (i + 1) * 3000, cost_usd: (i + 1) * 0.013 }));
   });
   const end = 1200 + steps.length * 1400;
   at(end, () => emit("taskDone", {}));

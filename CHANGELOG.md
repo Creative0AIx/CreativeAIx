@@ -14,6 +14,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Rodada 725 ([validação](docs/architecture/validacao-p0-725.md))
+
+Adicionado:
+- Conferência de formato, extensão e termos pedidos na resposta, com no máximo uma reescrita (`app/core/response_constraints.py`).
+- Avaliação das fontes de pesquisa: trecho literal conferido na página, sinais de domínio e data, e julgamento do modelo identificado como tal (`app/core/source_editorial.py`).
+- Teste do executor isolado com Docker real e job `isolated-executor` na CI; chave `sandbox.python_image` documentada no `config.yaml`.
+- Experimento supervisionado do RSI com teto de custo (`app/scripts/run_rsi_supervised.py`). A candidata avaliada não foi promovida.
+
+Alterado:
+- Pesquisa sem pedido visual não captura telas, salvo em página com quase nenhum texto.
+- Leitura da fonte citada, com a URL conferida, conta como ação concluída sem objetivo comprovado.
+- Limite da suíte no portão de entrega: 1200 s.
+
+Corrigido:
+- Agente de arquivos criava a pasta e não movia nem copiava.
+- Métricas da execução anterior apareciam na atual.
+- Trocar de aba ou janela após uma escrita mudava o documento lembrado.
+- "por favor" falado entrava no texto escrito no Bloco de Notas.
+- CI de `desenvolvimento` vermelha por expectativas, inventário e smoke desatualizados.
+
 ### Added
 - **Observatório cognitivo 3D**: organização funcional orgânica, cinco vistas, inspeção de regiões e sinapses, navegação de memórias, sinais observados e replay do histórico instrumentado. Disponível no Lab e no painel Panorama; sem dependência adicional.
 - `harnessPanorama` (read-only RPC, `app/core/panorama.py`): routing traffic from history, learned plans with the agents they use, Lab hypotheses. Each history entry now records its `route`, also sent with `planReady`.

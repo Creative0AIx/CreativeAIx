@@ -16,6 +16,8 @@ import socket
 import time
 from urllib.parse import parse_qs, quote_plus, urlsplit
 
+from core import source_editorial
+
 
 def topic_terms(text):
     import unicodedata
@@ -41,6 +43,17 @@ def matches_domain(url, domain):
         return True
     host = (urlsplit(url).hostname or "").rstrip(".")
     return host == domain or host.endswith("." + domain)
+
+
+_VISUAL = re.compile(r"\b(?:gr[aá]fic\w*|imagens?|figuras?|diagramas?|fotos?|fotografia\w*|ilustra\w*|infogr[aá]fic\w*|"
+                     r"mapas?|capturas?|prints?|layout|visual\w*|apar[eê]ncia|design|tabelas?|[ií]cones?|logo\w*|cores|desenhos?)\b",
+                     re.I)
+_SPARSE_TEXT = 600          # abaixo disso a página provavelmente depende das imagens
+
+
+def needs_visuals(request):
+    """Vistas custam chamadas e tokens: só entram quando o pedido fala de algo que se vê."""
+    return bool(_VISUAL.search(re.sub(r"https?://\S+", " ", request or "")))
 
 
 def topical(query, text):
@@ -266,7 +279,8 @@ class PublicWebReader:
                 useful = [f for f in current["figures"] if f["meaningful"] and f["visible"]]
                 new_visual = any(not figures[f["id"]].get("captured") for f in useful)
                 position = (current["y"], current["height"])
-                if (visuals and not visual_timeout and len(views) < self.limits.views and position not in captured_positions
+                wanted = visuals is True or visuals == "auto" and len(current["text"].strip()) < _SPARSE_TEXT
+                if (wanted and not visual_timeout and len(views) < self.limits.views and position not in captured_positions
                         and (index == 0 or new_visual or current["at_end"])):
                     from playwright.sync_api import TimeoutError as CaptureTimeout
                     try:
@@ -533,12 +547,17 @@ def analyze_documents(documents, request, infer, *, limits=None, should_stop=Non
                    "verifique a data de publicação ou revisão no conteúdo. date_claims são datas declaradas pela página; "
                    "se ausentes ou conflitantes, explicite isso. Data da coleta não prova atualidade. "
                    "Para cada fonte usada, identifique a informação concreta que sustenta a resposta ao pedido. "
-                   "Não apresente catálogo de loja como avaliação independente. Indique divergências e lacunas.", json.dumps({"pedido": request, "fontes": sources, "analise_visual": visual_notes,
+                   "Não apresente catálogo de loja como avaliação independente. Indique divergências e lacunas."
+                   + source_editorial.INSTRUCTION, json.dumps({"pedido": request, "fontes": sources, "analise_visual": visual_notes,
                                           "vistas_observadas": len(all_views)}, ensure_ascii=False), images)
     if stop():
         raise ReadStopped("Pesquisa cancelada.")
+    answer, judged = source_editorial.split(answer)
     if not isinstance(answer, str) or not answer.strip():
         raise ValueError("As fontes foram coletadas, mas o modelo não produziu uma resposta.")
+    editorial = source_editorial.assess(documents, judged, source_domain(request))
+    for doc in documents:
+        doc["editorial"] = editorial[doc["id"]]
     evidence = []
     for doc in documents:
         evidence.append({"id": doc["id"], "origin": "public_browser", "title": doc["title"], "url": doc["url"],
@@ -546,18 +565,26 @@ def analyze_documents(documents, request, infer, *, limits=None, should_stop=Non
                          "date_claims": doc.get("date_claims", []),
                          "text": doc["text"], "coverage": doc["coverage"],
                          "links": doc.get("links", [])[:30],
-                         "visual_notes": "\n".join(visual_notes) if visual_notes else answer,
+                         "editorial": doc["editorial"],
+                         "visual_notes": "\n".join(visual_notes) if visual_notes else answer if all_views else "",
                          "sha256": hashlib.sha256(doc["text"].encode()).hexdigest()})
     return answer.strip(), evidence
 
 
-def coverage_report(documents, *, visual_enabled=True):
+def coverage_report(documents, *, visual_enabled=True, visuals_requested=True):
     lines = []
     for doc in documents:
         c = doc["coverage"]
         text = "percorri a página até o final" if c["end_reached"] and not c["text_clipped"] else "leitura parcial"
-        visual = f"{c['views_collected']} vistas visuais analisadas" if visual_enabled else "análise de imagens indisponível no modelo configurado"
-        pending = max(0, c["figures_detected"] - c["figures_captured"])
+        if c["views_collected"]:
+            visual = f"{c['views_collected']} vistas visuais analisadas"
+        elif not visuals_requested:
+            visual = "imagens não analisadas (o pedido não fala de nada visual)"
+        elif not visual_enabled:
+            visual = "análise de imagens indisponível no modelo configurado"
+        else:
+            visual = "nenhuma vista visual coletada"
+        pending = max(0, c["figures_detected"] - c["figures_captured"]) if c["views_collected"] else 0
         details = [text, visual]
         if pending:
             details.append(f"{pending} elementos visuais sem cobertura integral")
@@ -567,7 +594,10 @@ def coverage_report(documents, *, visual_enabled=True):
             details.append(c["reason"])
         if c["blocked_resources"]:
             details.append(f"{c['blocked_resources']} recursos bloqueados pelo leitor")
-        lines.append(f"- [{doc['id']}] {doc['title']} — {doc['url']}\n  Cobertura: " + "; ".join(details) + ".")
+        line = f"- [{doc['id']}] {doc['title']} — {doc['url']}\n  Cobertura: " + "; ".join(details) + "."
+        if doc.get("editorial"):
+            line += "\n  " + source_editorial.describe(doc["editorial"])
+        lines.append(line)
     return "\n".join(lines)
 
 
@@ -595,6 +625,7 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
                 max_tokens=6000, effort=cfg.get_effort("vision" if images else "web"), agent="WEB_READER")
     if not query and not urls:
         raise ValueError("A etapa de pesquisa está sem consulta ou links de origem.")
+    wants_visuals = needs_visuals(request)
     documents, failures = [], []
     with (reader_factory or PublicWebReader)(limits=limits, should_stop=stop, on_progress=progress) as reader:
         targets = [{"url": url} for url in urls]
@@ -616,7 +647,10 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
             if stop():
                 raise ReadStopped("Pesquisa cancelada.")
             try:
-                doc = reader.read(target["url"], source_id=f"P{len(documents)+1}", visuals=visual_enabled)
+                source_id = f"P{len(documents)+1}"
+                # "auto": sem pedido visual, o leitor só captura onde quase não há texto, na mesma abertura.
+                doc = reader.read(target["url"], source_id=source_id,
+                                  visuals=visual_enabled and (wants_visuals or "auto"))
                 if query and not matches_domain(doc["url"], domain):
                     failures.append({"url": target["url"], "reason": "Redirecionamento fora do domínio pedido."})
                     continue
@@ -645,7 +679,12 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
     with scope(Session()):
         answer, evidence = analyze_documents(documents, request, infer, limits=limits,
                                               should_stop=stop, on_progress=progress)
-    report = coverage_report(documents, visual_enabled=visual_enabled)
+        from core.response_constraints import enforce, shortfall
+        answer, response_check = enforce(request, answer, lambda system, payload: infer(system, payload, []),
+                                         should_stop=stop)
+    if response_check and not response_check["ok"]:
+        answer += "\n\n**Exigência não atendida:** " + shortfall(response_check)
+    report = coverage_report(documents, visual_enabled=visual_enabled, visuals_requested=wants_visuals)
     if failures:
         report += "\n" + "\n".join(f"- Não lida: {f['url']} — {f['reason']}" for f in failures)
     if len(urls) > limits.pages:
@@ -655,7 +694,10 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
             "title": documents[0]["title"], "url": documents[0]["url"], "web_sources": evidence,
             "reading": {"method": "public_browser_multimodal", "chars": sum(len(d["text"]) for d in documents),
                         "pages": len(documents), "visual_views": sum(len(d["views"]) for d in documents),
-                        "complete": False, "coverage": [d["coverage"] for d in documents], "failures": failures}}
+                        "complete": False, "coverage": [d["coverage"] for d in documents], "failures": failures,
+                        "requested_urls": list(urls), "visuals_requested": wants_visuals,
+                        "editorial": {d["id"]: d["editorial"] for d in documents},
+                        **({"response_check": response_check} if response_check else {})}}
 
 
 def remember_sources(session, sources):

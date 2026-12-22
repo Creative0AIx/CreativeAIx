@@ -197,6 +197,12 @@ mcp:
 coding_agents:
   mcp: true                # liga o servidor MCP de leitura do app (mcp_server.py): Cerebro, tarefas e projetos
 
+# Testes de projetos gerados em contêiner Linux sem rede (Docker Desktop). python_image é o ID local da imagem:
+#   docker image inspect --format "{{.Id}}" python:3.11-slim
+# Vazio = os testes não são executados (nunca rodam no Python do computador).
+sandbox:
+  python_image: ""
+
 # Interface desktop
 ui:
   splash: true                 # tela de abertura ("pressione qualquer tecla para entrar")

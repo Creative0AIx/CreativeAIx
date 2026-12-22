@@ -415,11 +415,11 @@ class ConversationTests(unittest.TestCase):
 
     def test_sending_a_result_renews_the_idle_time(self):
         socket = Socket([{'type': 'session.started'}])
-        self.start(socket, greeting='', cfg={'wake_grace_s': 0.4, 'conversation_idle_s': 0.6})
-        time.sleep(0.3)
+        self.start(socket, greeting='', cfg={'wake_grace_s': 1.0, 'conversation_idle_s': 1.5})
+        time.sleep(0.6)      # margens largas: com a máquina carregada 0,1 s não bastava
         self.conv.say('Terminei a planilha.')
         self.assertTrue(wait_for(lambda: 'session.commentary.append' in socket.types()))
-        time.sleep(0.35)      # passou do prazo de quem nao falou, ainda dentro do renovado
+        time.sleep(0.6)      # passou do prazo de quem nao falou, ainda dentro do renovado
         self.assertNotIn('session.close', socket.types())
 
     def test_idle_session_closes_confirms_usage_and_refunds_the_rest(self):

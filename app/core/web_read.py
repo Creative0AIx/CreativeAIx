@@ -130,19 +130,25 @@ def read_page(pilot, goal, url, *, request):
         "titulo": title, "url": observed_url, "texto": body, "limite_caracteres": TEXT_LIMIT}}, ensure_ascii=False)
     with file_egress_scope(Session()):
         answer = pilot.llm(READ_SYSTEM, payload)
+        from core.response_constraints import enforce, shortfall
+        answer, response_check = enforce(request, answer, pilot.llm, should_stop=pilot.should_stop)
     if pilot.should_stop():
         return finish("cancelled", "Leitura cancelada.")
     if not intact():
         return finish("fail", "A página mudou antes de concluir a resposta. O resumo não foi apresentado como leitura confirmada.")
     if not isinstance(answer, str) or not answer.strip():
         return finish("fail", "O texto foi lido, mas não consegui produzir o resumo. Nenhuma busca substituta foi feita.")
+    answer = answer.strip()
+    if response_check and not response_check["ok"]:
+        answer += "\n\n**Exigência não atendida:** " + shortfall(response_check)
     result = (f"**Título observado:** {title}\n\n**URL efetivamente acessada:** {observed_url}\n\n"
-              + answer.strip() + f"\n\n**Limites da leitura:** {len(body):,} caracteres de texto acessível "
+              + answer + f"\n\n**Limites da leitura:** {len(body):,} caracteres de texto acessível "
               f"extraídos do navegador (limite de {TEXT_LIMIT:,}). Isso não comprova leitura integral; "
               "imagens, arquivos vinculados e conteúdo fora desse trecho não foram analisados.")
     return finish("done", result, title=title, url=observed_url,
                   reading={"method": "native_excerpt", "requested_url": url, "observed_url": observed_url,
-                           "chars": len(body), "complete": False})
+                           "chars": len(body), "complete": False,
+                           **({"response_check": response_check} if response_check else {})})
 
 
 def literal_research_plan(task):

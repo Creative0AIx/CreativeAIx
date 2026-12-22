@@ -75,8 +75,9 @@ def replace_notepad(text):
     plain = re.fullmatch(
         r"(?:retire|remova|apague|substitua) (?:todo )?(?:o )?texto(?: (?:do|no) bloco de notas)? "
         r"(?:deixando|e deixe) (?:apenas|somente) ([\w -]{1,120})[.]?", text.strip(), re.I)
-    if plain and not re.search(r"\b(?:e depois|e salve|e abra|e envie|e feche|e apague)\b", plain[1], re.I):
-        return plain[1].strip()
+    if plain and not re.search(r"\b(?:e depois|(?:e|depois) (?:salv|abr|envi|mand|fech|apag)\w*)\b", plain[1], re.I):
+        # Fala natural termina em cortesia; sem aspas, ela não faz parte do texto pedido.
+        return re.sub(r"(?:\s+(?:por favor|por gentileza|pra mim|para mim))+$", "", plain[1].strip(), flags=re.I)
     return None
 
 

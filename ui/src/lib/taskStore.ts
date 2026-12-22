@@ -57,8 +57,8 @@ export interface TaskState {
   startedAt: number;
   finishedMs: number | null;
   dryRun: boolean;
-  usageNow: Usage;
-  usageBase: Usage;
+  /** Uso só desta execução: o núcleo manda o total dela, identificado pelo run_id. */
+  usage: Usage;
   finalMetrics: { api_calls: number; tokens_est: number; cost_usd: number; cost_known?: boolean } | null;
   artifacts: Artifacts;
   plan: Array<{ agent: string; text: string }>;
@@ -95,8 +95,7 @@ export const initialTaskState: TaskState = {
   startedAt: 0,
   finishedMs: null,
   dryRun: false,
-  usageNow: ZERO,
-  usageBase: ZERO,
+  usage: ZERO,
   finalMetrics: null,
   artifacts: { folder: "", files: [], url: "" },
   plan: [],
@@ -156,8 +155,6 @@ function archive(s: TaskState): Turn[] {
 function cleared(s: TaskState, turns: Turn[]): TaskState {
   return {
     ...initialTaskState,
-    usageNow: s.usageNow,
-    usageBase: s.usageNow,
     lastRunId: s.lastRunId,
     turns,
   };
@@ -201,9 +198,9 @@ export function taskReducer(s: TaskState, a: TaskAction): TaskState {
 }
 
 function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
-  // Uso acumulado e conversa espontânea são globais. Os demais eventos com id pertencem a uma execução.
+  // A conversa espontânea é global. Os demais eventos com id pertencem a uma execução.
   const id = runOf(p.run_id);
-  if (id !== null && name !== "phaseChanged" && name !== "apiUsage" && name !== "voiceChat"
+  if (id !== null && name !== "phaseChanged" && name !== "voiceChat"
       && name !== "sessionReset" && id !== s.runId) return s;
   switch (name) {
     case "cognitiveActivity": {
@@ -301,7 +298,7 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
       return { ...s, steps: [...s.steps, note] };
     }
     case "apiUsage":
-      return { ...s, usageNow: { ...ZERO, ...(p as Partial<Usage>) } };
+      return { ...s, usage: { ...ZERO, ...(p as Partial<Usage>) } };
     case "contextExtracted":
       return { ...s, artifacts: mergeArtifacts(s.artifacts, p) };
     case "taskDone":
@@ -412,12 +409,12 @@ export function fmtCost(v: number): string {
 
 export function usageLine(s: TaskState, elapsedMs: number): string {
   const m = s.finalMetrics;
-  const calls = m ? m.api_calls : s.usageNow.calls - s.usageBase.calls;
-  const tokens = m ? m.tokens_est : s.usageNow.tokens_est - s.usageBase.tokens_est;
-  const cost = m ? m.cost_usd : s.usageNow.cost_usd - s.usageBase.cost_usd;
+  const calls = m ? m.api_calls : s.usage.calls;
+  const tokens = m ? m.tokens_est : s.usage.tokens_est;
+  const cost = m ? m.cost_usd : s.usage.cost_usd;
   const parts = [fmtDuration(elapsedMs)];
   if (calls > 0) parts.push(`${calls} ${calls === 1 ? "chamada" : "chamadas"}`, `${fmtTokens(tokens)} tokens`,
-    (m ? m.cost_known === false : (s.usageNow.unknown_cost_calls ?? 0) > (s.usageBase.unknown_cost_calls ?? 0))
+    (m ? m.cost_known === false : (s.usage.unknown_cost_calls ?? 0) > 0)
       ? "custo desconhecido" : fmtCost(cost));
   return parts.join("  ·  ");
 }

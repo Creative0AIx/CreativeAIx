@@ -232,6 +232,31 @@ def check_numeric_reply(task, reply):
         return value == Decimal(reply.strip().replace(",", "."))
 
 
+def failed_response_checks(run, rows):
+    """Relatórios de core/response_constraints reprovados, da conversa ou de uma leitura."""
+    checks = [getattr(run, "response_check", None)]
+    checks += [(row.get("reading") or {}).get("response_check") for row in rows if isinstance(row, dict)]
+    return [c for c in checks if isinstance(c, dict) and c.get("ok") is False]
+
+
+def cited_source_delivered(run, rows):
+    """A URL que o host resolveu a partir da lista apresentada foi a efetivamente lida.
+
+    Comprova a fonte, não a explicação: o objetivo continua sem goal_verified."""
+    url = getattr(run, "cited_url", None)
+    if not url:
+        return False
+    from core.web_read import _same_page
+    for row in rows:
+        reading = row.get("reading") or {}
+        read = [s.get("url") for s in row.get("web_sources") or () if isinstance(s, dict)]
+        read.append(reading.get("observed_url"))
+        if row.get("success") is True and (url in (reading.get("requested_urls") or ())
+                                           or any(isinstance(u, str) and _same_page(url, u) for u in read)):
+            return True
+    return False
+
+
 def assess(run, success, *, skipped=False, stop_reason=None):
     rows = run.evidence
     # Falha de nó substituído por GraphPatch aceito continua no registro e nos recibos, mas não decide o resultado
@@ -278,6 +303,9 @@ def assess(run, success, *, skipped=False, stop_reason=None):
             except Exception:
                 delivery_missing = bool(pairs)     # sem conseguir reabrir, não há prova do conteúdo
         ok = ok and not delivery_missing
+    if not run.dry_run and failed_response_checks(run, live):
+        delivery_missing = True
+        ok = False
     independent = ok and not (skipped or run.dry_run) and verified_success(live)
     independent = independent and run._receipts == [receipt(row) for row in rows]
     goal = run.contract
@@ -363,7 +391,10 @@ def assess(run, success, *, skipped=False, stop_reason=None):
         elif goal.intent == 'native_file':
             from core.native_workflows import proven_goal
             proven = proven_goal(run)
-    if goal.intent in ("cited_read", "domain_links", "compound_research", "notepad_literal", "notepad_replace") and ok and not run.dry_run and not proven:
+    unproven = ("domain_links", "compound_research", "notepad_literal", "notepad_replace")
+    if not cited_source_delivered(run, meaningful):
+        unproven += ("cited_read",)     # sem a fonte citada conferida, nem a ação está comprovada
+    if goal.intent in unproven and ok and not run.dry_run and not proven:
         independent = ok = False
         delivery_missing = True
     if (ok and run.document_reconciled and goal.intent == "document_workbook"

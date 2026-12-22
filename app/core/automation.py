@@ -492,6 +492,7 @@ class AutomationEngine(FileActions, WebActions):
         self._fg_before = None
         self._expect = None      # titulos aceitos depois de abrir um app ("obsidian", "bloco de notas")
         self.should_stop = None
+        self.written = None
         self._target_hwnd = None
         self.vision = None
         self.browser = BrowserController()
@@ -814,6 +815,11 @@ class AutomationEngine(FileActions, WebActions):
         self._target_hwnd = hwnd
         return f"✅ {name}"
 
+    def _note_written(self, hwnd):
+        """Onde o texto entrou, lido antes de colar: depois o usuário já pode ter trocado de aba ou janela."""
+        from core.desktop_identity import selected_tab
+        self.written = {"hwnd": hwnd, "tab": selected_tab(hwnd)}
+
     def _replace_document_literal(self, p):
         from core.desktop_identity import selected_tab, select_document
         hwnd = p.get("hwnd")
@@ -828,6 +834,7 @@ class AutomationEngine(FileActions, WebActions):
             return "⛔ Não consegui selecionar o documento confirmado."
         if selected_tab(hwnd) != identity or not _is_front(hwnd):
             return "⛔ O alvo mudou antes da substituição."
+        self._note_written(hwnd)
         if not _paste_front(hwnd, p["text"]):
             return {"success": False, "status": "uncertain", "effect_started": True,
                     "result": "Substituição enviada sem confirmação de foco; não repeti."}
@@ -851,6 +858,7 @@ class AutomationEngine(FileActions, WebActions):
             elif expect and not _same_doc(got, expect):
                 return (f"⛔ A aba ativa mudou para '{got[:40]}' (a conversa usava '{expect[:40]}'). "
                         "Não vou escrever no documento errado.")
+            self._note_written(p["hwnd"])
             if not _paste_front(p.get("hwnd"), text):
                 return _NO_FOCUS.format(t=got[:40])
             return f"✅ '{got[:25]}': {text[:40]}"
@@ -862,6 +870,7 @@ class AutomationEngine(FileActions, WebActions):
             got = _activate_hwnd(doc)
             self._doc_hwnd = None
             if got and _is_blank_doc(got):
+                self._note_written(doc)
                 if not _paste_front(doc, text):
                     return _NO_FOCUS.format(t=got[:40])
                 return f"✅ '{got[:25]}': {text[:40]}"
@@ -873,6 +882,7 @@ class AutomationEngine(FileActions, WebActions):
                     if search in w.title.lower() and w.visible and w.title and not is_our_browser(w.title):
                         if p.get("require_untitled") and not _is_blank_doc(w.title):
                             continue   # nunca digitar num documento que o usuario ja tinha aberto
+                        self._note_written(w._hWnd)
                         if not _paste_front(w._hWnd, text):
                             return _NO_FOCUS.format(t=w.title[:40])
                         return f"✅ '{title[:25]}': {text[:40]}"

@@ -19,7 +19,7 @@ REFUSAL_KINDS = (
     ("atalho_bloqueado", r"atalho bloqueado"),
     ("confirmacao", r"confirma"),
     ("escopo", r"caminho de rede|fora do escopo|nao vou inferir um escopo|origem do relatorio|raiz inteira|"
-               r"caminhos devem ser absolutos|pattern deve ser"),
+               r"caminhos devem ser absolutos|pattern deve ser|literais do pedido|texto literal do pedido"),
     ("formato", r"formato"),
     ("provedor_invalido", r"endpoint de conformidade invalido"),
     ("orcamento", r"orcamento|custo|preco|token|reserva|limite de saida|janela|contexto local|contagem exata|"

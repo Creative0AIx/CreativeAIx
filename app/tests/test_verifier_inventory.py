@@ -4,6 +4,7 @@ from pathlib import Path
 import unittest
 
 from core.conventional_resume import READ_ONLY
+from core.effect_observation import EffectObserver
 from core.headless import HEADLESS_ACTIONS
 from core.verification import classify
 
@@ -21,6 +22,10 @@ UNVERIFIED = {
 }
 
 
+# Conferidas só pelo observador de efeito (core/effect_observation.py), fora de core/verification.py.
+OBSERVER_VERIFIED = {'replace_document_literal'}
+
+
 def actions_and_verified():
     source = (APP / 'core' / 'automation.py').read_text(encoding='utf-8')
     start = source.index('MAP = {')
@@ -36,7 +41,8 @@ class VerifierInventoryTests(unittest.TestCase):
     def test_every_effectful_action_has_a_verifier_or_an_explicit_justified_gap(self):
         actions, verified = actions_and_verified()
         effectful = actions - READ_ONLY
-        self.assertEqual(effectful - verified, UNVERIFIED)
+        self.assertLessEqual(OBSERVER_VERIFIED, EffectObserver.ACTIONS)
+        self.assertEqual(effectful - verified - OBSERVER_VERIFIED, UNVERIFIED)
         self.assertEqual(UNVERIFIED & verified, set())
 
     def test_headless_only_admits_actions_with_independent_verifiers(self):
