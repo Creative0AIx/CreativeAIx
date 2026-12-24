@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { Gallery } from "./Gallery";
 import { applyAppearance, readLook } from "./lib/appearance";
+import "@fontsource-variable/atkinson-hyperlegible-next/wght.css";
+import "@fontsource-variable/atkinson-hyperlegible-mono/wght.css";
 import "@fontsource-variable/inter/opsz.css";
 import "@fontsource-variable/geist/wght.css";
 import "./styles/index.css";

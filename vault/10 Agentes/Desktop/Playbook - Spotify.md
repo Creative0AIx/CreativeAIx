@@ -17,3 +17,13 @@ Espaço = tocar/pausar; Ctrl+→ = próxima; Ctrl+← = anterior; Ctrl+↑/↓ =
 
 ## Limites e aceite
 Não curtir, seguir, assinar nem mexer em playlists sem pedido.
+
+## Uso, parada e prova
+- Usar: tocar, pausar, pular ou buscar música.
+- Evitar: curtir, seguir ou mexer em playlist sem pedido.
+- Precisa de: o que tocar, quando for busca.
+- Parar e perguntar: há vários resultados e o pedido não distingue.
+- Se falhar: deixar a busca aberta para a pessoa escolher.
+- Prova final: nome da faixa na barra de reprodução.
+- Exemplo: “toque a próxima”.
+- Contraexemplo: “monte uma playlist para mim” → confirmar antes de criar.

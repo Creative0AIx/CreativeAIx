@@ -49,6 +49,20 @@ def _local_path(url: str) -> str:
 from desktop.integration_bridge import IntegrationBridge
 
 
+def _screen_turns(turns: list) -> list:
+    """Pedidos para a tela. A resposta local do Diário só volta se as notas citadas continuam as mesmas."""
+    out = []
+    for turn in turns:
+        shown = turn.get("shown") if isinstance(turn, dict) else None
+        if isinstance(shown, dict) and shown.get("refs"):
+            from core.brain import get_brain
+            if not get_brain().journal.verify_local_receipt(shown["refs"]):
+                turn = {**turn, "shown": {**shown, "reply": "A nota consultada mudou ou saiu do Diário. "
+                                                            "Peça de novo para ver o texto atual."}}
+        out.append(turn)
+    return out
+
+
 class BridgeCore(IntegrationBridge):
     """Logica de Bridge sem Qt. Subclasses implementam `_emit` e chamam `_setup_core()`.
 
@@ -263,8 +277,11 @@ class BridgeCore(IntegrationBridge):
 
     def brainOverview(self) -> str:
         def run():
+            from core.brain import note_facts
             b = self._brain()
-            notes = b.store.notes()
+            listed = b.store.notes()
+            with b.store.reading_batch():      # sem o lote, cada nota reconferia as pastas (0,5 s em 210 notas)
+                notes = [{**note, **note_facts(b.store, note["rel"])} for note in listed]
             return {"personal": str(b.store.personal or ""), "writable": b.store.writable,
                     "notes": notes, "folders": b.store.folders(),
                     "removed": sorted(b.store.removed()),
@@ -372,8 +389,12 @@ class BridgeCore(IntegrationBridge):
         settings = load_settings()
         relay = getattr(self, "_mcp_relay", None)
         relay_on = cfg.get("mcp.relay", False) is True
+        if relay is not None:
+            relay.request_status()                    # a resposta chega pelo socket; a próxima consulta já a traz
         relay_state = {"enabled": relay_on, "configured": settings is not None,
                        "connected": bool(relay is not None and getattr(relay, "connected", False)),
+                       "state": getattr(relay, "state", "desligado") if relay is not None else "desligado",
+                       "clients": getattr(relay, "clients", None),
                        "url": (settings["url"] + "/mcp") if settings else "",
                        "next": "" if settings else "Publique o relé: python app/scripts/deploy_relay.py "
                                                    "(precisa de CLOUDFLARE_API_TOKEN no .env)."}
@@ -384,6 +405,13 @@ class BridgeCore(IntegrationBridge):
                                      "running": getattr(self, "_mcp_gateway", None) is not None},
                          "clients": clients.local_status(),
                          "directory_mode": cfg.get("mcp.generic_tools", True) is False})
+
+    def relayRevokeAll(self) -> str:
+        """Tira o acesso de todos os clientes remotos. AUTHORITY: só a pessoa, na interface local."""
+        relay = getattr(self, "_mcp_relay", None)
+        if relay is None or not relay.revoke_all():
+            return _to_json({"ok": False, "error": "Sem conexão com o relé agora; nada foi revogado."})
+        return _to_json({"ok": True})
 
     def connectLocalClient(self, client: str, remove: bool) -> str:
         """Liga (ou desliga) o Creative AIx como servidor MCP num cliente desta máquina. AUTHORITY: nunca pelo MCP."""
@@ -599,13 +627,19 @@ class BridgeCore(IntegrationBridge):
         """Testa a conexão (GET /models, sem gerar texto) e lista os modelos para escolher."""
         from core import provider_registry as R
         from core.egress import EgressDenied, require_online
-        from core.model_provider import OpenAICompatProvider, ProviderError
+        from core.model_provider import OpenAICompatProvider, ProviderError, anthropic_models
         provider = R.providers().get(name or "")
         if provider is None:
             return _to_json({"ok": False, "error": "Provedor desconhecido."})
         if provider.kind == "anthropic":
-            return _to_json({"ok": R.configured(provider), "models": [], "error": "" if R.configured(provider)
-                             else "Falta a chave da Anthropic.", "hint": "Use nomes como claude-sonnet-5."})
+            if not R.configured(provider):
+                return _to_json({"ok": False, "models": [], "error": "Falta a chave da Anthropic."})
+            try:
+                require_online(provider.label)
+                models = anthropic_models(R.api_key(provider))
+            except (ProviderError, EgressDenied) as e:
+                return _to_json({"ok": False, "models": [], "error": str(e)})
+            return _to_json({"ok": True, "models": models})
         try:
             if not provider.local:
                 require_online(provider.label)
@@ -721,6 +755,49 @@ class BridgeCore(IntegrationBridge):
     def labDraftRoute(self, payload: str) -> str:
         from core.lab_drafts import draft_route
         return self._brain_call(lambda: draft_route(self._brain().store, json.loads(payload)))
+
+    def agentProfiles(self, payload: str) -> str:
+        """Agentes persistentes do Lab (core/agent_profiles.py). Fora do MCP: quem propõe não dá ferramentas a si."""
+        def run():
+            from core import agent_profiles as profiles
+            data = json.loads(payload)
+            if not isinstance(data, dict):
+                raise ValueError("pedido inválido")
+            action, agent_id = data.get("action"), str(data.get("id") or "")
+            if action == "list":
+                agents, unreadable = profiles.list_agents()
+                return {"agents": [{**a, "status": profiles.status(a)} for a in agents], "unreadable": unreadable}
+            if action == "tasks":
+                from desktop import history_store
+                rows = [r for r in history_store.list_all(500) if agent_id and r.get("agent_id") == agent_id]
+                return {"items": [{"id": r.get("id"), "task": str(r.get("task") or "")[:200],
+                                   "success": bool(r.get("success")), "started_at": r.get("started_at"),
+                                   "state": (r.get("action_state") or {}).get("estado", "")} for r in rows[:20]]}
+            if action == "current":
+                current = self._controller.session.agent_id
+                return {"agent": profiles.get(current), "missing": bool(current) and profiles.get(current) is None}
+            if action == "conversations":
+                rows = self._controller.list_conversations()
+                return {"items": [row for row in rows if agent_id and row.get("agent_id") == agent_id]}
+            if action == "save":
+                return {"agent": profiles.save(data.get("agent"))}
+            if action == "delete":
+                if data.get("confirmed") is not True:
+                    raise ValueError("confirme a exclusão")
+                profiles.delete(agent_id)
+                return {}
+            if action == "memory":
+                return {"agent": profiles.memory_change(agent_id, data.get("op"), str(data.get("memory_id") or ""),
+                                                        data.get("text", ""))}
+            if action == "converse":
+                opened = self._controller.open_agent(agent_id, str(data.get("session") or ""))
+                if opened is None:
+                    raise ValueError("não deu para abrir a conversa; espere a tarefa em andamento terminar")
+                return {"conversation": {**opened, "turns": _screen_turns(opened.get("turns") or [])}}
+            if action == "fromDraft":
+                return {"agent": profiles.from_draft(self._brain().store, data.get("note"))}
+            raise ValueError("ação inválida")
+        return self._brain_call(run)
 
     def labPublish(self, version_id: str) -> str:
         return self.labPromote(version_id)
@@ -1162,6 +1239,7 @@ class BridgeCore(IntegrationBridge):
             "session_reset":      self._on_session_reset,
             "voice_state":        lambda p: self._emit("voiceState", _to_json(p)),
             "voice_level":        lambda p: self._emit("voiceLevel", _to_json(p)),
+            "voice_dictation":    lambda p: self._emit("voiceDictation", _to_json(p)),
             "voice_heard":        lambda p: self._emit("voiceHeard", _to_json(p)),
             "voice_command":      lambda p: self._emit("voiceCommand", _to_json(p)),
             "voice_reply":        lambda p: self._emit("voiceReply", _to_json(p)),
@@ -1210,7 +1288,7 @@ class BridgeCore(IntegrationBridge):
         with self._stream_lock:
             if self._stream_run is not None and entry.get("run_id") == self._stream_run:
                 self._stream_history = {key: entry[key] for key in (
-                    "run_id", "success", "verified", "goal_verified", "outcome", "evidence_level", "status", "error", "duration_ms", "metrics", "artifacts",
+                    "run_id", "success", "verified", "goal_verified", "outcome", "evidence_level", "status", "error", "duration_ms", "metrics", "artifacts", "result_state",
                 ) if key in entry}
         self._emit("historyChanged", _to_json(payload))
 
@@ -1297,6 +1375,10 @@ class BridgeCore(IntegrationBridge):
     def voiceRecordCancel(self) -> None:
         self._voice_ctl().record_cancel()
 
+    def voiceDictateToggle(self, origin: str) -> None:
+        """Ditado: 1o clique ouve, 2o conclui; o texto volta como rascunho (voiceDictation)."""
+        self._voice_ctl().dictate_toggle("mini" if origin == "mini" else "principal")
+
     def setLiveConversation(self, on: bool) -> None:
         """Conversa ao vivo: microfone aberto, cada fala vira pedido e executa em fila."""
         self._voice_ctl().set_live(on)
@@ -1315,12 +1397,14 @@ class BridgeCore(IntegrationBridge):
         session = self._controller.session
         data = {"items": self._controller.list_conversations(), "current": session.id}
         if include_turns:
-            data["turns"] = session.to_dict()["turns"]
+            data["turns"] = _screen_turns(session.to_dict()["turns"])
         return _to_json(data)
 
     def openConversation(self, sid: str) -> str:
         """Retoma uma conversa: devolve os pedidos/respostas para a tela."""
         data = self._controller.open_conversation(sid)
+        if data:
+            data = {**data, "turns": _screen_turns(data.get("turns") or [])}
         return _to_json(data or {})
 
     def loadHistory(self) -> str:

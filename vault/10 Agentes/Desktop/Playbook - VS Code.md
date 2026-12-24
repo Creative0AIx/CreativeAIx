@@ -17,3 +17,13 @@ Ctrl+P = abrir arquivo pelo nome; Ctrl+Shift+F = buscar em todos os arquivos; Ct
 
 ## Limites e aceite
 O piloto não digita no terminal: pare e peça. Mudar código de um projeto é tarefa do Code Agent ou do Claude/Codex.
+
+## Uso, parada e prova
+- Usar: navegar e abrir arquivos no VS Code.
+- Evitar: digitar no terminal ou programar: é do Code Agent ou do Claude/Codex.
+- Precisa de: o arquivo ou a pasta.
+- Parar e perguntar: a aba ativa não é o arquivo pedido.
+- Se falhar: abrir a pasta com open_in_editor.
+- Prova final: nome do arquivo na aba.
+- Exemplo: “abra o main.py no VS Code”.
+- Contraexemplo: “rode os testes no terminal” → parar e pedir.

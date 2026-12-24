@@ -53,7 +53,7 @@ export function wireTaskEvents(): void {
 }
 
 export function useTask(): TaskState {
-  return useSyncExternalStore(taskStore.subscribe, taskStore.get);
+  return useSyncExternalStore(taskStore.subscribe, taskStore.get, taskStore.get);
 }
 
 // ── Voz ──────────────────────────────────────────────────────────
@@ -65,6 +65,10 @@ export interface VoiceState {
   hotkey: string;
   error: string;
   recStartedAt: number;
+  /** Janela que pediu o ditado ("principal" | "mini"); "" numa mensagem de áudio comum. */
+  dictation: string;
+  /** Microfone em uso, para mostrar de onde a pessoa está sendo ouvida. */
+  device: string;
 }
 
 export const voiceStore = createStore<VoiceState>({
@@ -75,6 +79,8 @@ export const voiceStore = createStore<VoiceState>({
   hotkey: "",
   error: "",
   recStartedAt: 0,
+  dictation: "",
+  device: "",
 });
 
 const prettyHotkey = (combo: string) =>
@@ -95,6 +101,8 @@ export function wireVoiceEvents(): void {
       ...cur,
       state,
       recStartedAt: state === "recording" && cur.state !== "recording" ? Date.now() : cur.recStartedAt,
+      dictation: String(v.dictation || ""),
+      device: String(v.device || cur.device),
       error: v.error
         ? "Microfone indisponível. Confira o microfone padrão do Windows (Configurações > Privacidade > Microfone) e tente de novo."
         : "",

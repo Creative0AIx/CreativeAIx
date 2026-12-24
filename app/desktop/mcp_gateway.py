@@ -52,7 +52,7 @@ WRITE = frozenset({
     "rsiCreateTypedCandidate", "studioAgent", "studioSave", "suggestionDismiss", "youSave",
 })
 AUTHORITY = frozenset({
-    "approvePlan", "approvePlanSteps", "attachFiles", "connectLocalClient", "learnedPlanApprove", "learnedPlanForget", "creatorApply", "devAct", "fileEgressRevokeAll", "fileEgressSet",
+    "agentProfiles", "approvePlan", "approvePlanSteps", "attachFiles", "connectLocalClient", "relayRevokeAll", "learnedPlanApprove", "learnedPlanForget", "creatorApply", "devAct", "fileEgressRevokeAll", "fileEgressSet",
     "journalSetPrivate", "labPromote", "labToolTest", "labPublish", "labRollback", "mcpClientCall", "mcpClientConnect",
     "mcpClientDisconnect", "mcpClientHealth", "mcpClientRegister", "mcpClientRevoke", "mcpClientTools",
     "providerCustomRemove", "providerCustomSave", "providerKeyRemove", "providerKeySave", "rsiDecide",
@@ -61,7 +61,8 @@ AUTHORITY = frozenset({
 UI_ONLY = frozenset({
     "pauseFileTask",
     "appearance", "closeMini", "introSeen", "mainActivated", "openBrainFolder", "restoreMain", "setIntroSeen",
-    "setLiveConversation", "setTitleBarColor", "voiceRecordCancel", "voiceRecordToggle", "wallpaperImport",
+    "setLiveConversation", "setTitleBarColor", "voiceDictateToggle", "voiceRecordCancel", "voiceRecordToggle",
+    "wallpaperImport",
     "wallpaperRemove",
 })
 EXPOSED = READ | SENSITIVE | WRITE
@@ -69,6 +70,15 @@ EXPOSED = READ | SENSITIVE | WRITE
 
 class ToolRefused(Exception):
     """Recusa com mensagem segura para o cliente (sem caminho, segredo ou detalhe interno)."""
+
+
+def _without_screen_text(result):
+    """O que só a tela desta máquina pode ver (resposta local do Diário) não sai para clientes externos."""
+    rows = result.get("turns") if isinstance(result, dict) else None
+    if not isinstance(rows, list):
+        return result
+    return {**result, "turns": [{k: v for k, v in row.items() if k != "shown"} if isinstance(row, dict) else row
+                                for row in rows]}
 
 
 class Approvals:
@@ -324,7 +334,7 @@ class Gateway:
         if reply is None or "error" in reply:
             message = str(((reply or {}).get("error") or {}).get("message", ""))[:200]
             raise ToolRefused("Chamada recusada pelo app: " + message)
-        return _fit(reply.get("result"))
+        return _fit(_without_screen_text(reply.get("result")))
 
     def _run_plan(self, goal, summary, subtasks, wait_seconds):
         from core.external_plan import ExternalPlanError, build
@@ -407,7 +417,24 @@ def _summary(row: dict) -> dict:
             "tools": row.get("tools") or {},
             "files": [str(f) for f in (artifacts.get("files") or [])][:10],
             "app_model_calls": metrics.get("api_calls"), "cost_usd": metrics.get("cost_usd"),
+            **{key: str(artifacts[key]) for key in ("folder", "url") if artifacts.get(key)},
+            **_effect(row),
             **({"answer": str(row["answer"])} if row.get("answer") else {})}
+
+
+def _effect(row: dict) -> dict:
+    """O que se sabe sobre efeitos já feitos, para quem pediu não repetir às cegas. Sem registro, nada é
+    afirmado: a ausência não quer dizer que nada aconteceu."""
+    done = [str(kind) for kind in (row.get("effects_done") or [])][:10]
+    state = row.get("action_state") if isinstance(row.get("action_state"), dict) else {}
+    known = {"state": state["estado"], "may_repeat": state.get("pode_repetir") is True} if state.get("estado") else {}
+    if row.get("outcome") == "uncertain" or state.get("efeito") == "desconhecido":
+        return {**known, "effect": "unknown", "effects_done": done,
+                "warning": "Uma ação pode ou não ter sido feita. Confira o resultado antes de repetir."}
+    if done:
+        return {**known, "effect": "confirmed", "effects_done": done,
+                "warning": str(row.get("effects_note") or "")[:300]}
+    return known
 
 
 class HistoryWaiter:

@@ -72,6 +72,8 @@ class GateMixin:
                             and time.monotonic() < self._effect_deadline and self._alive())
             from core.panorama import activity
             activity("decision", status="completed" if approved else "blocked", action="effect_approval")
+            if not approved:
+                self._denied_run = origin_run      # recusa da pessoa: a conversa não insiste (core/action_result.py)
             return approved
         finally:
             with self._lock:

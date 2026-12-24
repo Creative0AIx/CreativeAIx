@@ -25,6 +25,30 @@ class ArtifactTests(unittest.TestCase):
             self.assertNotEqual(first['artifacts']['folder'], second['artifacts']['folder'])
             self.assertEqual(Path(first['artifacts']['folder'], 'README.md').read_text(), 'Example')
 
+    def test_project_may_carry_data_and_other_languages(self):
+        # "Inclua um CSV de exemplo" e programas fora de Python/web eram recusados ao montar o plano
+        manifest = self.project()
+        manifest['files'] += [{'path': 'exemplo.csv', 'content': 'categoria;valor\nA;10,20\nA;-2,15\nx;invalida\n'},
+                              {'path': 'dados.jsonl', 'content': '{"a": 1}\n'},
+                              {'path': 'src/main.go', 'content': 'package main\n'}]
+        validate_project(manifest)
+
+    def test_table_formulas_and_double_click_scripts_stay_out(self):
+        for path, content in (('a.csv', 'x;=HYPERLINK("u")'), ('a.tsv', 'x\t+cmd|calc'), ('a.csv', '"@SUM(A1)";2'),
+                              ('run.bat', 'echo'), ('run.ps1', 'ls'), ('run.vbs', 'x'), ('app.exe', 'x')):
+            with self.subTest(path=path, content=content):
+                manifest = self.project()
+                manifest['files'][0] = {'path': path, 'content': content}
+                with self.assertRaises(ValueError): validate_project(manifest)
+
+    def test_rejected_file_type_tells_what_is_accepted(self):
+        manifest = self.project()
+        manifest['files'][0]['path'] = 'data.parquet'
+        with self.assertRaisesRegex(ValueError, r'Extensoes aceitas: .*\.csv'):
+            validate_project(manifest)
+        from agents.artifact_planner import PROJECT
+        self.assertIn('.csv', PROJECT)
+
     def test_paths_syntax_and_collisions_rejected(self):
         for path in ('../outside.py', 'C:/outside.py', 'folder/../../x.py', 'CON.txt', '.env', 'script.exe', 'a\\b.py'):
             with self.subTest(path=path):
@@ -118,6 +142,34 @@ class ArtifactTests(unittest.TestCase):
         with patch('agents.artifact_planner.brain_guide', return_value=''):
             result = plan_artifact(agent, 'make workbook')
         self.assertEqual(result['steps'][0]['action'], 'create_workbook')
+
+    def test_planner_gets_the_data_the_subtask_summary_left_out(self):
+        # Caso real: o Maestro resumiu "parafuso 120 a 0,15..." para "criar planilha com cabeçalho" e o agente
+        # gravou "Produto Exemplo A", com a conversa afirmando que os itens pedidos estavam no arquivo
+        import json
+        from types import SimpleNamespace
+        from agents.artifact_planner import plan_artifact
+        sent = []
+        agent = SimpleNamespace(name='DATA', model='fixture', effort='low',
+                                _extract_task_text=lambda task: task['task'],
+                                _client=SimpleNamespace(message=lambda **k: sent.append(k['user_content'])
+                                                        or json.dumps(self.workbook())))
+        said = 'Planilha de estoque: parafuso 120 a 0,15; porca 80 a 0,10'
+        with patch('agents.artifact_planner.brain_guide', return_value=''):
+            plan_artifact(agent, {'task': 'criar planilha de estoque com cabeçalho', 'original_task': said})
+            plan_artifact(agent, {'task': said, 'original_task': said})
+        self.assertIn('parafuso 120 a 0,15', sent[0])
+        self.assertEqual(sent[1].count('parafuso 120'), 1, 'sem repetir quando a subtarefa já é o pedido')
+
+    def test_follow_up_sees_what_the_workbook_really_holds(self):
+        from core import action_result
+        from core.verification import independent_check
+        with tempfile.TemporaryDirectory() as tmp:
+            built = build_workbook(self.workbook(), tmp)
+            check = independent_check('create_workbook', {'manifest': self.workbook()}, built)
+        row = {'action': 'create_workbook', 'success': True, 'verified': True, 'independent_check': check}
+        step = action_result.build('planilha', {'success': True, 'verified': True}, [row])['passos'][0]
+        self.assertIn('A | 10', step['conteudo_do_arquivo'])
 
 
 if __name__ == '__main__': unittest.main()

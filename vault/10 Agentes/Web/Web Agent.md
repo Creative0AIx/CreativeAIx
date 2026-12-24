@@ -5,7 +5,7 @@ tags: [agente, web]
 cssclasses: [agent-web]
 missao: "Pesquisar, navegar e ler a web. Entrega a informação (texto, URL) para os outros agentes."
 cor: "#38BDF8"
-playbooks: 8
+playbooks: 13
 skills: 3
 ---
 # Web Agent
@@ -43,6 +43,11 @@ skills: 3
 - [[Playbook - Mapas e rotas]]
 - [[Playbook - Voos e passagens]]
 - [[Playbook - Formularios em sites]]
+- [[Playbook - Comparar precos entre lojas]]
+- [[Playbook - Documentacao de biblioteca]]
+- [[Playbook - Noticias e fatos recentes]]
+- [[Playbook - Pesquisa tecnica com fontes]]
+- [[Playbook - Abrir resultado especifico]]
 
 ## Skills
 Aplicadas pelo agente só quando o pedido toca no assunto (até 3 por vez; ver [[Skills]]):
@@ -71,3 +76,18 @@ Três ajudantes executam junto com o agente — entender, montar, conferir:
 Procedimentos consolidados em [[Tarefas de referencia]]:
 
 [[Tarefas de referencia]]
+
+## Conhecimento
+- [[Noções de HTTP e navegação]]
+- [[Noções de avaliação de fontes]]
+- [[Noções de privacidade e golpes na web]]
+- [[Playbook - Compras e reservas]]
+- [[Playbook - Baixar arquivos com seguranca]]
+- [[Playbook - Redes sociais]]
+- [[Engenharia agêntica - Web]]
+- [[Atalhos e navegação no navegador]]
+- [[Operadores de busca e endereços úteis]]
+- [[Cenários de decisão - Web]]
+- [[Noções de pesquisa e fontes]]
+- [[Cenários de teste - Web]]
+- [[Aprendizados - Web]]

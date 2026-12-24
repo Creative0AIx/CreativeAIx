@@ -100,6 +100,15 @@ def _short(command: str) -> str:
     return c if len(c) <= 60 else c[:57].rsplit(" ", 1)[0] + "..."
 
 
+def _input_name() -> str:
+    """Nome do microfone padrao, para a pessoa saber de onde esta sendo ouvida."""
+    try:
+        import sounddevice as sd
+        return str(sd.query_devices(kind="input").get("name") or "")[:80]
+    except Exception:
+        return ""
+
+
 class VoiceController:
     # Padroes da ponte voz-execucao (o __init__ os redefine; aqui valem para quem cria sem ele)
     _recent_done: list = []
@@ -222,15 +231,24 @@ class VoiceController:
         else:
             self.record_start()
 
-    def record_start(self) -> None:
+    def dictate_toggle(self, origin: str) -> None:
+        """Ditado: o texto volta como rascunho para a janela que pediu; nada e executado.
+        Com uma gravacao em curso (inclusive pelo atalho), o clique so a conclui."""
+        if self._recording:
+            self.record_send()
+        else:
+            self.record_start(dictate=origin)
+
+    def record_start(self, dictate: str = "") -> None:
         if self._recording or self.live:
             return
+        self._dictation = dictate
         self.stt.preload_async()
         self.tts.stop()
         self._rec_stop.clear()
         self._rec_cancel = False
         self._recording = True
-        self._set("recording", started=time.time())
+        self._set("recording", started=time.time(), dictation=dictate, device=_input_name())
         threading.Thread(target=self._record_once, daemon=True, name="voice-rec").start()
 
     def record_send(self) -> None:
@@ -250,6 +268,7 @@ class VoiceController:
     def _record_once(self) -> None:
         from core.voice.recorder import record_utterance
         epoch = self._voice_epoch
+        dictate = getattr(self, "_dictation", "")
         try:
             audio = record_utterance(self._rec_stop, on_level=self._level, manual=True, max_s=90)
         except Exception as e:
@@ -260,8 +279,16 @@ class VoiceController:
         self._recording = False
         if self._rec_cancel or audio is None:
             self._set("idle")
+            if dictate and not self._rec_cancel:
+                bus.emit("voice_dictation", {"origin": dictate, "text": "", "reason": "silence"})
             return
-        self._queue_audio(audio, "record", None, epoch)
+        self._queue_audio(audio, f"dictate:{dictate}" if dictate else "record", None, epoch)
+
+    def _dictated(self, origin: str, result: dict) -> None:
+        """Devolve o texto ouvido como rascunho: sem entender, sem executar e sem falar nada."""
+        text = (result.get("text") or "").strip()
+        reason = "error" if result.get("error") else ("" if text else "silence")
+        bus.emit("voice_dictation", {"origin": origin, "text": text, "reason": reason})
 
     def _queue_audio(self, audio, mode, spec, epoch):
         if epoch != self._voice_epoch:
@@ -659,6 +686,16 @@ class VoiceController:
             if epoch != self._voice_epoch:
                 continue
             try:
+                if mode.startswith("dictate:"):
+                    origin = mode.split(":", 1)[1]
+                    self._set("thinking", dictation=origin)
+                    try:
+                        result = self.stt.transcribe(audio)
+                    except Exception as e:
+                        result = {"error": str(e)}
+                    if epoch == self._voice_epoch:
+                        self._dictated(origin, result)
+                    continue
                 self._set("thinking")
                 r = None
                 # A transcricao antecipada vale se depois da pausa so veio silencio

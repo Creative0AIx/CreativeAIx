@@ -126,6 +126,16 @@ class Goal:
             return cls(task, "deliver_artifact", "", artifact_format,
                        ("correct_format", "content_verified", "accessible_delivery"), roots,
                        sources=tuple(dict.fromkeys(sources)), destination=destination)
+        from core.chat_targets import blank_document_request, continued_literal
+        # Por último: "escreva um relatório em PDF" é entrega de arquivo, não digitação num editor
+        if blank_document_request(task) is not None:
+            return cls(task, "editor_blank", "notepad", "", ("blank_document",), roots)
+        written = continued_literal(task)
+        from core.document_artifact import requested_formats
+        if written and not requested_formats(task) and not re.search(r"[a-z]:[\\/]", task, re.I):
+            import hashlib
+            return cls(task, "editor_literal", "notepad", hashlib.sha256(written.encode()).hexdigest(),
+                       ("same_document", "exact_text"), roots)
         return cls(task, "open", "", task, (), roots)
 
 
@@ -151,6 +161,18 @@ def requested_folder(task: str) -> str:
     """Pasta onde a pessoa pediu para criar algo; "" quando o pedido não cita uma."""
     from core.artifact_export import requested_destination
     return requested_destination(task, quoted_roles(task)[1])
+
+
+# Desfechos que nao dizem nada sobre o plano: a pessoa parou ou recusou, faltou tempo ou orcamento, ou nao da
+# para saber o que aconteceu. Ensinar "deu errado" com eles rebaixava um plano aprendido que nao teve culpa e
+# enfileirava "licoes" sobre um cancelamento.
+INCONCLUSIVE = frozenset({"partial", "uncertain", "cancelled", "paused", "policy_stop", "budget_limit",
+                          "action_limit", "timeout"})
+
+
+def teaches(outcome: str) -> bool:
+    """Este desfecho pode virar aprendizado (sucesso ainda precisa da prova propria; falha, so falha de execucao)."""
+    return str(outcome or "") not in INCONCLUSIVE
 
 
 @dataclass(frozen=True)
@@ -184,7 +206,7 @@ def project_delivery(run, outcome):
     if not (outcome.verified and folder and proof.get("method") == "project_manifest_sha256"
             and proof.get("ok") is True):
         return "A criação foi reportada, mas a integridade da entrega ainda não foi comprovada."
-    result = f"Projeto criado em {folder}. Conferi o conteúdo dos arquivos contra o manifesto."
+    result = f"Projeto criado em {folder}. Conferi o conteúdo gravado dos arquivos."
     if re.search(r"\b(?:test\w*|unittest|pytest|rod\w*|execut\w*)\b", run.contract.original, re.I):
         result += " A execução do programa ou dos testes ainda não foi comprovada."
     return result
@@ -327,6 +349,21 @@ def assess(run, success, *, skipped=False, stop_reason=None):
                       and b.get("method") == "bound_document_literal"
                       and a.get("resource") == b.get("resource")
                       and b.get("literal_sha256") == goal.expected)
+        if proven:
+            independent = True
+    if (ok and not run.dry_run and not skipped and goal.intent in ("editor_blank", "editor_literal")
+            and goal.original == run.goal and meaningful and run._receipts == [receipt(row) for row in rows]):
+        # Voltar à janela não prova nada por si; quem prova é a releitura do documento no último passo
+        *before, last = meaningful
+        check = last.get("independent_check") or {}
+        if all(row.get("action") == "focus_window" for row in before) and verified_success([last]):
+            if goal.intent == "editor_blank":
+                proven = (last.get("action") == "blank_document" and check.get("ok") is True
+                          and check.get("method") == "blank_document_observed")
+            else:
+                proven = (last.get("action") == "app_type" and check.get("ok") is True
+                          and check.get("method") == "bound_document_literal"
+                          and check.get("literal_sha256") == goal.expected)
         if proven:
             independent = True
     if (ok and not rows and not skipped and not run.dry_run and goal.original == run.goal

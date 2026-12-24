@@ -39,6 +39,13 @@ def _metadata(text):
 _TEST_MATERIAL = {'avaliacao', 'benchmark', 'roteiro-de-testes', 'template', 'historico'}
 
 
+# Notas de orquestracao (roteamento, persona, conversa continua) e o dicionario servem a quem conversa e a quem
+# planeja. Para um especialista eram ruido no contexto: o File recebia a persona e as formas de pedir. O dicionario
+# ja entra pelo bloco proprio (core/lexicon.py). Uma nota que declara `agente:` continua valendo para quem declarar.
+_ORCHESTRATION = ('00 maestro/', '70 dicionario/')
+_ORCHESTRATORS = ('MAESTRO', 'CHAT')
+
+
 def _accepted(rel, text, agent, want):
     info = _metadata(text)
     triggers = _terms(info.get("consulta_termos", ""))
@@ -51,6 +58,8 @@ def _accepted(rel, text, agent, want):
     if kind_of_source(rel) not in ('semantica', 'usuario'):
         return False
     owners = {owner.strip().strip("'\"").upper() for owner in info.get('agente', '').split(',') if owner.strip()}
+    if not owners and str(rel).replace('\\', '/').casefold().startswith(_ORCHESTRATION):
+        return agent.upper() in _ORCHESTRATORS
     return not owners or agent.upper() == 'MAESTRO' or agent.upper() in owners
 
 
@@ -158,7 +167,7 @@ def _retrieve_knowledge(store, query, *, agent, limit=4):
     # Ranquear e descartar não é enviar: candidatos são lidos sem entrar no inventário de consentimento; só as
     # notas pessoais que ficam no pacote são registradas no fim (antes, toda nota pessoal candidata, até as
     # descartadas por relevância, pedia autorização de envio: chat real de 15/12/2026, C8)
-    matches = store.search_memory(query, limit=MAX_CANDIDATES, accept=accept, ranking_only=True)
+    matches = store.search_memory(query, limit=MAX_CANDIDATES, accept=accept, ranking_only=True, partial=True)
     from core.brain import _strip_accents
     topics = tuple(_strip_accents(topic).casefold() for topic in _quoted_topics(query))
     candidates, facts = [], {}
@@ -168,7 +177,10 @@ def _retrieve_knowledge(store, query, *, agent, limit=4):
             continue
         match = {**match, 'title': match.get('title') or _title(match['rel'])}
         body = _body(text)
-        overlap = len(want & _terms(match['title'] + ' ' + body))
+        info = _metadata(text)
+        # As palavras-chave da nota são os jeitos de perguntar por ela ("programas" numa nota que fala em "apps");
+        # contam para a cobertura, mas o trecho citado continua saindo só do corpo
+        overlap = len(want & _terms(match['title'] + ' ' + info.get('keywords', '') + ' ' + body))
         coverage = overlap / len(want)
         if coverage < MIN_QUERY_COVERAGE:
             # An explicitly named topic can ground a long request when the exact phrase
@@ -176,7 +188,6 @@ def _retrieve_knowledge(store, query, *, agent, limit=4):
             title = _strip_accents(match["title"]).casefold()
             if not any(re.search(r"(?<!\w)" + re.escape(topic) + r"(?!\w)", title) for topic in topics):
                 continue
-        info = _metadata(text)
         if info.get('fact_key') and info.get('fact_value'):
             facts.setdefault(info['fact_key'], set()).add(info['fact_value'])
         excerpt = _excerpt(body, query, cap=excerpt_cap)

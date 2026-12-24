@@ -337,6 +337,26 @@ def _open_url(url):
     return [_s(1, "web_goto", {"url": url}, f"Abrir {url[:50]}"), _s(2, "wait", {"seconds": 2}, "Aguardar")]
 
 
+def _in_user_browser(task_text: str, params: dict, browser: str) -> list:
+    """Pedido com navegador escolhido: abre e pesquisa nele. Ler ou clicar fica com o piloto, na mesma janela."""
+    from core import user_browser
+    name = user_browser.name_of(browser)
+
+    def opened(url):
+        return {"url": url, "browser": browser}, f"Abrir {url[:50]} no {name}"
+
+    if is_simple_web(task_text):
+        routine = _detect_web_routine(task_text, params, True) or []
+        urls = [s["params"]["url"] for s in routine if s["action"] in ("web_goto", "web_new_tab")]
+        if urls and not any(s["action"] in ("web_click", "browser_click", "vision_click") for s in routine):
+            return [_s(1, "open_url", *opened(urls[-1]))]
+    pilot = pilot_steps(task_text, params)[0]
+    start = pilot["params"].get("start_url") or ""
+    pilot["params"].update(start_url="", resume={"hwnd": user_browser.window_of(browser), "url": "", "title": ""})
+    pilot["step"] = 2
+    return [_s(1, "open_url", *opened(start if start.startswith("http") else "https://www.google.com")), pilot]
+
+
 def _new_tab():
     return [_s(1, "web_new_tab", {"url": "about:blank"}, "Nova guia"), _s(2, "wait", {"seconds": 1}, "Aguardar")]
 
@@ -493,6 +513,17 @@ class WebAgent(BaseAgent):
         if traces[0].data["intent"] == "search" and not traces[0].ok:
             return {"steps": [], "agent": "WEB", "attempt": attempt, "subagents": traces,
                     "error": "Pesquisa sem termo de busca: diga o que pesquisar."}
+        # Abrir um endereço pronto é coisa da pessoa: no navegador dela (escolhido ou padrão), com o perfil
+        # dela. O navegador isolado da automação mostrava uma janela sem login no lugar do que foi pedido.
+        browser = params.get("browser") or ""
+        url_open = (params.get("url") or "").strip()
+        if (params.get("action_type") or "").lower() == "open" and re.fullmatch(r"https?://\S+", url_open):
+            from core.user_browser import name_of
+            steps = [_s(1, "open_url", {"url": url_open, "browser": browser},
+                        f"Abrir {url_open[:50]} no {name_of(browser)}")]
+            traces.append(Navigator().trace(True, f"abrir {url_open[:60]}", steps=steps))
+            return {"steps": steps, "agent": "WEB", "attempt": attempt, "subagents": traces}
+
         # Continuacao da conversa: o piloto retoma a MESMA aba do pedido anterior
         cont = params.get("continue") or {}
         if cont.get("type") == "web":
@@ -503,14 +534,9 @@ class WebAgent(BaseAgent):
                                             steps=steps))
             return {"steps": steps, "agent": "WEB", "attempt": attempt, "subagents": traces}
 
-        # So abrir um site cujo endereco ja veio pronto (atalho do dicionario no
-        # Maestro): abre o link, sem o piloto do navegador (que le a pagina com IA)
-        url_open = (params.get("url") or "").strip()
-        if (params.get("action_type") or "").lower() == "open" and re.fullmatch(r"https?://\S+", url_open):
-            steps = _open_url(url_open)
-            if not self._has_playwright():
-                steps = _native_fallback(steps) or steps
-            traces.append(Navigator().trace(True, f"abrir {url_open[:60]}", steps=steps))
+        if browser:
+            steps = _in_user_browser(task_text, params, browser)
+            traces.append(Navigator().trace(True, f"no navegador da pessoa ({browser})", steps=steps))
             return {"steps": steps, "agent": "WEB", "attempt": attempt, "subagents": traces}
 
         if not is_simple_web(task_text):

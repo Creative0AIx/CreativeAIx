@@ -17,3 +17,13 @@ Agente: [[File Agent]]
 
 ## Limites e aceite
 Apagar só o que a lista mostrou e com confirmação; na dúvida do que é temporário, pergunte. Não entrar em subpastas sem pedido; nome repetido não sobrescreve.
+
+## Uso, parada e prova
+- Usar: renomear vários arquivos com uma regra.
+- Evitar: apagar o que a lista não mostrou.
+- Precisa de: a pasta e a regra do novo nome.
+- Parar e perguntar: a regra gera nomes repetidos ou há dúvida sobre o que é temporário.
+- Se falhar: renomear os que não colidem e listar os demais.
+- Prova final: listagem final com os novos nomes.
+- Exemplo: “ponha a data na frente das fotos”.
+- Contraexemplo: “limpe o lixo” → perguntar o que conta como lixo.

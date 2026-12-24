@@ -16,3 +16,13 @@ create_project com HTML/CSS/JS completos e caminhos relativos; conferir gravacao
 
 ## Limites e aceite
 Tema e conteudo do pedido; layout responsivo, semantica, teclado e foco. Nao usar contagem de linhas como criterio de qualidade. Portfolios, landing pages e componentes seguem o mesmo contrato.
+
+## Uso, parada e prova
+- Usar: site, landing page ou componente em HTML, CSS e JS.
+- Evitar: publicar o site ou criar backend.
+- Precisa de: tema, seções e textos obrigatórios.
+- Parar e perguntar: faltam dados que não podem ser inventados (preço, contato).
+- Se falhar: edit_project no arquivo afetado.
+- Prova final: arquivos gravados com caminhos relativos que existem.
+- Exemplo: “portfólio com três páginas” → create_project.
+- Contraexemplo: “coloque no ar” → publicar é da pessoa.

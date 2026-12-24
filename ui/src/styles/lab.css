@@ -8,12 +8,12 @@
   display: grid;
   box-sizing: border-box;
   width: 100%;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(14px, 2.4vw, 28px);
-  max-width: 1180px;
+  max-width: 800px;
   margin: clamp(10px, 3vh, 32px) auto 40px;
   padding: 0 18px;
-  align-items: start;
+  align-items: stretch;
 }
 .lab-hub-card, .lab-agent-card {
   --lift: 0px;
@@ -33,34 +33,33 @@
 }
 .lab-hub-card:hover, .lab-agent-card:hover { --lift: -4px; border-color: color-mix(in srgb, var(--accent) 55%, var(--edge)); }
 .lab-hub-card:focus-visible, .lab-agent-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-/* Arte grande (referencia: o objeto ocupa o cartao). O desenho em meio-tom tem margem propria: ampliado ~1,35x e
-   sem distorcer (object-fit), o objeto enche a area. */
+/* Arte grande (referencia: o personagem ocupa o cartao) */
 .lab-hub-art, .lab-agent-art { position: relative; display: block; aspect-ratio: 1 / 1; overflow: hidden; }
 .lab-hub-art { aspect-ratio: 5 / 4; }
-.lab-hub-art .research-art, .lab-agent-art .research-art { inset: 0; border-radius: 0; }
-.lab-hub-art .research-figure {
-  inset: -17% -17%; width: 134%; height: 134%; object-fit: contain;
-  transition: transform 420ms var(--ease-out);
-}
-.lab-hub-card:hover .research-figure { transform: scale(1.04); }
-.lab-hub-text { display: grid; gap: 6px; padding: 18px 20px 20px; }
+/* o palco do mascote (.cx-agent-stage) pede altura 100%; no cartão vale a proporção acima */
+.lab-hub-card .lab-hub-art { height: auto; }
+/* os dois cartões com a mesma altura, com o "Abrir" alinhado embaixo */
+.lab-hub-card { grid-template-rows: auto 1fr; }
+.lab-hub-text { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px 20px; }
+.lab-hub-text .lab-hub-go { margin-top: auto; padding-top: 12px; }
 .lab-hub-text strong { font-size: 21px; font-weight: 650; letter-spacing: -.015em; }
 .lab-hub-lead { font-size: 14px; color: var(--text-secondary); }
 .lab-hub-text dl { display: grid; gap: 2px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--hairline); }
 .lab-hub-text dt { margin-top: 6px; font-size: 10.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--text-tertiary); }
 .lab-hub-text dd { font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
-.lab-hub-go { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 13px; font-weight: 600; color: var(--accent-ink, var(--accent)); }
+.lab-hub-go { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--accent-ink, var(--accent)); }
 
 .lab-agents {
   display: grid;
   box-sizing: border-box;
   width: 100%;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 22px;
-  max-width: 1280px;
+  max-width: 880px;
   margin: 0 auto 40px;
   padding: 0 18px;
 }
+@media (max-width: 640px) { .lab-agents { grid-template-columns: 1fr; } }
 .lab-agent-card-hit {
   display: grid;
   width: 100%;
@@ -96,6 +95,8 @@
   background: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--text-primary) 4%, transparent) 10px 11px); }
 .lab-agent-add { border-style: dashed; background: color-mix(in srgb, var(--bg-surface) 55%, transparent); }
 .lab-agent-add:hover .lab-agent-art { color: var(--accent); }
+/* "novo agente" e rascunhos na mesma proporção do palco dos cartões */
+.lab-agents .lab-agent-art { aspect-ratio: 5 / 4; }
 
 .lab-agent-select select {
   height: 30px;
@@ -122,6 +123,21 @@
 .lab-memory { display: grid; gap: 18px; max-width: 1240px; margin: 0 auto 40px; padding: 0 18px; }
 .lab-memory-editor { padding: 18px 20px 20px; border: 1px solid var(--edge); border-radius: 16px; background: var(--bg-surface); }
 .lab-memory-editor > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.lab-memory > [role="radiogroup"] { justify-self: start; }
+.memory-list { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--edge); border-radius: 16px; background: var(--bg-surface); min-width: 0; }
+.memory-list-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.memory-list-filters :is(input, select) { height: 32px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--bg-base); color: var(--text-primary); font-size: 13px; }
+.memory-list-filters input { flex: 1 1 220px; }
+.memory-list-filters span, .memory-list-note { font-size: 12px; color: var(--text-secondary); }
+.memory-list-scroll { max-height: 520px; overflow: auto; }
+.memory-list table { width: 100%; border-collapse: collapse; font-size: 12.5px; color: var(--text-primary); }
+.memory-list :is(th, td) { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--hairline); }
+.memory-list thead th { position: sticky; top: 0; background: var(--bg-surface); font-weight: 600; color: var(--text-secondary); }
+.memory-list tbody th { font-weight: 550; }
+.memory-list td:nth-child(4) { overflow-wrap: anywhere; }   /* caminho de pasta longo nao empurra "Último uso" */
+.memory-list tbody th button { text-align: left; color: var(--accent-ink); }
+.memory-list tbody th button:hover { text-decoration: underline; }
+.memory-list small { display: block; color: var(--text-secondary); }
 
 
 [data-motion="off"] :is(.lab-hub-card, .lab-agent-card) { transition: none; --lift: 0px !important; }

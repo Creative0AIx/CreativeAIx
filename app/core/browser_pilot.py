@@ -160,7 +160,11 @@ def _title_check(clicked: str, win) -> str:
 
 def _open_browser(url: str, timeout: float = 12.0):
     import webbrowser
-    webbrowser.open(url)
+    from core.automation import AutomationEngine
+    from core.runtime_paths import open_as_person
+    exe = AutomationEngine.default_browser_executable()
+    if not (exe and open_as_person(url, exe)):
+        webbrowser.open(url)
     end = time.time() + timeout
     while time.time() < end:
         time.sleep(0.7)

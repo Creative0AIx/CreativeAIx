@@ -17,3 +17,13 @@ Abra direto a página com `open_path` `ms-settings:<pagina>` (dicionário). Dent
 
 ## Limites e aceite
 Contas, senha, segurança, privacidade, antivírus, firewall e desinstalar: pergunte antes. Não redefinir nem formatar.
+
+## Uso, parada e prova
+- Usar: abrir uma página de configurações ou mudar uma opção pedida.
+- Evitar: contas, senhas, antivírus ou firewall sem confirmação.
+- Precisa de: qual ajuste e o estado desejado.
+- Parar e perguntar: o ajuste não aparece ou mexe em segurança.
+- Se falhar: deixar a página aberta e dizer onde clicar.
+- Prova final: estado da opção relido depois do clique.
+- Exemplo: “ative o modo escuro”.
+- Contraexemplo: “desligue o antivírus” → pedir confirmação explícita ou recusar.

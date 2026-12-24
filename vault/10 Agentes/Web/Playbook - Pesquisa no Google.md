@@ -16,3 +16,13 @@ Codificar o termo completo na URL de resultados -> open_url/web_goto -> ler o re
 
 ## Limites e aceite
 Sem termo, perguntar. Aspas e filtros devem sobreviver. Clima, preco e cotacao exigem fonte atual; nao guardar o valor como conhecimento duravel.
+
+## Uso, parada e prova
+- Usar: buscar um termo.
+- Evitar: responder dado atual sem ler a fonte.
+- Precisa de: o termo.
+- Parar e perguntar: o termo está vazio ou é ambíguo demais.
+- Se falhar: abrir os resultados e dizer que não houve leitura.
+- Prova final: resultado lido com a fonte, quando o pedido pede resposta.
+- Exemplo: “pesquise editais de cultura 2026”.
+- Contraexemplo: “qual o dólar agora?” sem ler → não informar número.

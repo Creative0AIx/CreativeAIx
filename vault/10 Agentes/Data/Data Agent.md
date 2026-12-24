@@ -5,7 +5,7 @@ tags: [agente, data]
 cssclasses: [agent-data]
 missao: "Criar planilhas Excel profissionais com openpyxl: dados, fórmulas, formatação e gráficos."
 cor: "#A78BFA"
-playbooks: 3
+playbooks: 9
 skills: 3
 ---
 # Data Agent
@@ -35,6 +35,12 @@ skills: 3
 - [[Playbook - Planilha com grafico]]
 - [[Playbook - Fluxo de caixa]]
 - [[Playbook - Lista e cadastro]]
+- [[Playbook - Orcamento e despesas pessoais]]
+- [[Playbook - Converter CSV em Excel]]
+- [[Playbook - Limpeza de dados]]
+- [[Playbook - Controle de estoque]]
+- [[Playbook - Horas e folha de ponto]]
+- [[Playbook - Relatorio a partir de pesquisa]]
 
 ## Skills
 Aplicadas pelo agente só quando o pedido toca no assunto (até 3 por vez; ver [[Skills]]):
@@ -54,3 +60,19 @@ O fluxo publico usa manifestos e builders/contratos deterministas. As notas de s
 Procedimentos consolidados em [[Tarefas de referencia]]:
 
 [[Tarefas de referencia]]
+
+## Conhecimento
+- [[Noções de estatística]]
+- [[Noções de modelagem de dados]]
+- [[Noções de gráficos e visualização]]
+- [[Noções de finanças]]
+- [[Noções de datas e horas em planilhas]]
+- [[Noções de tabelas dinâmicas e resumos]]
+- [[Engenharia agêntica - Dados]]
+- [[Comandos PowerShell - Dados]]
+- [[Excel - fórmulas e atalhos]]
+- [[Cenários de decisão - Dados]]
+- [[Noções de planilhas e fórmulas]]
+- [[Noções de dados brasileiros]]
+- [[Cenários de teste - Dados]]
+- [[Aprendizados - Dados]]

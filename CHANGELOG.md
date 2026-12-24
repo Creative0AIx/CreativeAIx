@@ -14,6 +14,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Mascotes 3D, fundos calculados na placa, Cérebro maior e correções
+
+Interface:
+- Mascotes 3D desenhados em WebGL, montáveis peça por peça, com os olhos acompanhando o mouse.
+- O fundo passa a ter só **Foto** e **Luz**; o modo Arte (dithering e halftone) saiu. Quem o usava vê a foto da
+  mesma paisagem.
+- Quinze paisagens autorais calculadas por um traçador de caminhos do projeto (`app/scripts/render_scenes.py`).
+- Sem foco, o app parado deixa de gastar processador com animações.
+
+Conversa, Diário e Cérebro:
+- A mensagem enviada não vira mais "Consulta ao diário" ao sair e voltar da conversa.
+- A busca nas notas usa o pedido já entendido (inclusive em frases de continuação) e reserva espaço para a melhor
+  nota no contexto de cada agente.
+- 41 notas novas para os agentes, inclusive como buscar informação no app e no Diário.
+
+Correções e plataforma:
+- "Abrir o GitHub Desktop" abre o programa, não a pasta Área de Trabalho.
+- Conector MCP que caía continuava marcado como conectado; tarefa interrompida aparece no Histórico.
+- Mais provedores de modelo no seletor, com busca; DeepSeek e Gemini voltam a concluir chamadas com ferramentas.
+
 ### Claude e Codex no chat, pilotos persistentes e menos chamadas de modelo
 
 - `/claude` e `/codex` voltam ao campo de pedido e ao MCP, usando a assinatura da própria CLI. O Codex recusava todo

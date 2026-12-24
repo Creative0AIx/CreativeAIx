@@ -98,7 +98,7 @@ def save_display(image, folder: Path, wid: str, ai: Optional[bool] = None) -> No
 def import_image(source: Path, personal: Optional[Path]) -> dict:
     """Valida (tipo, tamanho, decodificacao), reescreve em WebP na resolucao de tela + miniatura e
     grava a paleta. Nada e copiado antes de validar; nada vai para o repositorio."""
-    from PIL import Image, UnidentifiedImageError
+    from PIL import Image, ImageOps, UnidentifiedImageError
     target = personal_dir(personal)
     if target is None:
         raise PermissionError("camada pessoal indisponivel")
@@ -112,9 +112,10 @@ def import_image(source: Path, personal: Optional[Path]) -> dict:
             if img.format not in ALLOWED_FORMATS:
                 raise ValueError(f"formato nao aceito ({img.format or 'desconhecido'}): use PNG, JPG ou WebP")
             img.load()
-            if img.width < 320 or img.height < 200:
+            upright = ImageOps.exif_transpose(img)          # foto de celular: a rotacao vem anotada no EXIF
+            if upright.width < 320 or upright.height < 200:
                 raise ValueError("imagem pequena demais (minimo 320 x 200)")
-            full = img.convert("RGB")
+            full = upright.convert("RGB")
     except UnidentifiedImageError:
         raise ValueError("isto nao e uma imagem valida")
     wid = time.strftime("%Y%m%d-%H%M%S") + "-" + hashlib.sha1(source.read_bytes()).hexdigest()[:8]

@@ -35,7 +35,10 @@ _UNDO = re.compile(r"\b(?:desfa(?:z|ca|zer)|desfaz\w*|reverte\w*|volta(?:r)?\s+(
 _FOLLOW = re.compile(
     r"\b(?:agora|entao|esse|essa|esses|essas|isso|isto|aquele|aquela|aqueles|aquelas|aquilo|"
     r"ele|ela|eles|elas|nele|nela|dele|dela|neles|nelas|la|ali|ai|mesmo|mesma|tambem|"
-    r"de novo|outra vez|continua\w*|segue|seguir|"
+    r"naquele|naquela|naqueles|naquelas|naquilo|daquele|daquela|daquilo|"
+    r"nesse|nessa|nesses|nessas|nisso|desse|dessa|disso|"
+    r"(?:neste|nesta)(?!\s+(?:computador|pc|notebook|maquina|momento|semana|mes|ano))|"
+    r"de novo|outra vez|continu\w*|segue|seguir|"
     r"troque|troca|trocar|mude|muda|mudar|altere|altera|alterar|ajuste|ajusta|melhore|melhora|"
     r"corrij\w*|corrige|adicione|adiciona|coloque|coloca|tire|tira|remova|remove|aumente|aumenta|"
     r"diminua|diminui|deixe|deixa|"

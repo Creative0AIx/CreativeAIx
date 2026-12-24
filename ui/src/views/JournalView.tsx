@@ -82,6 +82,10 @@ export function JournalView({ initialEntry, initialProfile = false, onOpenBrain 
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("");
   const [entry, setEntry] = useState<Entry | null>(null);
+  // Uma chave por abertura do editor. Pelo id, a nota nova era recriada no primeiro salvamento: a tela piscava,
+  // o foco saía do texto e o que tinha sido digitado nesse instante se perdia.
+  const editorKey = useRef(0);
+  const openEditor = useCallback((e: Entry) => { editorKey.current += 1; setEntry(e); }, []);
   const [error, setError] = useState("");
   const [dates, setDates] = useState<string[]>([]);
   const [day, setDay] = useState("");
@@ -116,8 +120,8 @@ export function JournalView({ initialEntry, initialProfile = false, onOpenBrain 
     void call(core().call("journalList", "", "", day)).then((r) => setDayRows(r.ok ? ((r.items as Row[]) ?? []) : []));
   }, [day]);
   useEffect(() => {
-    if (initialEntry) void call(core().call("journalGet", initialEntry)).then((r) => r.ok && setEntry(r.entry as Entry));
-  }, [initialEntry]);
+    if (initialEntry) void call(core().call("journalGet", initialEntry)).then((r) => r.ok && openEditor(r.entry as Entry));
+  }, [initialEntry, openEditor]);
 
   const loadList = useCallback(() => {
     if (!folder) return;
@@ -131,10 +135,10 @@ export function JournalView({ initialEntry, initialProfile = false, onOpenBrain 
     return () => clearTimeout(t);
   }, [loadList]);
 
-  const openEntry = (id: string) => void call(core().call("journalGet", id)).then((r) => (r.ok ? setEntry(r.entry as Entry) : setError(r.error || "")));
+  const openEntry = (id: string) => void call(core().call("journalGet", id)).then((r) => (r.ok ? openEditor(r.entry as Entry) : setError(r.error || "")));
 
   // Entrada nova nasce no dia escolhido no calendario; sem dia escolhido, hoje (dia local, nao UTC)
-  const newEntry = () => setEntry({ id: "", title: "", body: "", date: day || localDay(new Date()), folder, private: false });
+  const newEntry = () => openEditor({ id: "", title: "", body: "", date: day || localDay(new Date()), folder, private: false });
 
   if (profile) return <YouView onBack={() => setProfile(false)} onOpenBrain={onOpenBrain} />;
 
@@ -151,7 +155,7 @@ export function JournalView({ initialEntry, initialProfile = false, onOpenBrain 
   if (entry) {
     return (
       <EntryEditor
-        key={entry.id || "novo"}
+        key={editorKey.current}
         entry={entry}
         onBack={() => {
           setEntry(null);
@@ -295,18 +299,43 @@ function EntryEditor({ entry, onBack, onSaved }: { entry: Entry; onBack: () => v
   const [summaryError, setSummaryError] = useState("");
   const idRef = useRef(entry.id);
   const savedRef = useRef({ title: entry.title, body: entry.body, date: entry.date });
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const alive = useRef(true);
 
-  const save = useCallback(async () => {
-    if (!title.trim() && !body.trim()) return;
-    setState("saving");
-    const r = await call(core().call("journalSave", JSON.stringify({ id: idRef.current, title, body, folder: entry.folder, date })));
-    if (!r.ok) return setState("error");
-    const e = r.entry as Entry;
-    idRef.current = e.id;
-    savedRef.current = { title, body, date };
-    setState("saved");
-    onSaved(e);
+  // Um salvamento por vez: o segundo de uma nota nova precisa do id que o primeiro devolve, senão cria outra
+  const save = useCallback(() => {
+    const job = queue.current.then(async () => {
+      if (!title.trim() && !body.trim()) return;
+      setState("saving");
+      const r = await call(core().call("journalSave", JSON.stringify({ id: idRef.current, title, body, folder: entry.folder, date })));
+      if (!r.ok) return setState("error");
+      const e = r.entry as Entry;
+      idRef.current = e.id;
+      savedRef.current = { title, body, date };
+      setState("saved");
+      if (alive.current) onSaved(e);              // já fechado: gravar sim, reabrir o editor não
+    });
+    queue.current = job.catch(() => {});
+    return job;
   }, [title, body, date, entry.folder, onSaved]);
+
+  // Sair antes do salvamento automático (Voltar ou outra tela) grava o que falta
+  const flush = useRef(() => {});
+  flush.current = () => {
+    const s = savedRef.current;
+    if (title !== s.title || body !== s.body || date !== s.date) void save();
+  };
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; flush.current(); };
+  }, []);
+  /** Voltar: espera a gravação para a lista já abrir com o texto novo. */
+  const leave = async () => {
+    const s = savedRef.current;
+    if (title !== s.title || body !== s.body || date !== s.date) await save().catch(() => {});
+    else await queue.current;
+    onBack();
+  };
 
   // Salva sozinho 1,2 s depois de parar de digitar (ou de trocar a data)
   useEffect(() => {
@@ -336,7 +365,7 @@ function EntryEditor({ entry, onBack, onSaved }: { entry: Entry; onBack: () => v
       <div className="mx-auto grid max-w-5xl gap-8 py-10 lg:grid-cols-[1fr_260px]">
         <div className="min-w-0">
           <div className="mb-4 flex items-center gap-2">
-            <Button variant="ghost" size="compact" icon="arrow-left" onClick={onBack}>
+            <Button variant="ghost" size="compact" icon="arrow-left" onClick={() => void leave()}>
               Voltar
             </Button>
             <label className="flex items-center gap-1.5 rounded-r2 px-2 py-1 text-xs text-fg-muted hover:bg-bg-hover" title="Dia desta entrada no calendário">
@@ -437,7 +466,8 @@ function EntryEditor({ entry, onBack, onSaved }: { entry: Entry; onBack: () => v
             <Button variant="ghost" onClick={() => setAsk("")}>
               Cancelar
             </Button>
-            <Button variant="danger" onClick={() => void call(core().call("journalDelete", entry.id)).then((r) => (r.ok ? onBack() : setAsk("")))}>
+            <Button variant="danger" onClick={() => { savedRef.current = { title, body, date };      // apagada: nada a gravar na saída
+              void call(core().call("journalDelete", entry.id)).then((r) => (r.ok ? onBack() : setAsk(""))); }}>
               Excluir
             </Button>
           </>

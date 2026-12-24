@@ -22,9 +22,9 @@
   --size-lg: 16px;
   --size-xl: 20px;
   --size-hero: 34px;
-  --font-sans-family: "OpenAI Sans", "Geist Variable", "Inter Variable", "Segoe UI", system-ui, sans-serif;
-  --font-display-family: "OpenAI Sans", "Geist Variable", "Inter Variable", "Segoe UI", system-ui, sans-serif;
-  --font-mono-family: "Cascadia Mono", Consolas, monospace;
+  --font-sans-family: "Atkinson Hyperlegible Next Variable", "Geist Variable", "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display-family: "Atkinson Hyperlegible Next Variable", "Geist Variable", "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono-family: "Atkinson Hyperlegible Mono Variable", "Cascadia Mono", Consolas, monospace;
   --dur-fast: 140ms;
   --dur-normal: 220ms;
   --dur-panel: 320ms;

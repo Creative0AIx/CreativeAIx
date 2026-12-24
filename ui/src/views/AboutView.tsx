@@ -4,18 +4,13 @@ import { openExternal } from "../lib/host";
 // AboutView
 const STEPS = [
   { n: "1", t: "Entender", d: "O Maestro lê o pedido, pergunta se faltar algo e divide em etapas." },
-  { n: "2", t: "Planejar", d: "Cada etapa vai para o agente especialista, que monta os passos." },
+  { n: "2", t: "Planejar", d: "Por trás, cada etapa vai para um especialista, que monta os passos." },
   { n: "3", t: "Executar", d: "Os passos rodam no seu computador e você acompanha em tempo real." },
 ];
 
 const AGENTS = [
-  { n: "Maestro", d: "Entende o pedido e distribui o trabalho" },
-  { n: "Código", d: "Cria sites, scripts e sistemas completos" },
-  { n: "Dados", d: "Monta planilhas Excel com fórmulas e gráficos" },
-  { n: "Web", d: "Pesquisa e navega em sites" },
-  { n: "Desktop", d: "Opera apps como Teams, Word e Bloco de Notas" },
-  { n: "Arquivos", d: "Organiza, move e encontra arquivos" },
-  { n: "Memória", d: "Lembra quais caminhos funcionaram, sem repetir conteúdo" },
+  { n: "Maestro", d: "Entende o pedido, coordena o trabalho e acompanha o resultado" },
+  { n: "Os seus", d: "Os agentes que você criar no AI Research Lab, com conversas e memória próprias" },
 ];
 
 const LINKS = [

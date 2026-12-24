@@ -54,6 +54,8 @@ export function AppDialog({
           className={cn(
             "animate-enter fixed left-1/2 top-1/2 z-50 w-[min(440px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2",
             "rounded-r4 border border-edge bg-glass-hi p-6 shadow-[0_24px_60px_var(--shadow)] backdrop-blur-2xl",
+            // Nunca maior que a janela: o miolo rola e título e botões continuam à vista
+            "flex max-h-[calc(100vh-32px)] flex-col",
           )}
         >
           <Dialog.Title className="font-display text-lg font-medium tracking-[-0.01em] text-fg">{title}</Dialog.Title>
@@ -62,7 +64,7 @@ export function AppDialog({
           ) : (
             <Dialog.Description className="sr-only">{title}</Dialog.Description>
           )}
-          {children && <div className="mt-4">{children}</div>}
+          {children && <div className="mt-4 min-h-0 overflow-y-auto">{children}</div>}
           {actions && <div className="mt-6 flex justify-end gap-2">{actions}</div>}
         </Dialog.Content>
       </Dialog.Portal>

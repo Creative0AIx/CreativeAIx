@@ -12,7 +12,7 @@ import {
 import { COGNITIVE_STAGES, STATUS_LABEL, animationTime, signalProgress, detailLevel, eventsAt, eventSource, type CognitiveRun } from "../../lib/cognitive";
 import { useAgentKnowledge, type Knowledge } from "./knowledge";
 import { HarnessArchitecture } from "./HarnessArchitecture";
-import { AGENTS, AGENT_LOOK, call } from "./types";
+import { AGENT_LOOK, SPECIALISTS, call } from "./types";
 
 // Panorama do harness em 3D (lib/panorama.ts): roteamento embaixo, memoria dos agentes no meio, evolucao (planos
 // aprendidos e hipoteses do Lab) em cima. Arrastar gira, a roda aproxima, clique duplo volta a visao. Ao vivo, a rota do
@@ -113,6 +113,14 @@ export interface PanoramaProps {
   onOpenSource?: (rel: string) => void;
 }
 
+/** Os especialistas trabalham por tras: no mapa, o que e deles aparece no Maestro. */
+const shownAs = (agent: string) => (SPECIALISTS.includes(agent) ? "MAESTRO" : agent);
+function underMaestro(knowledge: Knowledge) {
+  const all = Object.values(knowledge.agents);
+  const own = [...new Set(all.flatMap((a) => a.own))];
+  return { own, uses: [...new Set(all.flatMap((a) => a.uses))].filter((rel) => !own.includes(rel)) };
+}
+
 export function HarnessPanorama({ knowledge, compact = false, selected = "", note = "", onSelect, onNote, onOpenSource }: PanoramaProps) {
   const task = useTask();
   const { data: harness, error: harnessError } = useHarness(task.busy);
@@ -124,7 +132,8 @@ export function HarnessPanorama({ knowledge, compact = false, selected = "", not
   const replay = harness?.runs.find((r) => r.id === runKey);
   const recorded = replay?.events ?? [];
   const duration = recorded.at(-1)?.ms ?? 0;
-  const observed = useMemo(() => runKey === "live" ? task.cognitive : eventsAt(recorded, playhead), [runKey, task.cognitive, recorded, playhead]);
+  const observed = useMemo(() => (runKey === "live" ? task.cognitive : eventsAt(recorded, playhead))
+    .map((e) => ({ ...e, agent: shownAs(e.agent) })), [runKey, task.cognitive, recorded, playhead]);
   const current = observed.at(-1);
   const signalAt = useRef(0);
   useEffect(() => { signalAt.current = performance.now(); }, [current, runKey]);
@@ -141,8 +150,11 @@ export function HarnessPanorama({ knowledge, compact = false, selected = "", not
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, runKey, duration]);
   const scene = useMemo<Scene | null>(() => knowledge && layoutPanorama({
-    agents: AGENTS.map((id) => ({ id, name: AGENT_LOOK[id]!.name, color: AGENT_LOOK[id]!.color, ...knowledge.agents[id]! })),
-    routing: harness?.routing, evolution: harness?.evolution, events: observed,
+    agents: [{ id: "MAESTRO", name: AGENT_LOOK.MAESTRO!.name, color: AGENT_LOOK.MAESTRO!.color, ...underMaestro(knowledge) }],
+    routing: harness?.routing, events: observed,
+    evolution: harness?.evolution && { ...harness.evolution,
+      plans: (harness.evolution.plans ?? []).map((p) => ({ ...p, agents: [...new Set(p.agents.map(shownAs))] })),
+      hypotheses: (harness.evolution.hypotheses ?? []).map((h) => ({ ...h, agent: shownAs(h.agent) })) },
   }), [knowledge, harness, observed]);
   const live = useMemo<LiveLit | null>(() => scene && traceLit(observed, scene), [scene, observed]);
 
@@ -508,7 +520,7 @@ export function HarnessPanorama({ knowledge, compact = false, selected = "", not
   const ev = harness?.evolution.summary;
   const inspectedNode = scene.byId.get(inspected);
   const inspectedConnection = scene.edges.find((e) => e.id === connection);
-  const notes = Object.values(knowledge.agents).reduce((s, a) => s + a.own.length, 0);
+  const notes = underMaestro(knowledge).own.length;
 
   return (
     <section className={cn("harness-panorama", compact && "is-compact")} aria-label="Panorama do harness">
@@ -578,17 +590,17 @@ export function HarnessPanorama({ knowledge, compact = false, selected = "", not
         <div>
           <label>Região ou unidade
             <select aria-label="Inspecionar região ou unidade" value={inspected} onChange={(e) => setInspected(e.target.value)}>
-              <option value="">Escolha uma região, agente ou memória</option>
+              <option value="">Escolha uma região ou memória</option>
               <optgroup label="Componentes e atividade">
                 {scene.nodes.filter((n) => !n.rel).map((n) => <option key={n.id} value={n.id}>{KIND_LABEL[n.kind]} · {n.label || n.id}</option>)}
               </optgroup>
-              {AGENTS.map((agent) => <optgroup key={agent} label={`Notas · ${AGENT_LOOK[agent]!.name}`}>
-                {scene.nodes.filter((n) => n.rel && n.agent === agent).map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
-              </optgroup>)}
+              <optgroup label="Notas">
+                {scene.nodes.filter((n) => n.rel).map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+              </optgroup>
             </select>
           </label>
           <strong>{inspectedNode?.label || "Explore uma região"}</strong>
-          <p>{inspectedNode?.detail || "Selecione uma região, agente, memória ou sinapse. A organização nervosa é uma analogia funcional da arquitetura."}</p>
+          <p>{inspectedNode?.detail || "Selecione uma região, memória ou sinapse. A organização nervosa é uma analogia funcional da arquitetura."}</p>
           {inspectedNode && <button type="button" onClick={() => { goal.current = { ...goal.current, target: inspectedNode.pos, dist: 240 }; }}>Entrar na região</button>}
           {inspectedNode?.agent && onSelect && <button type="button" onClick={() => onSelect(inspectedNode.agent!)}>Ver agente</button>}
           {inspectedNode?.rel && onNote && <button type="button" onClick={() => onNote(inspectedNode.agent || "MAESTRO", inspectedNode.rel!)}>Abrir nota</button>}
@@ -617,17 +629,14 @@ export function HarnessPanorama({ knowledge, compact = false, selected = "", not
       </div>}
       <div className="hp-legend">
         <span><i className="hp-k hp-k-route" /> rota de um pedido · espessura = tráfego real ({harness?.routing.total ?? 0} pedidos)</span>
-        <span><i className="hp-k hp-k-note" /> {notes} notas dos agentes</span>
-        <span><i className="hp-k hp-k-shared" /> {knowledge.shared.size} na memória comum</span>
+        <span><i className="hp-k hp-k-note" /> {notes} notas</span>
         <span><i className="hp-k hp-k-plan" /> planos aprendidos: {ev ? `${ev.promoted} promovidos · ${ev.candidate} candidatos · ${ev.blocked} bloqueados` : "…"}</span>
         {!compact && <span><i className="hp-k hp-k-hyp" /> {ev?.hypotheses ?? 0} hipóteses do Lab</span>}
       </div>
 
       {!compact && (
-        <ul className="sr-only" aria-label="Agentes e etapas">
-          {AGENTS.map((id) => (
-            <li key={id}><button type="button" onClick={() => onSelect?.(id)}>{AGENT_LOOK[id]!.name}: {knowledge.agents[id]!.own.length} notas</button></li>
-          ))}
+        <ul className="sr-only" aria-label="Maestro e etapas">
+          <li><button type="button" onClick={() => onSelect?.("MAESTRO")}>{AGENT_LOOK.MAESTRO!.name}: {notes} notas</button></li>
           {STAGES.map((s) => <li key={s.id}>{s.label}: {s.hint}</li>)}
         </ul>
       )}

@@ -151,6 +151,27 @@ def revoke(session, path=None):
                 del _grants[key]
 
 
+def consent(path, model, question) -> bool:
+    """Permissão para uma fonte que ainda NÃO entrou no contexto. Recusada, ela não fica registrada na conversa
+    (registrar e depois negar travaria todas as respostas seguintes)."""
+    from core.provider_registry import provider_of
+    bound = _scope.get()
+    provider = provider_of(model)
+    if not bound or bound[0] is None:
+        return bool(provider.local)
+    session, confirmer = bound
+    if provider.local:
+        track(str(path))
+        return True
+    full = os.path.normcase(os.path.abspath(path))
+    with _lock:
+        granted = _grants.get((session.id, provider.name, provider.base_url, full, _identity(full)), 0) > monotonic()
+    if not granted and (not callable(confirmer) or confirmer(question) is not True):
+        return False
+    track(str(path))
+    return granted or grant(session, str(path), model, approved=True)
+
+
 def require_permission(model):
     from core.provider_registry import provider_of
     bound = _scope.get()

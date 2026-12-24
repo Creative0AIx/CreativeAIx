@@ -640,7 +640,8 @@ class BrainStore:
                 if owned:
                     self.close()
 
-    def search_memory(self, query: str, limit: int = 30, *, accept=None, ranking_only=False) -> list[dict]:
+    def search_memory(self, query: str, limit: int = 30, *, accept=None, ranking_only=False,
+                      partial=False) -> list[dict]:
         """Mesmo FTS/BM25, com corpus elegível por chamada e sem cache entre sessões.
 
         O índice da interface contém notas privadas e não pode determinar nem o bônus
@@ -649,9 +650,9 @@ class BrainStore:
         if limit <= 0 or not any(len(word) >= 2 for word in re.findall(r"\w+", _fold(query))):
             return []
         with self.reading_batch() as ready:
-            return self._search_batch(query, limit, accept, ranking_only) if ready else []
+            return self._search_batch(query, limit, accept, ranking_only, partial) if ready else []
 
-    def _search_batch(self, query: str, limit: int, accept, ranking_only=False) -> list[dict]:
+    def _search_batch(self, query: str, limit: int, accept, ranking_only=False, partial=False) -> list[dict]:
         """Indexa sem registrar fontes: ler para ranquear ou descartar não é transmitir.
         Só as notas devolvidas com trecho entram no inventário de consentimento (relidas e revalidadas);
         ranking_only devolve apenas caminhos e posições, sem título nem trecho, e não registra nada."""
@@ -671,7 +672,7 @@ class BrainStore:
                     db.execute("INSERT INTO notas VALUES (?, ?, ?)",
                                (rel, prompt_text(_title_of(rel)), text))
             # Raiz ou pasta trocada por link/junção durante a busca: nada do lote vale
-            rows = self._query_index(db, query, limit, fts) if self.batch_intact() else []
+            rows = self._query_index(db, query, limit, fts, partial) if self.batch_intact() else []
             if ranking_only:
                 return [{"rel": row["rel"], "layer": row["layer"]} for row in rows]
             kept = []
@@ -721,7 +722,9 @@ class BrainStore:
         with self._lock:
             return self._query_index(self._conn(), query, limit, self._fts)
 
-    def _query_index(self, db, query, limit, fts):
+    def _query_index(self, db, query, limit, fts, partial=False):
+        """Quem tem todas as palavras vem primeiro. Com `partial`, as demais completam a lista: antes, uma unica
+        nota generica com "de" e "uma" encerrava a busca e a nota especifica nem chegava a disputar."""
         words = [w for w in re.findall(r"\w+", _fold(query)) if len(w) >= 2][:8]
         if not words or limit <= 0:
             return []
@@ -730,7 +733,7 @@ class BrainStore:
             hits = [r for r in rows if all(w in _fold(r[1] + " " + r[2]) for w in words)]
             return [{"rel": r[0], "title": r[1], "snippet": r[2], "layer": self.layer_of(r[0])}
                     for r in hits[:limit]]
-        out = []
+        out, seen = [], set()
         for joiner in (" ", " OR "):
             q = joiner.join(f'"{w}"*' for w in words)
             try:
@@ -739,9 +742,12 @@ class BrainStore:
                     "WHERE notas MATCH ? ORDER BY bm25(notas, 0.0, 6.0, 1.0) LIMIT ?", (q, limit)).fetchall()
             except sqlite3.OperationalError:
                 rows = []
-            if rows:
-                out = [{"rel": r[0], "title": r[1], "snippet": re.sub(r"\s+", " ", r[2]).strip(),
-                        "layer": self.layer_of(r[0])} for r in rows]
+            for r in rows:
+                if r[0] not in seen and len(out) < limit:
+                    seen.add(r[0])
+                    out.append({"rel": r[0], "title": r[1], "snippet": re.sub(r"\s+", " ", r[2]).strip(),
+                                "layer": self.layer_of(r[0])})
+            if out and not partial:
                 break
         return out
 

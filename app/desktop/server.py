@@ -54,7 +54,7 @@ RPC_METHODS = frozenset({
     "activitySummary", "codingAgentsCheck", "agentProfile", "answerSnapshot", "appearance", "approvePlan", "approvePlanSteps", "attachFiles",
     "brainCreate", "brainCreateFolder", "brainDelete", "brainGraph", "brainOverview", "brainRead",
     "brainRename", "brainRestore", "brainSave", "brainSearch", "closeMini", "connectionsStatus",
-    "connectLocalClient", "learnedPlanApprove", "learnedPlanForget", "learnedPlans",
+    "agentProfiles", "connectLocalClient", "relayRevokeAll", "learnedPlanApprove", "learnedPlanForget", "learnedPlans",
     "creatorApply", "creatorDiscard", "creatorPropose", "deleteConversation", "devAct", "devCheck",
     "devDiff", "devList", "executeTask", "executeWithTool", "forceStop", "pauseFileTask", "getSettings", "harnessGet",
     "harnessRestore", "harnessSave", "harnessPatch", "historyDetail", "interruptedTasks", "artifactPreview", "introSeen", "journalDates", "journalDelete",
@@ -66,7 +66,7 @@ RPC_METHODS = frozenset({
     "libraryCatalog", "librarySearch", "libraryTopic", "loadConversations", "loadHistory", "mainActivated", "newSession",
     "openBrainFolder", "openConversation", "providerCustomRemove", "providerCustomSave", "providerKeyRemove", "providerKeySave", "providerModels", "providerStatus", "renameConversation", "restoreMain",
     "saveSettings", "setIntroSeen", "setLiveConversation", "setTitleBarColor", "studioAgent", "studioSave", "studioSource", "suggestionApprove",
-    "suggestionDismiss", "suggestionsList", "uiSettings", "voiceRecordCancel", "voiceRecordToggle",
+    "suggestionDismiss", "suggestionsList", "uiSettings", "voiceDictateToggle", "voiceRecordCancel", "voiceRecordToggle",
     "wallpaperImport", "wallpaperInfo", "wallpaperRemove", "wallpapersList", "youProfile", "youSave",
 })
 
@@ -244,13 +244,17 @@ class EventServer:
 
     # ── Sessao ───────────────────────────────────────────────────────
     async def _session(self, ws) -> None:
+        from websockets.exceptions import ConnectionClosed
         try:
             if not await self._authenticate(ws):
                 return
-            async for raw in ws:
-                task = asyncio.create_task(self._answer(ws, raw))
-                self._tasks.add(task)
-                task.add_done_callback(self._tasks.discard)
+            try:
+                async for raw in ws:
+                    task = asyncio.create_task(self._answer(ws, raw))
+                    self._tasks.add(task)
+                    task.add_done_callback(self._tasks.discard)
+            except ConnectionClosed:      # janela fechada ou PC suspenso: a interface reconecta sozinha
+                print("[ui] conexao da interface caiu; aguardando reconectar")
         finally:
             self._clients.discard(ws)
 

@@ -392,6 +392,32 @@ def fast_system_plan(task: str, continue_in: str = "") -> Optional[dict]:
                           "params": {"action_type": "open"}}]}
 
 
+_OPEN_APP = re.compile(r"^(?:por favor,? )?(?:abr[aei]|abrir|abre ai|inici[ae]r?) (?P<app>[\w .+#\-]{2,60})$")
+
+
+def fast_installed_app_plan(task: str, continue_in: str = "", *, catalog=None) -> Optional[dict]:
+    """'abra o GitHub Desktop' -> o programa instalado com esse nome, sem modelo (core/installed_apps).
+    Só quando há exatamente um: dúvida ou nome desconhecido seguem o caminho normal."""
+    if continue_in:
+        return None
+    try:
+        from core import installed_apps
+        from core.lexicon import norm
+        from core.paths import is_open_folder_request
+        match = _OPEN_APP.match(norm(task).strip(" .!?"))
+        if not match or _compound(match.group("app")) or is_open_folder_request(task):
+            return None
+        found = (catalog or installed_apps.catalog()).find(match.group("app"))
+    except Exception:
+        return None
+    if len(found) != 1:
+        return None
+    name, app_id = found[0]
+    return {"analysis": f"Abrir {name} (programa instalado, sem IA)", "skills": [], "fast_path": "abrir",
+            "subtasks": [{"agent": "DESKTOP", "task": f"abrir {name}", "original_task": task,
+                          "params": {"app_name": name, "app_id": app_id, "action_type": "open"}}]}
+
+
 def fast_search_plan(task: str, continue_in: str = "") -> Optional[dict]:
     """'pesquisa receita de bolo no google' -> WEB com o termo, sem modelo. Sem site citado o Maestro decide
     (pode ser dentro do site aberto, numa loja, no Spotify...)."""
@@ -419,7 +445,8 @@ def shortcut_open_plan(task: str, continue_in: str = "") -> Optional[dict]:
     if _detect_ambiguity(task):
         return None
     fast = fast_open_plan(task, continue_in) or fast_system_plan(task, continue_in) \
-        or fast_search_plan(task, continue_in) or fast_file_plan(task, continue_in)
+        or fast_installed_app_plan(task, continue_in) or fast_search_plan(task, continue_in) \
+        or fast_file_plan(task, continue_in)
     if not fast:
         return None
     from core.plan_validator import validate_plan

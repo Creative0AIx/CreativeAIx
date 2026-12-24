@@ -346,13 +346,16 @@
   },
   "press": 0.985,
   "fonts": {
-    "_fontsDoc": "OpenAI Sans e proprietaria e nao vai com o app: vale quando instalada no Windows. Sem ela, a pilha cai na Geist (a livre mais proxima no desenho) e na Inter, as duas embutidas.",
-    "fontSans": "OpenAI Sans",
-    "fontDisplay": "OpenAI Sans",
+    "_fontsDoc": "Atkinson Hyperlegible Next e Mono (Braille Institute, OFL-1.1) vao embutidas: desenhadas para legibilidade, com 0/O, 1/l/I distintos. Geist e Inter cobrem o que faltar.",
+    "fontSans": "Atkinson Hyperlegible Next Variable",
+    "fontDisplay": "Atkinson Hyperlegible Next Variable",
     "fontFallbacks": [
       "Geist Variable",
       "Inter Variable"
     ],
-    "fontMono": "Cascadia Mono"
+    "fontMono": "Atkinson Hyperlegible Mono Variable",
+    "fontMonoFallbacks": [
+      "Cascadia Mono"
+    ]
   }
 }

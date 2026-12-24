@@ -17,3 +17,13 @@ Conferir intervalo, rótulos e coluna numérica no arquivo reaberto. Diferenciar
 
 ## Limites e aceite
 Primeira coluna: categorias. Formulas permitidas: SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, COUNTIF, SUMIF, IF, ROUND, ABS. Sem macros, vinculos externos, PieChart ou formulas entre abas. Nao afirmar recalculo.
+
+## Uso, parada e prova
+- Usar: planilha com gráfico de barras ou linhas.
+- Evitar: pizza, macros ou vínculos externos.
+- Precisa de: categorias e uma coluna numérica.
+- Parar e perguntar: não há coluna numérica ou o intervalo é ambíguo.
+- Se falhar: entregar só a tabela e dizer por que o gráfico não saiu.
+- Prova final: XLSX reaberto com o gráfico apontando para o intervalo certo.
+- Exemplo: “gráfico das vendas por mês”.
+- Contraexemplo: “gráfico de pizza” → oferecer barras e avisar.

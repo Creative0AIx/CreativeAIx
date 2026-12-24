@@ -5,6 +5,8 @@ cima do config.yaml.
 
   instructions   orientacoes fixas para todo pedido ("responda curto", "planilhas em R$")
   plan_review    mostrar o plano e esperar aprovacao antes de mexer no PC (pedidos digitados)
+  follow_through a conversa confere o resultado da acao e continua (ate 3 acoes por mensagem)
+  keep_running   fechar a janela leva o app para a bandeja (conector e atalhos seguem); desligado por padrao
   barge_in       falar por cima interrompe o agente
   earcon         sinal sonoro quando a fala termina
   live_conversation  modo Conversa em tempo real com GPT-Live (o microfone vai para a OpenAI)
@@ -26,7 +28,8 @@ INSTRUCTIONS_MAX = 1500
 DEFAULTS: dict[str, Any] = {"instructions": "", "plan_review": False, "barge_in": True, "earcon": True,
                             "live_conversation": True, "splash": True, "mini_chat": True,
                             "coding_mcp": True, "models": {}, "custom_providers": {}, "chat_brain": "app",
-                            "chat_response": {"mode": "platform"}}
+                            "chat_response": {"mode": "platform"}, "follow_through": True,
+                            "keep_running": False}
 MODEL_TIERS = ("fast", "strong")
 CHAT_BRAINS = ("app",)
 _lock = threading.Lock()

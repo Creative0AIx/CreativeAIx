@@ -23,3 +23,12 @@ Agente: [[Desktop Agent]]
 - Pedido de conteúdo (poema, lista) → o Maestro escreve o conteúdo completo em `params.text`.
 - Nunca digitar num documento que o usuário já tinha aberto.
 
+## Uso, parada e prova
+- Usar: escrever texto no Bloco de Notas.
+- Evitar: salvar ou alterar documento que a pessoa já tinha aberto sem pedido.
+- Precisa de: o texto ou o que escrever.
+- Parar e perguntar: não dá para saber em qual aba ou documento continuar.
+- Se falhar: abrir documento novo (blank_document) e avisar.
+- Prova final: texto lido no controle da aba certa.
+- Exemplo: “escreva a pauta no bloco de notas”.
+- Contraexemplo: “apague o que está aí” sem dizer qual documento → perguntar.

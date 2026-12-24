@@ -308,6 +308,11 @@ class FileAgent(BaseAgent):
             ctx = "\nCONTEXTO: " + json.dumps(context)
 
         hints = "\nEscopo autorizado: " + json.dumps(self._allowed_roots)
+        # A pasta em que a conversa está (posta pelo app, nunca pelo modelo): sem ela o "nela" do pedido chegava
+        # aqui só como uma lista de pastas liberadas.
+        target = (task.get("params") or {}).get("continue") if isinstance(task, dict) else None
+        if isinstance(target, dict) and target.get("type") == "folder" and target.get("path"):
+            hints += "\nPASTA DA CONVERSA (é a \"nela\"/\"nessa pasta\" do pedido): " + json.dumps(target["path"])
         if paths.data["folders"]:
             hints += "\nPASTAS RESOLVIDAS (use estes caminhos): " + ", ".join(paths.data["folders"])
 

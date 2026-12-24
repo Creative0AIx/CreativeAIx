@@ -24,6 +24,7 @@ def available() -> list[dict]:
     """Ferramentas que a conversa pode chamar agora: servidor conectado + permissão de leitura + esquema aceito."""
     from core.mcp_client import get_mcp_clients
     manager = get_mcp_clients()
+    manager.revive()                      # quem caiu e a pessoa pediu para lembrar volta aqui
     out = []
     for server in manager.list_servers():
         if server.get("status") != "conectado":

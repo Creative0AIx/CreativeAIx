@@ -17,3 +17,9 @@ Referência de engenharia (este agente não recebe prompt com skills):
 - [[rag-knowledge-engineer]] — quando o pedido fala de pesquisa, procura, busca, le, ler, resume… _(só documentação: este agente não planeja com o modelo)_
 - [[ai-evaluation-engineer]] — quando o pedido fala de teste, testes, testar, validar, avaliar, conferir… _(só documentação: este agente não planeja com o modelo)_
 
+## Conhecimento
+- [[Noções de recuperação de informação]]
+- [[Engenharia agêntica - Memória]]
+- [[Noções de memória]]
+- [[Cenários de teste - Memória]]
+- [[Aprendizados - Memória]]

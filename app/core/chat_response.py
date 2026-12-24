@@ -53,6 +53,7 @@ def respond_mcp(selection, said, *, should_stop=None, on_text=None, on_tool=None
     try:
         require_online("resposta por MCP externo")
         manager = get_mcp_clients()
+        manager.revive()
         if not any(s["id"] == server and s.get("status") == "conectado" for s in manager.list_servers()):
             raise McpError("Conexão MCP indisponível. Conecte o servidor em Configurações › Conexões.")
         tool = next((t for t in manager.tools(server)["tools"] if t["name"] == name), {})

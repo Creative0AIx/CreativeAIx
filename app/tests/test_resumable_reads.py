@@ -117,11 +117,12 @@ class ResumableReadsTests(unittest.TestCase):
         with patch.object(history_store, "HISTORY_FILE", target):
             row = {"id": "task", "task": self.original, "read_resume_token": "read-" + "a" * 32}
             history_store.append(row, durable=True)
-            self.assertEqual(history_store.list_all(), [row])
+            # result_state é calculado na leitura (core/action_result.status_of); o arquivo guarda só o registro
+            self.assertEqual(history_store.list_all(), [{**row, "result_state": "andamento"}])
             self.assertEqual(target.read_text(encoding="utf-8"), "")
             final = {**row, "success": True}
             history_store.append(final)
-            self.assertEqual(history_store.list_all(), [final])
+            self.assertEqual(history_store.list_all(), [{**final, "result_state": "executado"}])
 
     def test_independent_file_proofs_are_read_concurrently(self):
         from threading import Barrier, current_thread

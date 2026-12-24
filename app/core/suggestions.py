@@ -134,6 +134,9 @@ def from_execution(entry: dict, records: list, has_reference: bool, redact=lambd
         return None
     words = " ".join(sorted(set(re.findall(r"[a-z0-9]{4,}", task.lower())))[:12])
     if not entry.get("success"):
+        from core.goal import teaches
+        if not (teaches(entry.get("outcome")) and teaches(entry.get("status"))):
+            return None      # quem parou ou recusou foi a pessoa: nao ha regra a aprender
         error = _clean(redact(str(entry.get("error") or "")), 220)
         if not error:
             return None

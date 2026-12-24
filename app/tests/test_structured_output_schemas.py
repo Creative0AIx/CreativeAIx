@@ -160,6 +160,14 @@ class PreciseDiagnosisAndPerModelTools(unittest.TestCase):
         self.assertEqual(web_search_tool("claude-haiku-5-5")["type"], "web_search_20250305")
         self.assertEqual(web_search_tool("anthropic:claude-haiku-4-5")["type"], "web_search_20250305")
 
+    def test_web_search_never_opens_a_code_sandbox(self):
+        """Sem allowed_callers=direct a API cria um ambiente de codigo junto com a busca: o chat passa a executar
+        la e a afirmar que entregou arquivos que nao existem no computador."""
+        from agents.chat_agent import web_search_tool
+        for model in ("claude-sonnet-5", "claude-opus-5-5", "claude-haiku-5-5"):
+            with self.subTest(model=model):
+                self.assertEqual(web_search_tool(model)["allowed_callers"], ["direct"])
+
 
 if __name__ == "__main__":
     unittest.main()

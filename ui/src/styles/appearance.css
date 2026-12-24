@@ -43,34 +43,20 @@
   border-radius: var(--r2);
   background: var(--tone-0);
 }
-.look-combo-art > canvas { display: block; }
 .look-combo-art > i {
   position: absolute; left: 9px; bottom: 9px;
   width: 30px; height: 8px; border-radius: 99px;
   background: var(--accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone-0) 70%, transparent);
 }
-.look-combo-style {
-  position: absolute; right: 7px; bottom: 6px;
-  padding: 1px 6px;
-  border-radius: 99px;
-  font: 600 10px var(--font-mono-family);
-  letter-spacing: .02em;
-  color: var(--tone-0);
-  background: color-mix(in srgb, var(--accent) 85%, white);
-}
 .look-combo .look-check { top: 12px; right: 12px; padding: 2px; border-radius: 50%; background: var(--bg-surface); }
 .look-combo-text { display: grid; gap: 1px; padding: 0 3px 2px; }
 .look-combo-text strong { font-size: 13px; font-weight: 650; }
 .look-combo-text small { font-size: 11.5px; color: var(--text-secondary); }
 
-/* Fundo: tipo, estilo e grade de cenas */
+/* Fundo: modo, grade de fotos e controles */
 .look-backdrop-studio { display: grid; gap: 12px; justify-items: start; }
-.look-backdrop-studio > :is(.look-scenes, .look-backdrops) { justify-self: stretch; }
-.look-style-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.look-style-row small { font-size: 12px; color: var(--text-secondary); }
-.look-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 9px; }
-.look-scenes .look-backdrop-art { height: 70px; }
+.look-backdrop-studio > :is(.look-backdrops, .look-combos, .look-sliders) { justify-self: stretch; }
 
 /* Paletas: faixa com a base e as tres luzes, nome embaixo */
 .look-palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
@@ -105,7 +91,8 @@
 
 /* Fundos */
 .look-backdrops { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-.look-backdrop { display: grid; gap: 7px; padding: 6px; }
+/* Coluna travada na largura do cartao: um nome de arquivo longo nao alarga a foto para fora dele */
+.look-backdrop { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 6px; }
 .look-backdrop-art { display: block; height: 78px; overflow: hidden; border-radius: var(--r2); background: var(--tone-0); }
 .look-backdrop-art img { width: 100%; height: 100%; object-fit: cover; }
 .look-lights {
@@ -117,7 +104,7 @@
     var(--tone-0);
 }
 .look-backdrop-text { display: grid; gap: 1px; padding: 0 3px 2px; }
-.look-backdrop-text strong { font-size: 13px; font-weight: 650; }
+.look-backdrop-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 650; }
 .look-backdrop-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--text-secondary); }
 
 .look-sliders { display: grid; gap: 8px; margin-top: 6px; }
@@ -147,6 +134,8 @@
 }
 .look-preview-bg { position: absolute; inset: 0; z-index: -1; }
 .look-preview-bg img { width: 100%; height: 100%; object-fit: cover; }
+.look-preview[data-pick] { cursor: crosshair; }
+.look-restore { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .look-preview-side, .look-preview-composer {
   border: 1px solid var(--edge);
   background: color-mix(in srgb, var(--bg-sidebar) 70%, transparent);
@@ -170,16 +159,6 @@
   :is(.look-combo, .look-palette, .look-backdrop, .look-accent) { transition: none; }
   .look-dot[data-busy] { animation: none; }
 }
-
-/* Avancado do papel de parede gerativo: recolhido por padrao (opcoes tecnicas fora do fluxo principal) */
-.look-advanced { margin-top: 14px; border-top: 1px solid var(--hairline); padding-top: 10px; }
-.look-advanced > summary { cursor: pointer; width: fit-content; padding: 4px 8px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text-secondary); list-style: none; }
-.look-advanced > summary::-webkit-details-marker { display: none; }
-.look-advanced > summary::before { content: "▸"; display: inline-block; margin-right: 6px; transition: transform 160ms var(--ease-out); }
-.look-advanced[open] > summary::before { transform: rotate(90deg); }
-.look-advanced > summary:hover { background: var(--bg-hover); color: var(--text-primary); }
-.look-advanced > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.look-advanced .look-toggles { margin-top: 10px; }
 
 @container (max-width: 440px) {
   .look-toggle { flex-wrap: wrap; gap: 8px 12px; }

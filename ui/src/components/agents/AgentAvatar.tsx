@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { cn } from "../../lib/cn";
 import { getAgentPresentation } from "../../lib/agents";
 import {
@@ -10,6 +10,9 @@ import {
   type AgentMotionId,
 } from "../../lib/agentCustomization";
 import { registerLiveAvatar } from "../../lib/agentGaze";
+import { characterFor, characterId, fallbackRender, isModular, mascotRender } from "../../lib/mascot";
+import { Mascot3D } from "./Mascot3D";
+import { ModularMascot } from "./ModularMascot";
 
 export type AvatarSize = "xs" | "sm" | "md" | "lg" | "xl" | number;
 
@@ -49,6 +52,9 @@ export interface AgentAvatarProps {
   colorOverride?: AgentColorId;
   formOverride?: AgentFormId;
   motionOverride?: AgentMotionId;
+  artOverride?: string;
+  /** Um instante de comemoração, quando o trabalho do agente termina. */
+  celebrate?: boolean;
   className?: string;
 }
 
@@ -170,20 +176,33 @@ export const AgentAvatar = memo(function AgentAvatar({
   colorOverride,
   formOverride,
   motionOverride,
+  artOverride,
+  celebrate = false,
   className,
 }: AgentAvatarProps) {
   const info = getAgentPresentation(agent);
+  const reactId = useId().replace(/:/g, "");
   const saved = useAgentCustomization(info.id);
   const color = colorOverride ?? saved.color;
+  // Só o desenho muda: nome e papel continuam os do agente
+  const art = artOverride ?? saved.art;
   const form = formOverride ?? saved.form;
+  const modular = isModular(art);
+  // Personagem 3D: o do próprio agente, o escolhido ou o montado peça por peça
+  const character = srcOverride === undefined && form === "companion" ? characterFor(art, info.id) : null;
+  // "CLASSICO" e formas simples continuam com a escultura em camadas do agente
+  const render = modular || art === "CLASSICO" ? null : mascotRender(art);
+  const look = render
+    ? { ...info, asset: render.asset, thumb: render.thumb, rig: null, optical: { scale: 1.04, offsetX: 0, offsetY: 0 } }
+    : art && !modular && art !== "CLASSICO" ? getAgentPresentation(art) : info;
   const motion = motionOverride ?? saved.motion;
   const colorPreset = getAgentColorPreset(color);
 
   const px = resolvePixels(size);
   const compact = px <= 64;
-  const primarySrc = srcOverride !== undefined ? srcOverride : compact ? info.thumb ?? info.asset : info.asset;
+  const primarySrc = srcOverride !== undefined ? srcOverride : compact ? look.thumb ?? look.asset : look.asset;
   const srcSet =
-    srcOverride === undefined && compact && info.thumb && info.asset ? `${info.thumb} 1x, ${info.asset} 2x` : undefined;
+    srcOverride === undefined && compact && look.thumb && look.asset ? `${look.thumb} 1x, ${look.asset} 2x` : undefined;
 
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [reacting, setReacting] = useState(false);
@@ -194,17 +213,20 @@ export const AgentAvatar = memo(function AgentAvatar({
   }, [agent, primarySrc]);
 
   // Ativa camadas separadas (olhos móveis + recoloração seletiva) quando:
-  // - tamanho grande (> 64px), OU modo interactive explícito, OU cor personalizada (!== cobalt)
+  // - tamanho grande (> 64px), OU modo interactive explícito, OU cor personalizada
   const useLayered3D =
+    !character &&
+    !modular &&
     srcOverride === undefined &&
     form === "companion" &&
-    Boolean(info.rig) &&
+    Boolean(look.rig) &&
     failedSrc === null &&
-    (px > 64 || interactive || color !== "cobalt");
+    (px > 64 || interactive || colorPreset.matrix !== null);
 
   const useGrokForm = srcOverride === undefined && form !== "companion";
 
-  // Registra rastreamento de olhar / piscada em avatares >= 36px (evita custo em listas densas de 24px)
+  // Registra rastreamento de olhar / piscada em avatares >= 36px (evita custo em listas densas de 24px).
+  // O mascote 3D se registra sozinho, no próprio canvas.
   const enableLiveGaze = (useLayered3D || useGrokForm) && px >= 36 && motion !== "still";
 
   useEffect(() => {
@@ -236,9 +258,9 @@ export const AgentAvatar = memo(function AgentAvatar({
   } as CSSProperties;
 
   const imgStyle = {
-    "--cx-opt-scale": String(info.optical.scale),
-    "--cx-opt-x": `${info.optical.offsetX}%`,
-    "--cx-opt-y": `${info.optical.offsetY}%`,
+    "--cx-opt-scale": String(look.optical.scale),
+    "--cx-opt-x": `${look.optical.offsetX}%`,
+    "--cx-opt-y": `${look.optical.offsetY}%`,
   } as CSSProperties;
 
   const triggerReaction = () => {
@@ -257,15 +279,17 @@ export const AgentAvatar = memo(function AgentAvatar({
       )}
       style={frameStyle}
       aria-hidden={decorative ? "true" : undefined}
-      role={!decorative && (!showImage || useGrokForm) ? "img" : undefined}
-      aria-label={!decorative && (!showImage || useGrokForm) ? accessibleLabel : undefined}
+      role={!decorative && (!showImage || useGrokForm || character) ? "img" : undefined}
+      aria-label={!decorative && (!showImage || useGrokForm || character) ? accessibleLabel : undefined}
+      data-mascot={character ? "3d" : undefined}
+      data-character={character ? (modular ? "montado" : characterId(art || info.id)) : undefined}
       data-agent={info.id}
       data-color={color}
       data-form={form}
       data-motion-mode={motion}
       data-reacting={reacting ? "true" : undefined}
     >
-      {filterId && colorPreset.matrix && !useGrokForm && (
+      {filterId && colorPreset.matrix && !useGrokForm && !character && (
         <svg
           width="0"
           height="0"
@@ -280,7 +304,24 @@ export const AgentAvatar = memo(function AgentAvatar({
         </svg>
       )}
 
-      {useGrokForm ? (
+      {character ? (
+        <span className="cx-agent-avatar__rig cx-agent-avatar__rig--3d">
+          <Mascot3D
+            spec={character}
+            tint={color === "auto" ? (character.body === "cor" ? colorPreset.hex : null) : colorPreset.hex}
+            px={px}
+            motion={motion}
+            live={px >= 36 && motion !== "still"}
+            happy={reacting || celebrate}
+            fallback={modular ? (
+              <ModularMascot spec={character} hex={colorPreset.hex} uid={`m${info.id.replace(/\W/g, "")}${px}${reactId}`} detailed={px >= 48} />
+            ) : (
+              <img src={(fallbackRender(art, info.id) ?? look)[compact ? "thumb" : "asset"] ?? undefined} alt="" draggable={false}
+                className="cx-agent-avatar__canvas" />
+            )}
+          />
+        </span>
+      ) : useGrokForm ? (
         <span className="cx-agent-avatar__rig" style={imgStyle}>
           <GrokBotShapeSvg
             form={form as Exclude<AgentFormId, "companion">}
@@ -288,20 +329,20 @@ export const AgentAvatar = memo(function AgentAvatar({
             uid={`${info.id}-${color}-${px}`}
           />
         </span>
-      ) : useLayered3D && info.rig ? (
+      ) : useLayered3D && look.rig ? (
         <span className="cx-agent-avatar__rig" style={imgStyle}>
           <img
-            src={px <= 88 ? info.rig.baseSm : info.rig.base}
+            src={px <= 88 ? look.rig.baseSm : look.rig.base}
             alt={decorative ? "" : accessibleLabel}
             width={px}
             height={px}
             draggable={false}
             className="cx-agent-avatar__layer cx-agent-avatar__layer--base"
             style={filterId ? { filter: `url(#${filterId})` } : undefined}
-            onError={() => setFailedSrc(primarySrc ?? info.rig!.base)}
+            onError={() => setFailedSrc(primarySrc ?? look.rig!.base)}
           />
           <img
-            src={px <= 88 ? info.rig.propsSm : info.rig.props}
+            src={px <= 88 ? look.rig.propsSm : look.rig.props}
             alt=""
             aria-hidden="true"
             width={px}
@@ -310,7 +351,7 @@ export const AgentAvatar = memo(function AgentAvatar({
             className="cx-agent-avatar__layer cx-agent-avatar__layer--props"
           />
           <img
-            src={px <= 88 ? info.rig.eyesSm : info.rig.eyes}
+            src={px <= 88 ? look.rig.eyesSm : look.rig.eyes}
             alt=""
             aria-hidden="true"
             width={px}
@@ -319,8 +360,8 @@ export const AgentAvatar = memo(function AgentAvatar({
             className="cx-agent-avatar__layer cx-agent-avatar__layer--eyes"
             style={
               {
-                "--cx-eye-ox": `${info.rig.eyeOriginX}%`,
-                "--cx-eye-oy": `${info.rig.eyeOriginY}%`,
+                "--cx-eye-ox": `${look.rig.eyeOriginX}%`,
+                "--cx-eye-oy": `${look.rig.eyeOriginY}%`,
               } as CSSProperties
             }
           />

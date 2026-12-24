@@ -1,11 +1,18 @@
 import type { AgentMotionId } from "./agentCustomization";
+import { REST_POSE, type Pose } from "./m3d/renderer";
 
 // Controlador unico e leve (singleton rAF) de olhar, piscada natural e inclinacao 3D dos agentes.
 // Atualiza variaveis CSS diretamente no elemento DOM (--cx-eye-x, --cx-eye-y, --cx-eye-blink, --cx-tilt-x, --cx-tilt-y)
-// sem causar re-renders do React. Pausa automaticamente com [data-motion="off"], prefers-reduced-motion ou aba oculta.
+// sem causar re-renders do React. Pausa com [data-motion="off"], prefers-reduced-motion, aba oculta ou janela sem foco,
+// e dorme entre uma piscada e outra: quadro a quadro só enquanto algo está de fato se mexendo.
+// A suavização é por tempo decorrido (não por quadro): o movimento é o mesmo em 60 Hz, 144 Hz ou com engasgos.
 
 interface Subscriber {
   el: HTMLElement;
+  /** Dentro de um cartão, só segue o cursor enquanto ele está sobre o próprio personagem. */
+  scope: Element | null;
+  /** Mascote 3D: recebe o mesmo olhar em forma de pose, para redesenhar. */
+  onPose?: (pose: Pose) => void;
   motion: AgentMotionId;
   maxEyePx: number;
   rect: DOMRect | null;
@@ -22,18 +29,27 @@ interface Subscriber {
 
 const subs = new Map<HTMLElement, Subscriber>();
 let rafId: number | null = null;
+let sleepTimer: ReturnType<typeof setTimeout> | null = null;
 let pointerX = -9999;
 let pointerY = -9999;
 let lastPointerAt = 0;
 let listenersBound = false;
 let rectsDirty = true;
+let rectsAt = 0;
+let lastTickAt = 0;
+let reduceQuery: MediaQueryList | null = null;
+
+/** Quanto do caminho até o alvo se anda em `dt` ms, com constante de tempo `tau`. */
+const approach = (dt: number, tau: number): number => 1 - Math.exp(-dt / tau);
 
 function motionReduced(): boolean {
   if (typeof document === "undefined") return true;
   const root = document.documentElement;
   if (root.dataset.motion === "off" || root.dataset.pageHidden === "true" || document.hidden) return true;
+  if (root.dataset.windowFocus === "false") return true;      // janela atrás de outra: nada a acompanhar
   if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return true;
+    reduceQuery ??= window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (reduceQuery.matches) return true;
   }
   return false;
 }
@@ -44,6 +60,11 @@ function resetVars(el: HTMLElement): void {
   el.style.setProperty("--cx-eye-blink", "1");
   el.style.setProperty("--cx-tilt-x", "0deg");
   el.style.setProperty("--cx-tilt-y", "0deg");
+}
+
+function reset(sub: Subscriber): void {
+  resetVars(sub.el);
+  sub.onPose?.(REST_POSE);
 }
 
 function onPointerMove(e: PointerEvent): void {
@@ -64,6 +85,9 @@ function bindGlobalListeners(): void {
   window.addEventListener("resize", markRectsDirty, { passive: true });
   window.addEventListener("scroll", markRectsDirty, { passive: true, capture: true });
   document.addEventListener("visibilitychange", ensureLoop);
+  // wirePageVisibility (lib/appearance) registra antes e já atualizou data-window-focus quando estes rodam
+  window.addEventListener("focus", ensureLoop);
+  window.addEventListener("blur", ensureLoop);
 }
 
 function unbindGlobalListeners(): void {
@@ -73,6 +97,8 @@ function unbindGlobalListeners(): void {
   window.removeEventListener("resize", markRectsDirty);
   window.removeEventListener("scroll", markRectsDirty, { capture: true });
   document.removeEventListener("visibilitychange", ensureLoop);
+  window.removeEventListener("focus", ensureLoop);
+  window.removeEventListener("blur", ensureLoop);
 }
 
 function randomBetween(min: number, max: number): number {
@@ -84,23 +110,30 @@ function tick(now: number): void {
   if (subs.size === 0) return;
 
   if (motionReduced()) {
-    for (const sub of subs.values()) resetVars(sub.el);
+    for (const sub of subs.values()) reset(sub);
     return;
   }
 
-  if (rectsDirty) {
+  // a posição muda sem rolar nem redimensionar (painel abrindo, troca de tela): confere de tempos em tempos
+  if (rectsDirty || now - rectsAt > 500) {
     for (const sub of subs.values()) {
       sub.rect = sub.el.getBoundingClientRect();
     }
     rectsDirty = false;
+    rectsAt = now;
   }
+  // depois de dormir, o primeiro passo não dá um salto
+  const dt = Math.max(4, Math.min(34, now - lastTickAt));
+  lastTickAt = now;
 
   const pointerFresh = now - lastPointerAt < 4200 && pointerX > -9000;
   let anyActive = false;
+  let moving = false;                                  // algo ainda em trânsito pede o próximo quadro
+  let wakeAt = pointerFresh ? lastPointerAt + 4200 : Infinity;
 
   for (const sub of subs.values()) {
     if (sub.motion === "still") {
-      resetVars(sub.el);
+      reset(sub);
       continue;
     }
     anyActive = true;
@@ -116,12 +149,14 @@ function tick(now: number): void {
     let targetTiltX = 0;
     let targetTiltY = 0;
 
+    const follow = pointerFresh && (sub.scope === null || sub.scope.matches(":hover"));
     if (tracksEyes) {
-      if (pointerFresh) {
+      if (follow) {
         const dx = pointerX - cx;
         const dy = pointerY - cy;
         const dist = Math.hypot(dx, dy) || 1;
-        const reach = Math.min(1, dist / 260);
+        // perto do rosto o olhar é suave; de longe encosta no limite sem degrau
+        const reach = Math.tanh(dist / 210);
         const gain = sub.motion === "playful" ? 1.18 : 1.0;
         targetX = (dx / dist) * sub.maxEyePx * reach * gain;
         targetY = (dy / dist) * sub.maxEyePx * 0.82 * reach * gain;
@@ -138,7 +173,7 @@ function tick(now: number): void {
       }
     }
 
-    if (tiltsBody && pointerFresh) {
+    if (tiltsBody && follow) {
       const dx = (pointerX - cx) / 280;
       const dy = (pointerY - cy) / 280;
       const maxDeg = sub.motion === "playful" ? 9 : 6;
@@ -146,13 +181,15 @@ function tick(now: number): void {
       targetTiltX = Math.max(-1, Math.min(1, -dy)) * (maxDeg * 0.75);
     }
 
-    const ease = sub.motion === "playful" ? 0.18 : 0.12;
-    sub.curX += (targetX - sub.curX) * ease;
-    sub.curY += (targetY - sub.curY) * ease;
-    sub.curTiltX += (targetTiltX - sub.curTiltX) * 0.1;
-    sub.curTiltY += (targetTiltY - sub.curTiltY) * 0.1;
+    // o olho chega primeiro e a cabeça vem atrás, como em gente
+    const eyeStep = approach(dt, sub.motion === "playful" ? 55 : 75);
+    const headStep = approach(dt, 170);
+    sub.curX += (targetX - sub.curX) * eyeStep;
+    sub.curY += (targetY - sub.curY) * eyeStep;
+    sub.curTiltX += (targetTiltX - sub.curTiltX) * headStep;
+    sub.curTiltY += (targetTiltY - sub.curTiltY) * headStep;
 
-    // Piscada organica (150ms fechando e abrindo suavemente)
+    // Piscada organica: fecha rápido e abre mais devagar
     let blinkScale = 1;
     if (now >= sub.nextBlinkAt) {
       if (sub.blinkEndAt === 0) {
@@ -164,32 +201,50 @@ function tick(now: number): void {
         const doubleBlink = sub.motion === "playful" && Math.random() < 0.28;
         sub.nextBlinkAt = now + (doubleBlink ? 180 : randomBetween(2800, 6200));
       } else {
-        // Curva triangular suave: 1 -> 0.08 -> 1
-        const closeAmt = 1 - Math.abs(progress * 2 - 1);
+        // 1 -> 0.08 em 40% do tempo, de volta a 1 no resto
+        const closeAmt = progress < 0.4 ? progress / 0.4 : 1 - (progress - 0.4) / 0.6;
         blinkScale = Math.max(0.08, 1 - closeAmt * 0.92);
       }
     }
+
+    if (sub.blinkEndAt !== 0 || Math.abs(targetX - sub.curX) > 0.05 || Math.abs(targetY - sub.curY) > 0.05
+        || Math.abs(targetTiltX - sub.curTiltX) > 0.05 || Math.abs(targetTiltY - sub.curTiltY) > 0.05) {
+      moving = true;
+    }
+    wakeAt = Math.min(wakeAt, sub.nextBlinkAt, tracksEyes && !follow ? sub.nextIdleAt : Infinity);
 
     sub.el.style.setProperty("--cx-eye-x", `${sub.curX.toFixed(2)}px`);
     sub.el.style.setProperty("--cx-eye-y", `${sub.curY.toFixed(2)}px`);
     sub.el.style.setProperty("--cx-eye-blink", blinkScale.toFixed(3));
     sub.el.style.setProperty("--cx-tilt-x", `${sub.curTiltX.toFixed(2)}deg`);
     sub.el.style.setProperty("--cx-tilt-y", `${sub.curTiltY.toFixed(2)}deg`);
+    // a cabeça 3D gira no máximo ~7°; o olhar é quem acompanha de verdade
+    const turn = (deg: number) => (deg * (5 / 6) * Math.PI) / 180;
+    sub.onPose?.({ gazeX: sub.curX / sub.maxEyePx, gazeY: -sub.curY / sub.maxEyePx, open: (blinkScale - 0.08) / 0.92,
+      yaw: turn(sub.curTiltY), pitch: turn(sub.curTiltX), smile: 0 });
   }
 
-  if (anyActive) {
-    rafId = window.requestAnimationFrame(tick);
+  if (!anyActive) return;
+  if (moving) rafId = window.requestAnimationFrame(tick);
+  else sleepTimer = setTimeout(ensureLoop, Math.max(16, wakeAt - now));
+}
+
+function wake(): void {
+  if (sleepTimer !== null) {
+    clearTimeout(sleepTimer);
+    sleepTimer = null;
   }
 }
 
 function ensureLoop(): void {
   if (typeof window === "undefined") return;
+  wake();
   if (subs.size === 0 || motionReduced()) {
     if (rafId !== null) {
       window.cancelAnimationFrame(rafId);
       rafId = null;
     }
-    for (const sub of subs.values()) resetVars(sub.el);
+    for (const sub of subs.values()) reset(sub);
     return;
   }
   if (rafId === null) {
@@ -197,13 +252,16 @@ function ensureLoop(): void {
   }
 }
 
-export function registerLiveAvatar(el: HTMLElement, motion: AgentMotionId, pixelSize: number): () => void {
+export function registerLiveAvatar(el: HTMLElement, motion: AgentMotionId, pixelSize: number,
+  onPose?: (pose: Pose) => void): () => void {
   bindGlobalListeners();
   const now = typeof performance !== "undefined" ? performance.now() : 0;
   // Deslocamento maximo proporcional ao diametro renderizado (~1.55% do quadro 512px -> ~8px em 512, ~3.5px em 220, ~1.9px em 116)
   const maxEyePx = Math.max(1.4, Math.min(9.5, pixelSize * 0.0175));
   subs.set(el, {
     el,
+    scope: typeof el.closest === "function" ? el.closest("[data-gaze-scope]") : null,
+    onPose,
     motion,
     maxEyePx,
     rect: null,
@@ -221,9 +279,11 @@ export function registerLiveAvatar(el: HTMLElement, motion: AgentMotionId, pixel
   ensureLoop();
 
   return () => {
+    const gone = subs.get(el);
     subs.delete(el);
-    resetVars(el);
+    if (gone) reset(gone);
     if (subs.size === 0) {
+      wake();
       if (rafId !== null && typeof window !== "undefined") {
         window.cancelAnimationFrame(rafId);
         rafId = null;

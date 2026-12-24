@@ -352,6 +352,13 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
                             observed = ws.cell(r, c).value
                             expected_value = None if value == "" else value
                             ok = ok and observed == expected_value and isinstance(observed, bool) == isinstance(value, bool)
+                # Amostra do que ficou no arquivo: a conversa descreve isto, não o que imagina ter pedido
+                preview = []
+                for ws in wb.worksheets:
+                    preview.append(f"[{ws.title}]")
+                    preview += [" | ".join("" if v is None else str(v) for v in row)[:200]
+                                for row in ws.iter_rows(max_row=12, values_only=True)]
+                preview = "\n".join(preview)[:900]
                 from core.workbook_goal import compare, extract
                 grades = p.get("_requested_grades") or extract(p.get("_source_request"))
                 if ok and grades is not None:
@@ -360,10 +367,11 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
                     issue = issue or next((item for item in checks if item["state"] == "unknown"), None)
                     detail = issue["detail"] if issue else "Notas solicitadas conferidas."
                     return {**record(files[0], "workbook_requested_grades", not issue, detail),
-                            "requirements": checks}
+                            "requirements": checks, "preview": preview}
             finally:
                 wb.close()
-            return record(files[0], "workbook_reopen_requested_cells", ok, ", ".join(wb.sheetnames)[:200])
+            return {**record(files[0], "workbook_reopen_requested_cells", ok, ", ".join(wb.sheetnames)[:200]),
+                    "preview": preview}
         if action in ("create_project", "edit_project"):
             from core.artifact_builder import _default_root, validate_project
             from core.project_versions import safe_rel, validate_edit

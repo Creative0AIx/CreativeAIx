@@ -108,6 +108,49 @@ def replace_notepad(text):
     return None
 
 
+# O resolvedor de contexto reescreve a continuação como "no Bloco de Notas já aberto, ...": o prefixo só situa o alvo.
+_CONTINUED = re.compile(r"^\s*(?:ainda\s+)?(?:no|na)\s+[^,]{2,80},\s*", re.I)
+_BLANK_REQUEST = re.compile(
+    r"(?:por favor,? )?(?:abra|abre|abrir|crie|cria|criar|faca|faz|fazer|inicie|iniciar)"
+    r"(?: (?:pra|para) mim)? (?:um |uma )?(?P<new1>novo |nova )?(?:documento|aba|guia|arquivo de texto|texto)"
+    r"(?P<new2> novo| nova)?(?P<blank> em branco| vazio| vazia)?"
+    r"(?: (?:no|na|nele|nela)(?: (?:bloco de notas|notepad|word|editor))?)?(?: por favor)?[.!]?")
+_CONTINUED_WRITE = re.compile(
+    r"(?:por favor,? )?(?:escreva|escreve|escrever|digite|digita|digitar)(?P<marker> (?:o texto|a frase|a palavra))?"
+    r"(?: (?:no|na) (?:bloco de notas|notepad|documento))?\s*(?P<colon>:)?,?\s+(?P<body>.+?)(?: por favor)?", re.I | re.S)
+# "escreva um poema", "escreva sobre gatos": é pedido de composição, não texto a repetir
+_COMPOSE = re.compile(r"(?:um|uma|uns|umas|o|a|os|as|algo|alguma?|sobre|me|meus?|minhas?|seus?|suas?|isso|isto|"
+                      r"aquilo|mais|outr[oa]s?|tudo|qualquer|como|que)\b", re.I)
+
+
+def blank_document_request(text):
+    """Pedido que é SÓ abrir um documento novo ou em branco. None quando há outra coisa junto.
+
+    {"new": True} quando a pessoa disse "novo": cria outro mesmo que o atual já esteja vazio."""
+    from core.lexicon import norm
+    plain = norm(_CONTINUED.sub("", str(text or "").strip(), count=1)).strip()
+    match = _BLANK_REQUEST.fullmatch(plain)
+    if not match or not (match["new1"] or match["new2"] or match["blank"]):
+        return None                       # "abra um documento" pode ser um que já existe
+    return {"new": bool(match["new1"] or match["new2"])}
+
+
+def continued_literal(text):
+    """Texto que a pessoa mandou escrever, palavra por palavra ('' se não houver um literal no pedido).
+
+    Serve só para CONFERIR o resultado: o que foi digitado precisa ser exatamente este trecho."""
+    body = _CONTINUED.sub("", str(text or "").strip(), count=1)
+    match = _CONTINUED_WRITE.fullmatch(body)
+    if not match:
+        return ""
+    literal = match["body"].strip()
+    if len(literal) > 1 and literal[0] in "\"'“‘" and literal[-1] in "\"'”’":
+        return literal[1:-1]
+    if not (match["marker"] or match["colon"]) and _COMPOSE.match(literal):
+        return ""
+    return literal
+
+
 def desktop_plan(text):
     literal = literal_notepad(text)
     if literal is not None:

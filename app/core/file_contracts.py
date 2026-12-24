@@ -11,6 +11,19 @@ FIELDS = {'open_path': ('path',), 'list_files': ('path',), 'find_files': ('path'
 # mim" nao cita caminho: sem isto o agente de Arquivos recusava ("nao vou inferir um escopo") o arquivo que o
 # proprio app tinha acabado de criar ou que estava na pasta que a pessoa citou duas falas antes.
 CONVERSATION_ROOTS: contextvars.ContextVar = contextvars.ContextVar("file_conversation_roots", default=())
+# Pastas autorizadas do agente do Lab dono da conversa (None = sem restrição). Só restringe: vale a interseção com
+# o escopo do pedido, no planejamento, na validação e na execução (core/agent_profiles.py).
+AGENT_ROOTS: contextvars.ContextVar = contextvars.ContextVar("file_agent_roots", default=None)
+
+
+def _within(path: str, roots) -> bool:
+    for root in roots:
+        try:
+            if os.path.commonpath([root, path]) == root:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def conversation_roots(session) -> list:
@@ -91,14 +104,11 @@ def validate(steps, roots, allow_delete=False):
             if not os.path.isabs(os.path.expanduser(os.path.expandvars(value))):
                 return 'Caminhos devem ser absolutos.'
             path = os.path.normcase(os.path.realpath(os.path.expanduser(os.path.expandvars(value))))
-            inside = False
-            for root in roots:
-                try:
-                    inside = inside or os.path.commonpath([root, path]) == root
-                except ValueError:
-                    continue
-            if not inside:
+            if not _within(path, roots):
                 return f'Caminho fora do escopo do pedido: {value}'
+            allowed = AGENT_ROOTS.get()
+            if allowed is not None and not _within(path, [os.path.normcase(os.path.realpath(r)) for r in allowed]):
+                return f'Fora das pastas autorizadas deste agente: {value}'
             if action in ('delete_file', 'move_file') and path in roots:
                 return 'Operar a raiz inteira exige um procedimento separado; escolha arquivos internos.'
     return ''

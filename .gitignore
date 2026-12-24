@@ -51,6 +51,8 @@ app/memory/evolution/
 
 # Workflows aprendidos sao especificos do usuario — NAO commitar
 app/memory/workflows/*.json
+# Paleta dos papeis de parede: cache que o app grava ao lado da imagem (core/wallpapers.py)
+app/desktop/assets/wallpapers/*.json
 app/memory/workflows/.corrupted/
 app/memory/workflows/.legacy/
 !app/memory/workflows/.gitkeep

@@ -7,6 +7,8 @@ import { useVoice } from "../../lib/stores";
 import { core, inApp, pickFiles, pickFolder } from "../../lib/host";
 import { parseSlash, SLASH_COMMANDS, slashMatches, toolName, type SlashTool } from "../../lib/slash";
 import { AttachmentError, messageWithAttachments } from "../../lib/messageAttachments";
+import { insertInComposer } from "../../lib/composerInsert";
+import { useDictation } from "../../lib/useDictation";
 
 // Editor da memoria dos agentes (o mesmo do Lab), carregado so quando a pessoa abre: nao pesa na conversa
 const AgentMemoryDialog = lazy(() => import("../lab/AgentMemoryDialog"));
@@ -87,6 +89,8 @@ export function Composer({
   const input = useRef<HTMLTextAreaElement>(null);
   const voice = useVoice();
   const recording = voice.state === "recording";
+  const dictating = !!voice.dictation;
+  const dictationNote = useDictation("principal");
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [sendError, setSendError] = useState("");
@@ -103,6 +107,20 @@ export function Composer({
     if (!compact) void loadAuth().then(setAuth);
   }, [compact]);
   useEffect(() => setMenuIndex(0), [matches.length]);
+
+  // Ctrl+V com o foco fora de um campo (acabou de abrir, clicou na conversa): o texto vai para o pedido
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const field = input.current;
+      const target = event.target as HTMLElement | null;
+      if (!field || event.defaultPrevented || getComputedStyle(field).visibility === "hidden"
+          || target?.closest?.("input, textarea, [contenteditable], [role='dialog']")) return;
+      const pasted = event.clipboardData?.getData("text/plain");
+      if (pasted && insertInComposer(pasted, false, field)) event.preventDefault();
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, []);
 
   const addFiles = (paths: string[]) => {
     if (sendingRef.current) return;
@@ -239,7 +257,7 @@ export function Composer({
                 className="press motion-fast flex min-w-0 items-center gap-2 rounded-full px-1.5 py-0.5 text-fg-muted transition-colors hover:text-fg"
               >
                 <Icon name="folder" size={15} className="shrink-0 text-accent-ink" />
-                <span className="truncate">{folder ? baseName(folder) : "Selecionar projeto"}</span>
+                <span className="truncate">{folder ? baseName(folder) : "Pasta do projeto (opcional)"}</span>
               </button>
               {folder ? (
                 <>
@@ -254,7 +272,7 @@ export function Composer({
                 </>
               ) : (
                 <span className="hidden truncate text-xs leading-6 text-fg-subtle @lg:block">
-                  ou deixe sem pasta: {tool ? toolName(tool) : "ele"} responde ou comanda os agentes do app
+                  sem pasta, {tool ? toolName(tool) : "ele"} conversa e comanda os agentes do app
                 </span>
               )}
             </div>
@@ -297,10 +315,12 @@ export function Composer({
           "motion-normal transition-[border-color,box-shadow] focus-within:border-[color-mix(in_oklab,var(--accent)_45%,var(--edge))]",
         )}
       >
-        {recording ? (
-          <div className="flex min-h-[52px] items-center gap-3 px-4" role="status" aria-live="polite">
+        {/* A caixa continua montada durante a gravação: o ditado entra onde estava o cursor */}
+        {recording && (
+          <div className="flex min-h-[40px] items-center gap-3 px-4 pt-1" role="status" aria-live="polite">
             <span className="size-2.5 animate-pulse rounded-full bg-bad" />
-            <span className="text-md text-fg">Gravando… {recSeconds}s</span>
+            <span className="text-md text-fg">{dictating ? "Ditando" : "Gravando"}… {recSeconds}s</span>
+            {voice.device && <span className="max-w-[220px] truncate text-xs text-fg-subtle">{voice.device}</span>}
             <span aria-hidden className="h-1.5 flex-1 overflow-hidden rounded-full bg-chip">
               <span className="block h-full rounded-full bg-accent transition-[width] duration-100" style={{ width: `${Math.min(100, voice.level * 100)}%` }} />
             </span>
@@ -308,41 +328,42 @@ export function Composer({
               Cancelar
             </button>
           </div>
-        ) : (
-          <div className="composer-input-wrap items-start gap-2">
-            {tool && (
-              <span className="animate-pop mt-px inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/14 py-0.5 pl-2 pr-1 text-[13px] font-medium text-accent-ink">
-                <Icon name={tool === "claude" ? "bolt" : "terminal"} size={12} />/{tool}
-                <button type="button" aria-label={`Tirar ${toolName(tool)}`} onClick={clearTool} className="grid size-4 place-items-center rounded-full hover:bg-hover">
-                  <Icon name="x" size={9} />
-                </button>
-              </span>
-            )}
-            <textarea
-              className="composer-input"
-              ref={input}
-              rows={1}
-              value={text}
-              disabled={sending}
-              autoFocus={autoFocus}
-              onChange={(e) => onText(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder={
-                voice.live
-                  ? "Conversa ao vivo: pode falar (ou digitar)..."
-                  : tool
-                    ? folder
-                      ? `O que o ${toolName(tool)} deve fazer no projeto?`
-                      : `Pergunte ao ${toolName(tool)} ou peça uma tarefa`
-                    : placeholder
-              }
-              aria-label="Pedido"
-              aria-autocomplete="list"
-              aria-expanded={menuOpen}
-              aria-describedby="composer-keyboard-hint"
-            />
-          </div>
         )}
+        <div className="composer-input-wrap items-start gap-2">
+          {tool && (
+            <span className="animate-pop mt-px inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/14 py-0.5 pl-2 pr-1 text-[13px] font-medium text-accent-ink">
+              <Icon name={tool === "claude" ? "bolt" : "terminal"} size={12} />/{tool}
+              <button type="button" aria-label={`Tirar ${toolName(tool)}`} onClick={clearTool} className="grid size-4 place-items-center rounded-full hover:bg-hover">
+                <Icon name="x" size={9} />
+              </button>
+            </span>
+          )}
+          <textarea
+            className="composer-input"
+            ref={input}
+            rows={1}
+            value={text}
+            disabled={sending}
+            autoFocus={autoFocus}
+            onChange={(e) => onText(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder={
+              voice.live
+                ? "Conversa ao vivo: pode falar (ou digitar)..."
+                : tool
+                  ? folder
+                    ? `O que o ${toolName(tool)} deve fazer no projeto?`
+                    : `Pergunte ao ${toolName(tool)} ou peça uma tarefa`
+                  : placeholder
+            }
+            aria-label="Pedido"
+            aria-autocomplete="list"
+            aria-expanded={menuOpen}
+            aria-describedby="composer-keyboard-hint"
+          />
+        </div>
+        {dictating && voice.state === "thinking" && <p role="status" className="px-4 pb-1 text-sm text-fg-muted">Transcrevendo…</p>}
+        {dictationNote && !recording && <p role="status" className="px-4 pb-1 text-sm text-warn-ink">{dictationNote}</p>}
         {voice.error && <p className="px-4 pb-1 text-sm text-bad-ink">{voice.error}</p>}
         {running && pauseNotice && <p role="status" className="px-4 pb-1 text-sm text-fg-muted">{pauseNotice}</p>}
         {sendError && <p role="alert" className="px-4 pb-1 text-sm text-bad-ink">{sendError}</p>}
@@ -388,7 +409,7 @@ export function Composer({
                 </Menu.Item>
               ))}
               <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />
-              <Menu.Item onSelect={() => setMemoryOpen(true)} className="composer-menu-item"><Icon name="brain" size={15} /> Memória dos agentes</Menu.Item>
+              <Menu.Item onSelect={() => setMemoryOpen(true)} className="composer-menu-item"><Icon name="brain" size={15} /> Memória do Maestro</Menu.Item>
             </Menu.Content></Menu.Portal>
           </Menu.Root>}
           {full && <ModelPicker disabled={sending || running} />}
@@ -404,12 +425,13 @@ export function Composer({
             <span>Voz ao vivo</span>
           </TogglePill>
           {voice.queued > 0 && <span className="whitespace-nowrap text-xs text-fg-muted">{voice.queued} na fila</span>}
-          <Hint text={voice.hotkey ? `Gravar voz (${voice.hotkey})` : "Gravar voz"}>
+          <Hint text={voice.live ? "Desligue a Voz ao vivo para ditar" : "Ditar: o texto entra na caixa para você revisar"}>
             <IconButton
               icon="mic"
-              label={recording ? "Enviar áudio" : "Gravar voz"}
+              label={recording ? (dictating ? "Concluir ditado" : "Enviar áudio") : "Ditar"}
               flat
-              onClick={() => void core().call("voiceRecordToggle")}
+              disabled={voice.live}
+              onClick={() => void core().call("voiceDictateToggle", "principal")}
               className={cn("composer-tool", recording && "bg-bad/15 text-bad-ink hover:text-bad-ink")}
             />
           </Hint>

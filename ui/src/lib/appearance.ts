@@ -5,8 +5,9 @@ import { inQt } from "./host";
 
 export interface Appearance {
   wallpaper?: string;
-  art?: unknown;
   dim?: number;
+  /** ponto da foto que fica visivel quando ela e cortada (0..1) */
+  focus?: { x?: number; y?: number };
   mode?: string;
   palette?: string;
   accent?: string;
@@ -30,6 +31,13 @@ export function applyAppearance(a: Appearance | null | undefined, root: HTMLElem
   if (a.accent && HEX.test(a.accent)) root.style.setProperty("--accent", a.accent);
   if (typeof a.ambient === "number") root.style.setProperty("--ambient", String(Math.max(0, Math.min(1, a.ambient))));
   if (LIVE_BLUR && typeof a.blur === "boolean") root.dataset.blur = a.blur ? "on" : "off";
+}
+
+const unit = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5);
+
+/** Enquadramento escolhido para a foto, em CSS (object-position). Sem escolha, o centro. */
+export function photoPosition(focus: Appearance["focus"]): string {
+  return `${Math.round(unit(focus?.x) * 100)}% ${Math.round(unit(focus?.y) * 100)}%`;
 }
 
 /** Vidro com desfoque de verdade (backdrop-filter) pode ser usado aqui? No app desktop (QtWebEngine) nao: medido em
@@ -67,16 +75,25 @@ export function readLook(): Look {
 
 /** Marca data-page-hidden no <html> para pausar indicadores de atividade quando a janela fica oculta. */
 export function wirePageVisibility(
-  doc: Pick<Document, "hidden" | "addEventListener" | "removeEventListener"> = document,
+  doc: Pick<Document, "hidden" | "addEventListener" | "removeEventListener"> & { hasFocus?: () => boolean } = document,
   root: HTMLElement = document.documentElement,
+  win: Pick<Window, "addEventListener" | "removeEventListener"> | undefined = globalThis.window,
+  pauseWithoutFocus = true,
 ): () => void {
   const sync = () => {
     root.dataset.pageHidden = doc.hidden ? "true" : "false";
+    // Janela visível mas sem foco (atrás de outra, ou ao lado): os enfeites animados param e poupam CPU/GPU
+    root.dataset.windowFocus = pauseWithoutFocus && doc.hasFocus?.() === false ? "false" : "true";
   };
   sync();
   doc.addEventListener("visibilitychange", sync);
+  win?.addEventListener("focus", sync);
+  win?.addEventListener("blur", sync);
   return () => {
     doc.removeEventListener("visibilitychange", sync);
+    win?.removeEventListener("focus", sync);
+    win?.removeEventListener("blur", sync);
     delete root.dataset.pageHidden;
+    delete root.dataset.windowFocus;
   };
 }

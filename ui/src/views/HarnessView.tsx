@@ -73,16 +73,24 @@ const SECTION_NOTES: Record<HTab, [string, string]> = {
   versoes: ["Consulte e restaure configurações anteriores.", "Histórico de versões"],
 };
 
+// A tela remonta a cada visita: nasce com o que mostrou por ultimo (sem carregador piscando) e confere em seguida
+let recent: { harness: Harness; versions: Array<{ id: string; label: string; when: string }>; writable: boolean } | null = null;
+
 export function HarnessView({ onChanged, onPreview, onOpenLab }: {
   onChanged?: (h: Harness) => void;
   onPreview: (look: Appearance | null) => void;
   onOpenLab?: () => void;
 }) {
   const [tab, setTab] = useState<HTab>("geral");
-  const [saved, setSaved] = useState<Harness | null>(null);
-  const [draft, setDraft] = useState<Harness | null>(null);
-  const [versions, setVersions] = useState<Array<{ id: string; label: string; when: string }>>([]);
-  const [writable, setWritable] = useState(true);
+  const [saved, setSaved] = useState<Harness | null>(recent?.harness ?? null);
+  const [draft, setDraft] = useState<Harness | null>(() => (recent ? clone(recent.harness) : null));
+  const [versions, setVersions] = useState(recent?.versions ?? []);
+  const [writable, setWritable] = useState(recent?.writable ?? true);
+  const shown = useRef(saved);
+  useEffect(() => {
+    shown.current = saved;
+    if (saved) recent = { harness: saved, versions, writable };
+  }, [saved, versions, writable]);
   const [error, setError] = useState("");
   const writing = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -100,9 +108,12 @@ export function HarnessView({ onChanged, onPreview, onOpenLab }: {
     void call(core().call("harnessGet")).then((r) => {
       if (!r.ok) return setError(r.error || "");
       const h = r.harness as Harness;
-      setLoads((n) => n + 1);
-      setSaved(h);
-      setDraft(clone(h));
+      // Igual ao que ja esta na tela: nao remonta nada nem apaga o que a pessoa comecou a editar
+      if (JSON.stringify(h) !== JSON.stringify(shown.current)) {
+        setLoads((n) => n + 1);
+        setSaved(h);
+        setDraft(clone(h));
+      }
       setVersions((r.versions as never) ?? []);
       setWritable(r.writable !== false);
     });

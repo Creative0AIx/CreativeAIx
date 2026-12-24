@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Chip, EmptyState, Field, Icon, Skeleton, Spinner, StatusDot, type IconName } from "../components/ui";
-import { AgentAvatar } from "../components/agents";
-import { agentLabel } from "../lib/agents";
 import { cn } from "../lib/cn";
 import { core } from "../lib/host";
 import { fmtCost, fmtDuration } from "../lib/taskStore";
@@ -20,6 +18,7 @@ interface Entry {
   goal_verified?: boolean;
   evidence_level?: number;
   outcome?: string;
+  result_state?: string;
   duration_ms?: number;
   created_at?: number | string;
   started_at?: string;
@@ -55,17 +54,37 @@ interface Interrupted {
   command: string;
 }
 
-type Filter = "todos" | "ok" | "falha";
+type Filter = "todos" | "ok" | "falha" | "duvida";
+
+// Estado calculado pelo núcleo (core/action_result.status_of): rótulo, tom e ícone
+type Tone = "ok" | "warn" | "bad";
+const STATES: Record<string, [string, Tone, IconName]> = {
+  objetivo: ["objetivo conferido", "ok", "verified"], conferido: ["conferido", "ok", "check-circle"],
+  executado: ["executado", "ok", "check-circle"], respondido: ["respondido", "ok", "check-circle"],
+  parcial: ["incompleto", "warn", "alert-triangle"], incerto: ["não confirmado", "warn", "help"],
+  limite: ["parou no limite", "warn", "alert-triangle"], esclarecimento: ["esperou resposta", "warn", "help"],
+  recusado: ["bloqueado", "warn", "alert-triangle"], cancelado: ["cancelado", "warn", "x"],
+  pausado: ["pausada", "warn", "clock"], simulado: ["simulado", "warn", "check-circle"],
+  andamento: ["em andamento", "warn", "clock"], falhou: ["falhou", "bad", "alert-triangle"],
+};
+const TONE: Record<Tone, string> = { ok: "text-ok-ink", warn: "text-warn-ink", bad: "text-bad-ink" };
+
+function stateOf(e: Entry): [string, Tone, IconName] {
+  return STATES[e.result_state ?? ""] ?? (e.success ? STATES.executado! : STATES.falhou!);
+}
+
+const FILTERS: Record<Filter, (e: Entry) => boolean> = {
+  todos: () => true,
+  ok: (e) => stateOf(e)[1] === "ok",
+  falha: (e) => stateOf(e)[1] === "bad",
+  duvida: (e) => ["incerto", "parcial", "limite"].includes(e.result_state ?? ""),
+};
 
 function when(v: Entry["created_at"]): string {
   if (v == null) return "";
   const d = typeof v === "number" ? new Date(v * 1000) : new Date(v);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-}
-
-function entryAgents(entry: Entry): string[] {
-  return [...new Set(entry.agents ?? entry.subtasks?.flatMap(({ agent }) => agent ? [agent] : []) ?? [])];
 }
 
 export function HistoryView({ onResume, busy }: { onResume: (command: string) => void; busy: boolean }) {
@@ -95,9 +114,7 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (items ?? []).filter(
-      (e) => (filter === "todos" || (e.status !== "paused" && (filter === "ok") === !!e.success)) && (!q || e.task.toLowerCase().includes(q)),
-    );
+    return (items ?? []).filter((e) => FILTERS[filter](e) && (!q || e.task.toLowerCase().includes(q)));
   }, [items, filter, query]);
 
   return (
@@ -132,9 +149,9 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
         </section>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {(["todos", "ok", "falha"] as const).map((f) => (
-          <Chip key={f} icon={({ todos: "list", ok: "check-circle", falha: "alert-circle" } as const)[f]} selected={filter === f} onClick={() => setFilter(f)}>
-            {{ todos: "Todos", ok: "Deram certo", falha: "Com falha" }[f]}
+        {(["todos", "ok", "falha", "duvida"] as const).map((f) => (
+          <Chip key={f} icon={({ todos: "list", ok: "check-circle", falha: "alert-circle", duvida: "help" } as const)[f]} selected={filter === f} onClick={() => setFilter(f)}>
+            {{ todos: "Todos", ok: "Deram certo", falha: "Com falha", duvida: "Sem confirmação" }[f]}
           </Chip>
         ))}
         <Field value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar pedido" aria-label="Buscar pedido" className="ml-auto h-8 w-56 text-sm" />
@@ -160,8 +177,8 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
                   onClick={() => setOpen(open === e.id ? null : e.id)}
                   className="motion-fast flex w-full items-stretch text-left transition-colors hover:bg-row-hover"
                 >
-                  <span aria-hidden className={cn("receipt-stub grid w-14 shrink-0 place-items-center", e.success ? "text-ok-ink" : "text-bad-ink")}>
-                    <Icon name={e.status === "paused" ? "clock" : e.goal_verified && e.evidence_level === 4 ? "verified" : e.success ? "check-circle" : "alert-triangle"} size={20} />
+                  <span aria-hidden className={cn("receipt-stub grid w-14 shrink-0 place-items-center", TONE[stateOf(e)[1]])}>
+                    <Icon name={stateOf(e)[2]} size={20} />
                   </span>
                   <span className="min-w-0 flex-1 px-4 py-3">
                     <span className="block truncate text-md font-medium text-fg">{e.task}</span>
@@ -169,17 +186,7 @@ export function HistoryView({ onResume, busy }: { onResume: (command: string) =>
                       <span className="flex items-center gap-1">
                         <Icon name="calendar" size={11} /> {when(e.started_at ?? e.created_at)}
                       </span>
-                      {entryAgents(e).length > 0 && (
-                        <span className="inline-flex flex-wrap items-center gap-1.5">
-                          {entryAgents(e).map((ag) => (
-                            <span key={ag} className="inline-flex items-center gap-1">
-                              <AgentAvatar agent={ag} size={24} decorative />
-                              <span>{agentLabel(ag)}</span>
-                            </span>
-                          ))}
-                        </span>
-                      )}
-                      <span className={cn("font-mono uppercase tracking-[0.08em]", e.status === "paused" ? "text-warn-ink" : e.success ? "text-ok-ink" : "text-bad-ink")}>{e.status === "paused" ? "pausada" : e.outcome === "partial" ? "parcial" : e.outcome === "uncertain" ? "incerta" : e.goal_verified && e.evidence_level === 4 ? "objetivo conferido" : e.success ? "executada" : "falhou"}</span>
+                      <span className={cn("font-mono uppercase tracking-[0.08em]", TONE[stateOf(e)[1]])}>{stateOf(e)[0]}</span>
                     </span>
                   </span>
                   <span className="flex shrink-0 flex-col items-end justify-center gap-0.5 px-4 text-xs tabular-nums text-fg-muted">
@@ -245,8 +252,8 @@ function DetailView({ entry }: { entry: Entry }) {
   }, [entry.id]);
 
   return (
-    <div className="animate-enter border-t border-hairline bg-surface/40 px-4 py-3 pl-[72px]">
-      {entry.error && <p className={cn("mb-2 text-sm", entry.status === "paused" ? "text-fg-muted" : "text-bad-ink")}>{entry.error}</p>}
+    <div className="chat-selectable animate-enter border-t border-hairline bg-surface/40 px-4 py-3 pl-[72px]">
+      {entry.error && <p className={cn("mb-2 text-sm", TONE[stateOf(entry)[1]])}>{entry.error === "clarification_required" ? "Pediu um esclarecimento antes de agir." : entry.error}</p>}
       {!d ? (
         <Spinner />
       ) : !d.ok || !d.found ? (
@@ -325,7 +332,6 @@ function ReplayPanel({ id }: { id: string }) {
           {o.first_failure && (
             <p className="text-xs text-fg-muted">
               Primeira etapa com falha: {STAGE_LABEL[o.first_failure.stage] ?? o.first_failure.stage}
-              {o.first_failure.agent ? ` · ${agentLabel(o.first_failure.agent)}` : ""}
               {o.first_failure.action ? ` · ${o.first_failure.action}` : ""}
             </p>
           )}
@@ -344,7 +350,7 @@ function ReplayPanel({ id }: { id: string }) {
         <ul className="mt-1 space-y-0.5 text-xs">
           {rp.steps.map((s, i) => (
             <li key={i} className={s.allowed ? "text-fg-muted" : "text-bad-ink"}>
-              {agentLabel(s.agent)} · {s.action} · {s.allowed ? "permitido (simulado)" : s.refusal}
+              {s.action} · {s.allowed ? "permitido (simulado)" : s.refusal}
             </li>
           ))}
         </ul>

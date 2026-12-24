@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { Icon, type IconName } from "./ui";
 
@@ -15,7 +15,7 @@ export interface RailItem {
   onClick: () => void;
 }
 
-export function NavRail({ items, onExpand }: { items: RailItem[]; onExpand: () => void }) {
+export function NavRail({ items, onExpand, brand }: { items: RailItem[]; onExpand: () => void; brand?: ReactNode }) {
   const [tip, setTip] = useState<{ y: number; label: string; hint?: string } | null>(null);
   const box = useRef<HTMLElement>(null);
 
@@ -27,6 +27,7 @@ export function NavRail({ items, onExpand }: { items: RailItem[]; onExpand: () =
 
   return (
     <nav ref={box} aria-label="Navegação" className="sidebar-panel relative z-20 m-2 mr-0 flex w-[56px] shrink-0 flex-col items-center gap-1 rounded-[18px] py-3" onMouseLeave={() => setTip(null)}>
+      {brand && <span aria-hidden className="mb-2 mt-0.5 grid size-10 place-items-center text-fg">{brand}</span>}
       {items.map((it, i) => (
         <button
           key={it.id}

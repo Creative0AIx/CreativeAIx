@@ -61,6 +61,10 @@ export function statusFromTurnStatus(status: TaskStatus): { state: AgentStatusSt
       return { state: "awaiting_approval", label: "Aguardando resposta" };
     case "limited":
       return { state: "unavailable", label: "Limite encontrado" };
+    case "uncertain":
+      return { state: "unavailable", label: "Não confirmado" };
+    case "partial":
+      return { state: "unavailable", label: "Incompleto" };
     case "done":
     default:
       return { state: "completed", label: "Concluído" };

@@ -96,6 +96,16 @@ class ImportTests(unittest.TestCase):
         self.assertTrue(wallpapers.remove_personal(item["id"].split(":")[1], self.personal))
         self.assertEqual(wallpapers.personal(self.personal), [])
 
+    def test_phone_photo_rotation_from_exif_is_applied(self):
+        from PIL import Image
+        src = self.tmp / "celular.jpg"
+        exif = Image.Exif()
+        exif[0x0112] = 6                                   # "gire 90 graus": gravada deitada, tirada em pe
+        _image(size=(800, 500)).save(src, "JPEG", exif=exif)
+        item = wallpapers.import_image(src, self.personal)
+        with Image.open(item["path"]) as img:
+            self.assertGreater(img.height, img.width)
+
     def test_invalid_too_large_and_wrong_format_are_refused(self):
         bad = self.tmp / "nota.png"
         bad.write_text("isto nao e imagem", encoding="utf-8")

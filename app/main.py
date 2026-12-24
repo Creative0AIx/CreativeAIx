@@ -132,6 +132,9 @@ def main() -> int:
         _show_error(f"Não foi possível abrir a interface: {e}\nExecute scripts/setup.ps1.")
         return 2
 
+    # Lista de programas instalados em segundo plano: "abra o X" não espera o Windows na primeira vez
+    from core import installed_apps
+    installed_apps.warm()
     return run()
 
 

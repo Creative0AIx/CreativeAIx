@@ -148,7 +148,7 @@ export function layoutPanorama(input: PanoramaInput): Scene {
   // Notas de cada agente: nuvem em volta dele (o Maestro tem a dele em volta do centro)
   for (const a of agents) {
     const center = agentPos.get(a.id)!;
-    const own = a.own.slice(0, MAX_NOTES);
+    const own = a.own.slice(0, ring.length ? MAX_NOTES : MAX_NOTES * 4);   // sozinho, o centro mostra mais notas
     const shell = fibonacciSphere(own.length, (a.id === CORE ? NOTE_SHELL + 22 : NOTE_SHELL));
     const r = rand(seedOf(a.id));
     own.forEach((rel, k) => {

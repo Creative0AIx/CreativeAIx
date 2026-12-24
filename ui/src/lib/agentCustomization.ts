@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { isModular } from "./mascot";
 
 // Personalizacao visual dos agentes inspirada no criador de bots estilo Grok:
 //   1. Paleta de 10 cores (recoloracao seletiva apenas do corpo 3D ou forma Grok, preservando olhos, livro, orbita e cursor)
@@ -7,6 +8,7 @@ import { useSyncExternalStore } from "react";
 //   4. Apelido opcional por agente (preservando os IDs internos MAESTRO, FILE, CODE, DATA, DESKTOP, WEB)
 
 export type AgentColorId =
+  | "auto"
   | "earth"
   | "crimson"
   | "orange"
@@ -33,6 +35,8 @@ export type AgentMotionId =
   | "eyes"
   | "float"
   | "playful"
+  | "surf"
+  | "bounce"
   | "still";
 
 export interface AgentColorPreset {
@@ -61,13 +65,25 @@ export interface AgentVisualCustomization {
   form: AgentFormId;
   motion: AgentMotionId;
   customName: string;
+  /** Mascote 3D de outro agente usado no lugar do próprio ("" = o do agente). */
+  art: string;
+}
+
+/** Os mascotes oferecidos ao criar um agente e ao personalizar um existente. CLASSICO é a escultura anterior. */
+export const ART_AGENTS = ["MAESTRO", "FILE", "CODE", "DATA", "DESKTOP", "WEB", "DETETIVE", "CLASSICO"] as const;
+const OLD_ART = ["PROGRAMADOR", "SURFISTA", "LEITOR"];        // perfis salvos antes; viram CODE, WEB e FILE
+
+/** Desenho válido para um agente: um render pronto ou um mascote montado ("mod:..."). */
+export function isMascotArt(art: string): boolean {
+  return (ART_AGENTS as readonly string[]).includes(art) || OLD_ART.includes(art) || isModular(art);
 }
 
 export const DEFAULT_AGENT_CUSTOMIZATION: Readonly<AgentVisualCustomization> = {
-  color: "cobalt",
+  color: "auto",
   form: "companion",
   motion: "immersive",
   customName: "",
+  art: "",
 };
 
 function buildColorMatrix(hex: string): string {
@@ -84,6 +100,8 @@ function buildColorMatrix(hex: string): string {
 }
 
 export const AGENT_COLOR_PRESETS: readonly AgentColorPreset[] = [
+  // "Original": o metal prateado do 3D (e o azul da escultura clássica), sem recolorir
+  { id: "auto", label: "Original", hex: "#2455d6", glow: "rgba(36, 85, 214, 0.30)", matrix: null },
   { id: "earth", label: "Terra", hex: "#8d5b34", glow: "rgba(141, 91, 52, 0.28)", matrix: buildColorMatrix("#9a6236") },
   { id: "crimson", label: "Vermelho", hex: "#ff2a3c", glow: "rgba(255, 42, 60, 0.28)", matrix: buildColorMatrix("#ff2a3c") },
   { id: "orange", label: "Laranja", hex: "#ff620a", glow: "rgba(255, 98, 10, 0.28)", matrix: buildColorMatrix("#ff620a") },
@@ -97,7 +115,7 @@ export const AGENT_COLOR_PRESETS: readonly AgentColorPreset[] = [
 ] as const;
 
 export const AGENT_FORM_PRESETS: readonly AgentFormPreset[] = [
-  { id: "companion", label: "3D Original", hint: "Escultura 3D em PNG transparente com objetos e olhar vivo" },
+  { id: "companion", label: "3D Original", hint: "Personagem 3D com objetos, olhar vivo e cor editável" },
   { id: "orb", label: "Esfera", hint: "Bot esférico minimalista estilo Grok com olhos expressivos" },
   { id: "blob", label: "Orgânico", hint: "Silhueta fluida inclinada estilo Grok Bot" },
   { id: "squircle", label: "Cubo", hint: "Bloco arredondado macio com olhos móveis" },
@@ -112,6 +130,8 @@ export const AGENT_MOTION_PRESETS: readonly AgentMotionPreset[] = [
   { id: "eyes", label: "Só olhos", hint: "Corpo estável enquanto os olhos acompanham o cursor e piscam" },
   { id: "float", label: "Flutuante", hint: "Levitação suave do corpo inteiro e reação ao toque" },
   { id: "playful", label: "Brincalhão", hint: "Movimento elástico, olhares curiosos e salto ao clicar" },
+  { id: "surf", label: "Surfe", hint: "Balança de um lado para o outro, como numa onda" },
+  { id: "bounce", label: "Pulinho", hint: "Pulos curtos e animados" },
   { id: "still", label: "Estático", hint: "Sem animação contínua" },
 ] as const;
 
@@ -123,7 +143,8 @@ const VALID_COLORS = new Set<string>(AGENT_COLOR_PRESETS.map((c) => c.id));
 const VALID_FORMS = new Set<string>(AGENT_FORM_PRESETS.map((f) => f.id));
 const VALID_MOTIONS = new Set<string>(AGENT_MOTION_PRESETS.map((m) => m.id));
 
-export const CUSTOMIZATION_STORAGE_KEY = "creative-aix.agent-visuals.v1";
+export const CUSTOMIZATION_STORAGE_KEY = "creative-aix.agent-visuals.v2";
+const OLD_STORAGE_KEY = "creative-aix.agent-visuals.v1";          // nele, "cobalt" era a cor original
 
 type CustomizationMap = Readonly<Record<string, AgentVisualCustomization>>;
 
@@ -144,12 +165,18 @@ function sanitizeEntry(raw: unknown): AgentVisualCustomization {
     ? (obj.motion as AgentMotionId)
     : DEFAULT_AGENT_CUSTOMIZATION.motion;
   const customName = typeof obj.customName === "string" ? obj.customName.trim().slice(0, 32) : "";
-  return { color, form, motion, customName };
+  const art = typeof obj.art === "string" && isMascotArt(obj.art) ? obj.art : "";
+  return { color, form, motion, customName, art };
 }
 
 function readFromStorage(): CustomizationMap {
   try {
-    const raw = localStorage.getItem(CUSTOMIZATION_STORAGE_KEY);
+    let raw = localStorage.getItem(CUSTOMIZATION_STORAGE_KEY);
+    let old = false;
+    if (!raw) {
+      raw = localStorage.getItem(OLD_STORAGE_KEY);
+      old = true;
+    }
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object") return {};
@@ -157,6 +184,7 @@ function readFromStorage(): CustomizationMap {
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
       const key = normalizeKey(k);
       const entry = sanitizeEntry(v);
+      if (old && entry.color === "cobalt") entry.color = "auto";
       if (!isDefaultCustomization(entry)) out[key] = entry;
     }
     return out;
@@ -167,6 +195,7 @@ function readFromStorage(): CustomizationMap {
 
 function writeToStorage(map: CustomizationMap): void {
   try {
+    localStorage.removeItem(OLD_STORAGE_KEY);
     if (Object.keys(map).length === 0) {
       localStorage.removeItem(CUSTOMIZATION_STORAGE_KEY);
     } else {
@@ -182,7 +211,8 @@ export function isDefaultCustomization(c: AgentVisualCustomization): boolean {
     c.color === DEFAULT_AGENT_CUSTOMIZATION.color &&
     c.form === DEFAULT_AGENT_CUSTOMIZATION.form &&
     c.motion === DEFAULT_AGENT_CUSTOMIZATION.motion &&
-    c.customName.trim() === ""
+    c.customName.trim() === "" &&
+    !c.art
   );
 }
 
@@ -289,7 +319,7 @@ export function applyPresetAcrossAgents(
 }
 
 export function getAgentColorPreset(color: AgentColorId): AgentColorPreset {
-  return COLOR_MAP[color] ?? COLOR_MAP.cobalt;
+  return COLOR_MAP[color] ?? COLOR_MAP.auto;
 }
 
 export function colorFilterId(color: AgentColorId): string {

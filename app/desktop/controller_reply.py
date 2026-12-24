@@ -6,12 +6,53 @@ Gravar o pedido na conversa, escrever a resposta do assistente em segundo plano,
 from __future__ import annotations
 
 import os
+import re
 from copy import deepcopy
 import threading
 import time
 from typing import Optional
 
+from core.action_result import plain_reason
 from desktop.event_bus import bus
+
+
+_ARTIFACT_CHECKS = {"workbook_reopen_requested_cells", "project_manifest_sha256"}
+
+
+def _artifact_reply(action, result) -> str:
+    """Entrega de arquivo dita em português: o que foi feito, onde e o que não foi conferido."""
+    made = result.get("artifacts") or {}
+    names = [os.path.basename(str(path)) for path in made.get("files") or []]
+    if not names:
+        return ""
+    listed = ", ".join(names[:5]) + (f" e mais {len(names) - 5}" if len(names) > 5 else "")
+    folder = os.path.basename(str(made.get("folder") or ""))
+    place = f" na pasta {folder}" if folder else ""
+    if action == "create_workbook":
+        return f"Criei a planilha {listed} e conferi o conteúdo reabrindo o arquivo."
+    if action == "create_project":
+        return f"Criei {listed}{place} e conferi o conteúdo gravado. O programa não foi executado."
+    if action == "edit_project":
+        change = str((result.get("params") or {}).get("summary") or "").strip().rstrip(".")[:240]
+        return ((f"{change}. " if change else "")
+                + f"Alterei {listed}{place} e conferi o conteúdo gravado; a versão anterior foi guardada. "
+                + "O programa não foi executado.")
+    return ""
+
+
+_FOLDER_NAMES = {"desktop": "Área de Trabalho", "documents": "Documentos", "pictures": "Imagens",
+                 "videos": "Vídeos", "music": "Músicas"}
+
+
+def _opened_path(path: str) -> str:
+    if path.startswith("ms-settings:"):
+        return "Abri as Configurações do Windows."
+    if re.match(r"https?://", path):
+        return f"Abri {path} no navegador."
+    name = os.path.basename(path.rstrip("\\/")) or path
+    if os.path.isdir(os.path.expandvars(os.path.expanduser(path))):
+        return f"Abri a pasta {_FOLDER_NAMES.get(name.casefold(), name)}."
+    return f"Abri {name}."
 
 
 def step_reply(turn, result, pilot_text):
@@ -23,6 +64,9 @@ def step_reply(turn, result, pilot_text):
     if turn.pop("_step_summary", False):
         turn["summary"] = ""
     if not result.get("success") or result.get("dry_run") or result.get("false_success"):
+        # Recusa do host com fala pronta: sai igual, sem o modelo reescrever o motivo (nem custar outra chamada)
+        if not result.get("success") and result.get("user_message"):
+            turn["say"] = turn["summary"] = str(result["user_message"])
         return
     turn["say"] = pilot_text or ""
     if turn["say"]:
@@ -30,11 +74,24 @@ def step_reply(turn, result, pilot_text):
     params = result.get("params") or {}
     name = params.get("name") or params.get("app_name")
     if action in ("app_search", "open_app") and name and str(result.get("result")).startswith("✅"):
-        turn["say"] = f"Janela aberta e identificada — {name}."
+        turn["say"] = f"Pronto, {name} está aberto."
     elif action in ("app_search", "open_app") and name:
         turn["say"] = f"Solicitei a abertura de {name}, mas não consegui confirmar a janela."
+    elif action == "open_path" and params.get("path"):
+        # O que foi aberto sai do próprio passo: um modelo redigindo a partir do pedido já afirmou ter aberto
+        # outra coisa ("GitHub Desktop já está aberto", quando abriu a pasta Área de Trabalho).
+        turn["say"] = _opened_path(str(params["path"]))
     elif result.get("verified") and (result.get("independent_check") or {}).get("observed"):
-        turn["say"] = str(result["independent_check"]["observed"])[:350]
+        check = result["independent_check"]
+        # O observador local descreve o método ("Pós-condição local conferida"): a pessoa recebe o efeito
+        made = _artifact_reply(action, result) if check.get("method") in _ARTIFACT_CHECKS else ""
+        # A conferência de arquivo descreve a si mesma ("3/3 ... manifesto", o nome da aba): a pessoa recebe a entrega
+        observed = str(check["observed"])
+        if check.get("version") == "effect-observer-v1":   # frase fixa do observador: vale o que a ação fez
+            observed = plain_reason(result) or "Feito e conferido."
+        turn["say"] = made or {"blank_document_observed": "Abri um documento em branco e conferi que está vazio.",
+                               "bound_document_literal": "Escrevi o texto e reli o documento para conferir."}.get(
+            check.get("method"), observed[:350])
     if turn["say"]:
         turn["summary"] = turn["say"]
         turn["_step_summary"] = True
@@ -48,10 +105,17 @@ class ReplyMixin:
         trocar de conversa nesse meio tempo nao pode apagar o pedido. Devolve (id da conversa, Turn)."""
         if entry.get("success") is False and turn.pop("_step_summary", False):
             turn["summary"] = turn["say"] = entry.get("error") or "Não consegui comprovar o objetivo completo."
+        summary = turn["summary"] or entry.get("error") or ""
+        if (entry.get("action_state") or {}).get("efeito") == "desconhecido":
+            # A conversa lembra que o efeito pode ter acontecido: "faça de novo" não repete às cegas
+            summary = "[efeito não confirmado: conferir antes de repetir] " + summary
         with self._session_lock:
             recorded = self.session.add_turn(said, task, turn["kind"], turn["agents"], entry.get("success"),
-                                             turn["summary"] or entry.get("error") or "", turn.get("content", ""))
+                                             summary, turn.get("content", ""))
             recorded.artifacts = deepcopy(entry.get("artifacts") or {})
+            if turn.get("agents") and turn["kind"] != "question":
+                from core.action_result import status_of
+                recorded.state = status_of(entry)
             session_id = self.session.id
             try:
                 self.session.save()
@@ -206,7 +270,8 @@ class ReplyMixin:
                 self._emit_usage()
         return answer
 
-    def _run_chat(self, said: str, task: str, entry: dict, spoken: bool = False, allow_actions: bool = True):
+    def _run_chat(self, said: str, task: str, entry: dict, spoken: bool = False, allow_actions: bool = True,
+                  followup: str = "", check_action=None):
         """Uma volta da conversa (agents/chat_agent.py) com texto em streaming e cada leitura como passo na tela.
         Falha do modelo nunca derruba o pedido: devolve None e o pedido segue pelo Maestro."""
         from agents.chat_agent import ChatAgent
@@ -215,6 +280,10 @@ class ReplyMixin:
         pending: list[str] = []
         sent: list[str] = []
         offset, seq, last = 0, 0, 0.0
+        streamed = getattr(self._tls, "stream_seq", None)      # (run_id, próximo seq): a tela só aceita seq crescente
+        if streamed and streamed[0] == run_id:
+            seq = streamed[1]
+        first_seq = seq
         steps = {"n": 0, "open": {}}
 
         def emit_stream(op: str, text: str) -> None:
@@ -222,6 +291,7 @@ class ReplyMixin:
             self._emit("answer_delta", {"v": 1, "run_id": run_id, "seq": seq, "op": op,
                                         "offset": offset, "text": text})
             seq += 1
+            self._tls.stream_seq = (run_id, seq)
             last = time.monotonic()
             length = len(text.encode("utf-16-le", errors="surrogatepass")) // 2
             offset = offset + length if op == "append" else length
@@ -265,28 +335,34 @@ class ReplyMixin:
             selection = load().get("chat_response", {"mode": "platform"})
             entry["chat_response"] = selection
             if selection["mode"] == "mcp":
+                if followup:
+                    return None          # a fonte MCP só recebe a mensagem da pessoa; fica o resultado direto
                 from core.chat_response import respond_mcp
                 result = respond_mcp(selection, said, on_text=on_text, on_tool=on_tool,
                                      should_stop=lambda: not self._alive(), allow_actions=allow_actions)
             else:
                 if agent is None:
                     agent = self.chat = ChatAgent(client=self._ai_client, config=self._config)
-                agent.model = selection["model"] if selection["mode"] == "api" else self._config.get_model("chat")
+                from core.agent_profiles import model_of
+                own = model_of(getattr(self.session, "agent_id", ""))      # modelo escolhido para este agente
+                agent.model = own or (selection["model"] if selection["mode"] == "api"
+                                      else self._config.get_model("chat"))
                 result = agent.respond(said, self.session, task=task, on_text=on_text, on_tool=on_tool,
                                        should_stop=lambda: not self._alive(), spoken=spoken,
-                                       allow_actions=allow_actions, on_reset=on_reset)
+                                       allow_actions=allow_actions, on_reset=on_reset,
+                                       **({"followup": followup, "check_action": check_action} if followup else {}))
         except EgressDenied as error:
-            if seq:
+            if seq > first_seq:
                 on_reset('')
             return ChatResult('answer', str(error), stop_reason='file_egress_denied')
         except LLMCancelled as error:
-            if seq:
+            if seq > first_seq:
                 on_reset("")
             # Prazo da chamada estourado: parar e avisar. Cair no Maestro seria uma segunda espera longa.
             self._log("WARN", "CHAT", str(error))
             return ChatResult("failed", str(error))
         except Exception as error:
-            if seq:
+            if seq > first_seq:
                 on_reset("")
             if getattr(error, "status_code", None) == 401 or type(error).__name__ == "AuthenticationError":
                 return ChatResult("failed", "O modelo configurado recusou a autenticação. Confira Modelos e chaves em Configurações.")
@@ -299,7 +375,7 @@ class ReplyMixin:
             self._emit_usage()
         if result.kind == "answer":
             emit_stream("final", result.text)
-        elif seq:
+        elif seq > first_seq:
             on_reset("")
         used = sorted(set(result.tools_used) - {"executar_no_computador", "abrir_no_computador"})
         entry["subtasks"] = [{"agent": "CHAT", "task": "conversa" + (f" ({', '.join(used)})" if used else "")}]
@@ -312,6 +388,11 @@ class ReplyMixin:
         assistente criou. True = respondido (o _run_inner encerra); False = segue para planejar e executar."""
         kind = res["kind"]
         if kind == "look":
+            denied = self._agent_refusal(["DESKTOP"])
+            if denied:
+                self._emit("error", {"msg": denied})
+                entry["error"] = denied
+                return True
             # Camada de harness: o Vision so olha a tela e responde; nenhuma acao no computador
             self._emit("phase", {"phase": "maestro", "msg": "Olhando a tela..."})
             from core.screen_question import answer as look_answer

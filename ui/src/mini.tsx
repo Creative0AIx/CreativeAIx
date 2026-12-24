@@ -2,16 +2,19 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button, Icon, IconButton, Spinner, StatusDot } from "./components/ui";
 import { AgentAvatar, AgentStatus } from "./components/agents";
-import { agentLabel, getAgentDisplayName } from "./lib/agents";
+import { getAgentDisplayName } from "./lib/agents";
 import { useAllAgentCustomizations } from "./lib/agentCustomization";
 import { deriveAgentExecution } from "./lib/agentExecution";
 import { applyAppearance, wirePageVisibility, type Appearance } from "./lib/appearance";
 import { cn } from "./lib/cn";
 import { taskStore, useTask, useVoice, wireTaskEvents, wireVoiceEvents } from "./lib/stores";
 import { core, demoMode, inApp } from "./lib/host";
+import { useDictation } from "./lib/useDictation";
 import { closeMini, restoreMain, submitFromMini, wireMiniWindow } from "./lib/windowing";
 import { useCoreStatus } from "./lib/useCore";
 import { startTask } from "./views/task/TaskView";
+import "@fontsource-variable/atkinson-hyperlegible-next/wght.css";
+import "@fontsource-variable/atkinson-hyperlegible-mono/wght.css";
 import "./styles/index.css";
 
 // MiniChat, redesenhado: o mesmo papel (a conversa continua no canto enquanto o agente usa outro
@@ -28,6 +31,7 @@ function Mini() {
   const [text, setText] = useState("");
   const [stopLabel, setStopLabel] = useState("Ctrl+Alt+X");
   const recording = voice.state === "recording";
+  const dictationNote = useDictation("mini");
   const lastTurn = s.turns.at(-1);
   const current = s.steps.filter((x) => x.kind === "step");
   const running = current.find((x) => x.state === "running");
@@ -35,7 +39,8 @@ function Mini() {
   const exec = deriveAgentExecution(s);
   useAllAgentCustomizations();
 
-  useEffect(() => wirePageVisibility(), []);
+  // A mini é usada justamente com o foco em outro app: parada, pareceria travada
+  useEffect(() => wirePageVisibility(document, document.documentElement, window, false), []);
 
   useEffect(() => {
     if (status !== "open") return;
@@ -80,11 +85,11 @@ function Mini() {
               <p className="ml-auto max-w-[90%] rounded-r3 rounded-br-r1 bg-surface-hi px-3 py-1.5 text-fg">{s.task}</p>
               {current.length > 0 && (
                 <div className="flex items-start gap-2 text-fg-muted">
-                  {running ? <Spinner size={12} /> : <StatusDot status={s.status === "failed" ? "failed" : "ok"} size={13} />}
+                  {running ? <Spinner size={12} /> : <StatusDot status={s.status === "failed" ? "failed"
+                    : s.status === "done" || s.status === "running" ? "ok" : "warn"} size={13} />}
                   <span className="min-w-0 flex-1">
                     {running ? (
                       <>
-                        {running.agent && <span className="mr-1 text-xs font-medium text-accent-ink">{agentLabel(running.agent)}</span>}
                         {running.desc}
                       </>
                     ) : (
@@ -94,7 +99,7 @@ function Mini() {
                 </div>
               )}
               {(s.assistantText || s.question || s.errorMsg) && (
-                <p className={cn("text-fg", s.errorMsg && "text-bad-ink")}>{s.assistantText || s.question || s.errorMsg}</p>
+                <p className={cn("text-fg", s.errorMsg && (s.status === "failed" ? "text-bad-ink" : "text-warn-ink"))}>{s.assistantText || s.question || s.errorMsg}</p>
               )}
               {s.replies.at(-1) && <p className="text-fg">{s.replies.at(-1)}</p>}
               {s.review && <MiniReview review={s.review} />}
@@ -112,22 +117,30 @@ function Mini() {
             Para parar, aperte <kbd className="font-medium text-fg">{stopLabel}</kbd>
           </footer>
         ) : (
-          <footer className="flex items-center gap-1.5 border-t border-hairline p-1.5 pl-3">
-            <input
+          <footer className="flex flex-wrap items-center gap-1.5 border-t border-hairline p-1.5 pl-3">
+            {dictationNote && <p role="status" className="w-full text-xs text-warn-ink">{dictationNote}</p>}
+            <textarea
               value={text}
               autoFocus
+              rows={Math.min(4, text.split("\n").length)}
               onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && send()}
-              placeholder={recording ? "Gravando…" : "Peça algo…"}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+              placeholder={recording ? "Ouvindo…" : voice.dictation ? "Transcrevendo…" : "Peça algo…"}
               aria-label="Pedido"
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-subtle"
+              className="min-w-0 flex-1 resize-none self-center bg-transparent py-1 text-[13px] leading-snug text-fg outline-none placeholder:text-fg-subtle [user-select:text]"
             />
             <IconButton
               icon="mic"
-              label={recording ? "Enviar áudio" : "Gravar voz"}
+              label={recording ? (voice.dictation ? "Concluir ditado" : "Enviar áudio") : "Ditar"}
               flat
               className={cn("size-8", recording && "bg-bad/15 text-bad-ink")}
-              onClick={() => void core().call("voiceRecordToggle")}
+              disabled={voice.live}
+              onClick={() => void core().call("voiceDictateToggle", "mini")}
             />
             <button
               type="button"
@@ -179,7 +192,7 @@ function MiniReview({ review }: { review: NonNullable<ReturnType<typeof useTask>
 }
 
 function statusLabel(s: string): string {
-  return { done: "Concluído", failed: "Não deu certo", cancelled: "Interrompido", clarify: "Preciso de uma resposta", limited: "Não posso fazer assim" }[s] ?? "";
+  return { done: "Concluído", failed: "Não deu certo", cancelled: "Interrompido", clarify: "Preciso de uma resposta", limited: "Não posso fazer assim", uncertain: "Não confirmado", partial: "Incompleto" }[s] ?? "";
 }
 
 createRoot(document.getElementById("root")!).render(

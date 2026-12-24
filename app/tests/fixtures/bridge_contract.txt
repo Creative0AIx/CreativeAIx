@@ -31,6 +31,7 @@ signal stepStart(QString) -> void
 signal taskDone(QString) -> void
 signal voiceChat(QString) -> void
 signal voiceCommand(QString) -> void
+signal voiceDictation(QString) -> void
 signal voiceHeard(QString) -> void
 signal voiceLevel(QString) -> void
 signal voiceReply(QString) -> void
@@ -39,6 +40,7 @@ slot _on_quick_entry() -> void
 slot _on_running_changed(bool) -> void
 slot activitySummary() -> QString
 slot agentProfile(QString) -> QString
+slot agentProfiles(QString) -> QString
 slot answerSnapshot(QString) -> QString
 slot appearance() -> QString
 slot approvePlan(bool,QString) -> void
@@ -143,6 +145,7 @@ slot providerKeyRemove(QString) -> QString
 slot providerKeySave(QString,QString) -> QString
 slot providerModels(QString) -> QString
 slot providerStatus() -> QString
+slot relayRevokeAll() -> QString
 slot renameConversation(QString,QString) -> bool
 slot replayExecution(QString) -> QString
 slot replayFidelity() -> QString
@@ -161,6 +164,7 @@ slot suggestionApprove(QString,QString,QString) -> QString
 slot suggestionDismiss(QString) -> QString
 slot suggestionsList() -> QString
 slot uiSettings() -> QString
+slot voiceDictateToggle(QString) -> void
 slot voiceRecordCancel() -> void
 slot voiceRecordToggle() -> void
 slot wallpaperImport(QString) -> QString

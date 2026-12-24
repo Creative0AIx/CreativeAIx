@@ -22,3 +22,12 @@ Agente: [[Desktop Agent]]
 - App já aberto na conversa: continuar na mesma pasta de trabalho, nunca abrir outra (a não ser que o usuário diga "outra").
 - Atalhos do Office mudam com o idioma (Ctrl+N = negrito em português): preferir botão/menu ([[Atalhos de teclado]]).
 
+## Uso, parada e prova
+- Usar: abrir o Word ou Excel ou digitar numa janela aberta.
+- Evitar: gerar planilha com cálculos ou gráfico: é do DATA.
+- Precisa de: o conteúdo, quando houver.
+- Parar e perguntar: há outro documento aberto e não está claro onde escrever.
+- Se falhar: abrir documento em branco.
+- Prova final: conteúdo lido na mesma janela.
+- Exemplo: “abra o Word”.
+- Contraexemplo: “some as colunas e faça gráfico” → DATA.

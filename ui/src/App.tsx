@@ -4,14 +4,15 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { dragArea, ResizeEdges, useWindowState, WindowControls } from "./components/WindowChrome";
 import { NavRail } from "./components/NavRail";
 import { SectionLetter } from "./components/SectionLetter";
+import { ChatAgentBadge } from "./components/agents/ChatAgentBadge";
 import { Splash } from "./components/Splash";
+import { composerField } from "./lib/composerInsert";
+import { BrandMark } from "./components/BrandMark";
+import { HelpDialog } from "./components/HelpDialog";
 import { AppDialog, AppMenu, Button, Field, HintProvider, Icon, IconButton, Skeleton, type IconName } from "./components/ui";
-import { applyAppearance, readLook, rememberLook, wirePageVisibility, type Appearance } from "./lib/appearance";
+import { applyAppearance, photoPosition, readLook, rememberLook, wirePageVisibility, type Appearance } from "./lib/appearance";
 import { cn } from "./lib/cn";
 import { core, demoMode, inQt, wallpaperUrl } from "./lib/host";
-import { generativeOf } from "./lib/generative";
-import { GenerativeCanvas } from "./components/GenerativeCanvas";
-import { readPrefs } from "./lib/wallpaper/art";
 import { dispatchTask, taskStore, useTask, wireTaskEvents, wireVoiceEvents } from "./lib/stores";
 import { useCoreEvent, useCoreStatus } from "./lib/useCore";
 import { wireMainWindow } from "./lib/windowing";
@@ -97,7 +98,9 @@ export function App() {
   const [page, setPage] = useState<Page>("task");
   // Abertura uma vez por inicio do app (?nosplash pula: revisao de telas no navegador)
   const [splash, setSplash] = useState(() => !new URLSearchParams(window.location.search).has("nosplash") && !(demoMode && window.location.hash));
-  const [collapsed, setCollapsed] = useState(false);
+  // A barra começa fechada a cada abertura (trilho de ícones); Ctrl \\ ou o botão do topo mostram a lista
+  const [collapsed, setCollapsed] = useState(true);
+  const [help, setHelp] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [current, setCurrent] = useState("");
   const conversationRevision = useRef(0);
@@ -215,6 +218,15 @@ export function App() {
     [task.busy],
   );
 
+  // Conversa aberta a partir de um agente do Lab: o núcleo já trocou de sessão; aqui só a tela acompanha.
+  const showAgentConversation = useCallback((conversation: { id?: string; turns?: Array<Record<string, unknown>> }) => {
+    conversationRevision.current++;
+    dispatchTask({ type: "showConversation", turns: conversation.turns ?? [] });
+    setCurrent(conversation.id ?? "");
+    setPage("task");
+    refreshConversations();
+  }, [refreshConversations]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
@@ -239,6 +251,7 @@ export function App() {
     () => [
       { id: "new", title: "Nova conversa", area: "Ação", icon: "pen", hint: "Ctrl N", run: newConversation },
       ...visibleNav.map((n) => ({ id: n.page, title: n.label, area: "Ir para", icon: n.icon, hint: n.key, run: () => setPage(n.page) })),
+      { id: "help", title: "Ajuda e atalhos", area: "Ação", icon: "help" as IconName, run: () => setHelp(true) },
       { id: "diary-profile", title: "Como trabalhar comigo", area: "Diário", icon: "user", run: () => {
         setDeep({ profile: true, at: Date.now() });
         setPage("journal");
@@ -259,11 +272,6 @@ export function App() {
   const [unavailablePhoto, setUnavailablePhoto] = useState("");
   useEffect(() => { setUnavailablePhoto(""); }, [wallpaper]);
   const photo = unavailablePhoto === wallpaper ? null : wallpaperUrl(wallpaper);
-  // Papel gerativo: desenhado com as cores da paleta; conta como foto no tema escuro.
-  const generative = useMemo(() => generativeOf(wallpaper), [wallpaper]);
-  // opcoes avancadas do papel de parede gerativo (Aparencia > Avancado)
-  const artPrefs = useMemo(() => readPrefs(appearance?.art), [appearance?.art]);
-  const look = `${appearance?.mode ?? ""}|${appearance?.palette ?? ""}|${appearance?.accent ?? ""}`;
   const dark = appearance?.mode !== "claro";
   // Medicao da foto (core/wallpapers.py): escurecimento/veu minimo para o texto solto ler com
   // AA sobre o quarto mais claro (ou mais escuro) da imagem, e o reforco do vidro dos paineis.
@@ -288,12 +296,9 @@ export function App() {
   const dim = Math.min(0.45, Math.max(Number(appearance?.dim ?? 0.35) * 0.5, floor));
   useLayoutEffect(() => {
     const root = document.documentElement;
-    // O gerativo no tema escuro se comporta como foto (vidro, tinta clara sobre o fundo). No claro ele e um fundo
-    // claro: a interface segue o tema normal (texto escuro); com "foto" o texto ficava branco sobre fundo claro.
-    const photoLike = !!photo || (!!generative && dark);
-    root.dataset.photo = photoLike ? "on" : "off";
-    root.style.setProperty("--glass-boost", String(photo ? Math.min(0.24, measure?.glass_boost ?? 0.08) : photoLike ? 0.1 : 0));
-  }, [photo, generative, dark, measure]);
+    root.dataset.photo = photo ? "on" : "off";
+    root.style.setProperty("--glass-boost", String(photo ? Math.min(0.24, measure?.glass_boost ?? 0.08) : 0));
+  }, [photo, measure]);
 
   // Aparencia e papel de parede atuais guardados a cada mudanca (abrir o app ou trocar no Harness): a abertura da
   // proxima vez nasce com eles. Antes so gravava ao abrir, entao trocar o fundo no Harness deixava o antigo guardado
@@ -310,10 +315,9 @@ export function App() {
     <HintProvider>
       <div className="relative flex h-full">
         {/* Fundo: foto do Harness ou as luzes da paleta */}
-        {photo || generative ? (
+        {photo ? (
           <div aria-hidden className="pointer-events-none absolute inset-0">
-            {generative ? <GenerativeCanvas art={generative} look={look} className="size-full" live prefs={artPrefs} />
-              : <img src={photo!} alt="" className="size-full object-cover" onError={() => setUnavailablePhoto(wallpaper)} />}
+            <PhotoBackdrop src={photo} position={photoPosition(appearance?.focus)} onError={() => setUnavailablePhoto(wallpaper)} />
             <div className="absolute inset-0" style={{ background: "var(--bg-base)", opacity: dim, transition: "opacity var(--dur-slow) var(--ease-out)" }} />
           </div>
         ) : (
@@ -323,10 +327,11 @@ export function App() {
         <ResizeEdges maximized={win.maximized} />
         {collapsed ? (
           <NavRail
+            brand={<BrandMark size={28} />}
             onExpand={() => setCollapsed(false)}
             items={[
               { id: "new", label: "Nova conversa", icon: "nav-new", hint: "Ctrl N", onClick: newConversation },
-              ...(task.busy ? [{ id: "task", label: "Em execução", icon: "play" as IconName, pulse: true, active: page === "task", onClick: () => setPage("task") }] : []),
+              ...(task.status !== "idle" ? [{ id: "task", label: task.busy ? "Em execução" : "Conversa atual", icon: (task.busy ? "play" : "message") as IconName, pulse: task.busy, active: page === "task", onClick: () => setPage("task") }] : []),
               { id: "search", label: "Buscar", icon: "nav-search", hint: "Ctrl K", onClick: () => setPalette(true) },
               ...visibleNav.map((n) => ({ id: n.page, label: n.label, icon: n.icon, hint: n.key, active: page === n.page, onClick: () => setPage(n.page) })),
             ]}
@@ -358,7 +363,12 @@ export function App() {
               onClick={() => setCollapsed((c) => !c)}
             />
             {page !== "task" && <h1 className="photo-ink-muted ml-1 text-[13px] font-medium text-fg-muted">{TITLES[page]}</h1>}
+            {page === "task" && status === "open" && <ChatAgentBadge />}
             <span className="flex-1" />
+            <button type="button" aria-label="Ajuda, atalhos e comunidade" title="Ajuda, atalhos e comunidade" onClick={() => setHelp(true)}
+              className="press grid size-8 shrink-0 place-items-center rounded-full text-fg-muted transition-colors hover:bg-hover hover:text-fg">
+              <BrandMark size={16} />
+            </button>
             <IconButton icon="pen" label="Nova conversa (Ctrl N)" flat className="size-8" onClick={newConversation} disabled={task.busy} />
             <SectionLetter key={page} page={page} title={TITLES[page]} />
             <WindowControls maximized={win.maximized} toggle={win.toggle} />
@@ -368,7 +378,7 @@ export function App() {
               <ErrorBoundary resetKey={page} onHome={() => setPage("task")}>
                 {/* key: cada troca de tela refaz a entrada suave */}
                 <div key={page} className="h-full">
-                  <PageView page={page} go={setPage} deep={deep}
+                  <PageView page={page} go={setPage} deep={deep} onConversation={showAgentConversation} onNewConversation={newConversation}
                     onOpenSource={(source) => { setDeep({ source, at: Date.now() }); setPage("brain"); }} harness={harness} onHarness={setHarness} onAppearancePreview={setLookPreview} />
                 </div>
               </ErrorBoundary>
@@ -376,11 +386,35 @@ export function App() {
           </div>
         </main>
         </div>
-        {splash && <Splash coreReady={status === "open" && appearanceReady} onDone={() => setSplash(false)} />}
+        {splash && <Splash coreReady={status === "open" && appearanceReady} onDone={() => {
+          setSplash(false);
+          // Sem isto o foco ficava fora do pedido e Ctrl+V ou digitar não faziam nada ao abrir
+          requestAnimationFrame(() => composerField()?.focus());
+        }} />}
+        <HelpDialog open={help} onOpenChange={setHelp} />
         <CommandPalette open={palette} onOpenChange={setPalette} base={paletteBase} onTopic={onTopic} onDiary={onDiary} />
       </div>
     </HintProvider>
   );
+}
+
+/** Foto de fundo que so troca depois de decodificada: a anterior fica na tela, sem quadro vazio no meio. */
+function PhotoBackdrop({ src, position, onError }: { src: string; position: string; onError: () => void }) {
+  const [shown, setShown] = useState(src);
+  const failed = useRef(onError);
+  failed.current = onError;
+  useEffect(() => {
+    if (src === shown) return;
+    let live = true;
+    const next = new Image();
+    next.src = src;
+    void next.decode().then(() => live && setShown(src), () => live && failed.current());
+    return () => { live = false; };
+  }, [src, shown]);
+  // Elemento novo a cada foto, pintado no mesmo quadro: trocar o src no mesmo <img> com decode assíncrono deixava
+  // o QtWebEngine com o fundo antigo na tela até alguma rolagem.
+  return <img key={shown} src={shown} alt="" decoding="sync" className="size-full object-cover" style={{ objectPosition: position }}
+    onError={() => shown === src && failed.current()} />;
 }
 
 function ResumeHistory({ onOpenTask }: { onOpenTask: () => void }) {
@@ -400,6 +434,8 @@ function PageView({
   onHarness,
   onAppearancePreview,
   onOpenSource,
+  onConversation,
+  onNewConversation,
 }: {
   page: Page;
   go: (p: Page) => void;
@@ -408,6 +444,8 @@ function PageView({
   onHarness: (h: Harness) => void;
   onAppearancePreview: (look: Appearance | null) => void;
   onOpenSource: (rel: string) => void;
+  onConversation: (conversation: { id?: string; turns?: Array<Record<string, unknown>> }) => void;
+  onNewConversation: () => void;
 }) {
   switch (page) {
     case "task":
@@ -421,23 +459,12 @@ function PageView({
     case "settings":
       return <HarnessView onChanged={onHarness} onPreview={onAppearancePreview} onOpenLab={() => go("lab")} />;
     case "lab":
-      return <LabView onOpenSource={onOpenSource} />;
+      return <LabView onOpenSource={onOpenSource} onConversation={onConversation} onNewConversation={onNewConversation} />;
     case "journal":
       return <JournalView key={`diary-${deep.at}`} initialEntry={deep.entry} initialProfile={deep.profile} onOpenBrain={() => go("brain")} />;
     case "brain":
       return <BrainView key={"brain-" + deep.at} initialNote={deep.source} />;
   }
-}
-
-function BrandMark({ size = 22 }: { size?: number }) {
-  // BrandMark: quatro quadrados, o ultimo na cor de destaque
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
-      {[0, 1, 2, 3].map((i) => (
-        <rect key={i} x={2 + (i % 2) * 11} y={2 + Math.floor(i / 2) * 11} width={9} height={9} rx={2.6} fill={i === 3 ? "var(--accent)" : "currentColor"} />
-      ))}
-    </svg>
-  );
 }
 
 function Sidebar(props: {
@@ -455,18 +482,16 @@ function Sidebar(props: {
   drag: ReturnType<typeof dragArea>;
 }) {
   const { page, setPage, task } = props;
-  const [query, setQuery] = useState("");
   const [renaming, setRenaming] = useState<Conversation | null>(null);
   const [deleting, setDeleting] = useState<Conversation | null>(null);
   const [title, setTitle] = useState("");
-  const list = props.conversations.filter((c) => c.title.toLowerCase().includes(query.trim().toLowerCase()));
   const idle = task.status === "idle";
   const groups: Group[] = ["Trabalho", "Conhecimento", "Sistema"];
 
   return (
     <nav aria-label="Navegação" className="sidebar-panel relative z-10 m-2 mr-0 flex w-[248px] shrink-0 flex-col rounded-[18px] px-2.5 pb-2.5">
       <div {...props.drag} className="flex h-12 shrink-0 select-none items-center gap-2.5 px-2 text-fg">
-        <BrandMark size={20} />
+        <BrandMark size={28} />
         <span className="text-[15px] font-semibold tracking-[-0.02em]">Creative AIx</span>
       </div>
       <button
@@ -480,8 +505,7 @@ function Sidebar(props: {
       </button>
 
       {groups.map((g) => (
-        <div key={g} className="mt-3 flex flex-col gap-px">
-          <p className="mb-1 px-2.5 text-[11px] font-medium text-fg-subtle">{g}</p>
+        <div key={g} role="group" aria-label={g} className="mt-2.5 flex flex-col gap-px">
           {g === "Trabalho" && (
             <>
               <NavButton icon="nav-new" label="Nova conversa" active={page === "task" && idle && task.turns.length === 0} onClick={props.onNew} />
@@ -510,14 +534,8 @@ function Sidebar(props: {
         <div className="mb-1 flex items-center gap-2 px-2.5">
           <p className="flex-1 text-[11px] font-medium text-fg-subtle">Conversas</p>
         </div>
-        {props.conversations.length > 6 && (
-          <label className="relative mb-1.5 block">
-            <Icon name="search" size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-subtle" />
-            <Field value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filtrar" aria-label="Buscar conversas" className="h-8 rounded-r2 pl-8 text-[13px]" />
-          </label>
-        )}
         <ul className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-          {list.map((c) => (
+          {props.conversations.map((c) => (
             <li key={c.id} className="group relative">
               <button
                 type="button"

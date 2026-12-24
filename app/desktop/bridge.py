@@ -45,6 +45,7 @@ class Bridge(QObject, BridgeCore):
     # Modo voz
     voiceState         = Signal(str)
     voiceLevel         = Signal(str)
+    voiceDictation     = Signal(str)   # ditado: {origin, text, reason}; nada e executado
     voiceHeard         = Signal(str)
     voiceCommand       = Signal(str)
     voiceReply         = Signal(str)
@@ -316,6 +317,10 @@ class Bridge(QObject, BridgeCore):
     def connectionsStatus(self) -> str:
         return BridgeCore.connectionsStatus(self)
 
+    @Slot(result=str)
+    def relayRevokeAll(self) -> str:
+        return BridgeCore.relayRevokeAll(self)
+
     @Slot(str, bool, result=str)
     def connectLocalClient(self, client: str, remove: bool) -> str:
         return BridgeCore.connectLocalClient(self, client, remove)
@@ -439,6 +444,10 @@ class Bridge(QObject, BridgeCore):
     @Slot(str, result=str)
     def labDraftRoute(self, payload: str) -> str:
         return BridgeCore.labDraftRoute(self, payload)
+
+    @Slot(str, result=str)
+    def agentProfiles(self, payload: str) -> str:
+        return BridgeCore.agentProfiles(self, payload)
 
     @Slot(str, result=str)
     def labPublish(self, version_id: str) -> str:
@@ -623,6 +632,10 @@ class Bridge(QObject, BridgeCore):
     @Slot()
     def voiceRecordCancel(self) -> None:
         BridgeCore.voiceRecordCancel(self)
+
+    @Slot(str)
+    def voiceDictateToggle(self, origin: str) -> None:
+        BridgeCore.voiceDictateToggle(self, origin)
 
     @Slot(bool)
     def setLiveConversation(self, on: bool) -> None:

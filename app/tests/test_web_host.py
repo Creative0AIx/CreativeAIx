@@ -75,6 +75,16 @@ class SingleInstanceTests(unittest.TestCase):
         self.assertLess(run.index("InstanceServer(show_existing"), run.index("EventServer("))
         self.assertLess(run.index("main.showMaximized()"), run.index("WebBridge(server)"))
 
+    def test_cards_get_the_thumbnail_and_the_background_the_full_photo(self):
+        from unittest import mock
+        from desktop import web_host
+        item = {"path": "foto.webp", "thumb": "foto-thumb.webp"}
+        with mock.patch("core.wallpapers.resolve", return_value=item), mock.patch("core.brain.get_brain"):
+            resolve = web_host._wallpaper_file()
+            self.assertEqual(Path("foto.webp"), resolve("personal%3Aqa"))
+            self.assertEqual(Path("foto-thumb.webp"), resolve("personal%3Aqa", True))
+        self.assertEqual("image/webp", web_host.IMAGE_TYPES[".webp"])
+
 
 if __name__ == "__main__":
     unittest.main()

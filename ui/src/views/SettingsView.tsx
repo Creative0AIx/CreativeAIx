@@ -13,6 +13,8 @@ import { Row, Section, Switch } from "./Page";
 interface Settings {
   instructions: string;
   plan_review: boolean;
+  follow_through: boolean;
+  keep_running: boolean;
   barge_in: boolean;
   earcon: boolean;
   live_conversation: boolean;
@@ -40,7 +42,7 @@ interface LocalClient {
 }
 
 interface Connections {
-  relay: { enabled: boolean; configured: boolean; connected: boolean; url: string; next: string };
+  relay: { enabled: boolean; configured: boolean; connected: boolean; url: string; next: string; state: string; clients: string[] | null };
   gateway: { enabled: boolean; running: boolean };
   clients: LocalClient[];
   directory_mode: boolean;
@@ -81,9 +83,25 @@ export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
       .catch(() => {});
   }, [status]);
 
+  // O relé conecta e reconecta sozinho: a tela acompanha enquanto está aberta
   useEffect(() => {
-    if (status === "open" && part === "conexoes") loadConnections();
+    if (status !== "open" || part !== "conexoes") return;
+    loadConnections();
+    const timer = window.setInterval(loadConnections, 4000);
+    return () => window.clearInterval(timer);
   }, [status, part, loadConnections]);
+
+  const revokeRemote = () => {
+    setNotice("");
+    core()
+      .call("relayRevokeAll")
+      .then((r) => {
+        const v = r as { ok?: boolean; error?: string };
+        setNotice(v.ok ? "Acessos revogados. Cada cliente precisa entrar de novo." : v.error || "Não deu certo.");
+        loadConnections();
+      })
+      .catch((e: Error) => setNotice(e.message));
+  };
 
 
   const toggleClient = (c: LocalClient) => {
@@ -134,7 +152,7 @@ export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
         </>
       )}
 
-      {part === "conexoes" && <ConnectionsPanel connections={connections} busy={busy} notice={notice} onToggle={toggleClient} onRefresh={loadConnections} />}
+      {part === "conexoes" && <ConnectionsPanel connections={connections} busy={busy} notice={notice} onToggle={toggleClient} onRefresh={loadConnections} onRevoke={revokeRemote} />}
       {part === "conexoes" && status === "open" && <ConnectedMcpServers />}
 
       {part === "rotinas" && <LearnedRoutines />}
@@ -172,6 +190,9 @@ export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
             <Row label="Revisar o plano antes de executar" hint="O Maestro mostra o plano e espera sua aprovação.">
               <Switch label="Revisar o plano" checked={s.plan_review} onChange={(v) => save({ plan_review: v })} />
             </Row>
+            <Row label="Conferir o resultado e continuar" hint="Quando uma ação falha ou depende de outra, o Maestro lê o resultado e segue, com até 3 ações por mensagem. Usa uma chamada de modelo a mais.">
+              <Switch label="Conferir e continuar" checked={s.follow_through !== false} onChange={(v) => save({ follow_through: v })} />
+            </Row>
           </Section>
 
           </>)}
@@ -199,6 +220,11 @@ export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
             <Row label="Mini chat quando o agente vai para outro app">
               <Switch label="Mini chat" checked={s.mini_chat} onChange={(v) => save({ mini_chat: v })} />
             </Row>
+            <Row label="Continuar aberto ao fechar a janela"
+              hint="O conector do Claude e do ChatGPT e os atalhos seguem ativos. O app fica no ícone ao lado do relógio; para encerrar, use Sair nele.">
+              <Switch label="Continuar em segundo plano" checked={s.keep_running === true}
+                onChange={(v) => save({ keep_running: v })} />
+            </Row>
           </Section>
 
           <Section title="Atalhos" icon="command" hint="Os atalhos ficam em config.yaml (seções ui e voice).">
@@ -222,24 +248,55 @@ export function GeneralSettings({ part = "geral" }: { part?: SettingsPart }) {
   );
 }
 
-function ConnectionsPanel({ connections: c, busy, notice, onToggle, onRefresh }: {
+/** Estado do conector remoto. A autorização fica no relé: cair a conexão ou fechar o app não a apaga. */
+function relayView(relay: Connections["relay"]): { label: string; hint: string; dot: "ok" | "warn" | "failed" } {
+  if (!relay.configured) return { label: "Relé não publicado", hint: relay.next, dot: "failed" };
+  if (!relay.enabled) return { label: "Relé desligado", hint: "Ligue mcp.relay no config.yaml e reabra o app.", dot: "failed" };
+  if (relay.state === "conectado") {
+    return { label: "Conectado ao relé", hint: "Adicione a URL abaixo como conector personalizado no Claude ou no ChatGPT.", dot: "ok" };
+  }
+  if (relay.state === "recusado") {
+    return { label: "Autenticação necessária", hint: "O segredo deste computador não vale no relé. Rode python app/scripts/deploy_relay.py e reabra o app.", dot: "failed" };
+  }
+  if (relay.state === "conectando") return { label: "Conectando", hint: "Abrindo a conexão com o relé.", dot: "warn" };
+  if (relay.state === "reconectando") {
+    return { label: "Reconectando", hint: "Sem conexão com o relé agora; o app tenta de novo sozinho. Quem já entrou continua autorizado.", dot: "warn" };
+  }
+  return { label: "Conector desligado", hint: "Ligue mcp.gateway e mcp.relay no config.yaml e reabra o app.", dot: "failed" };
+}
+
+function ConnectionsPanel({ connections: c, busy, notice, onToggle, onRefresh, onRevoke }: {
   connections: Connections | null;
   busy: string;
   notice: string;
   onToggle: (client: LocalClient) => void;
   onRefresh: () => void;
+  onRevoke: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   if (!c) return <Spinner />;
   const relay = c.relay;
-  const relayStatus = relay.connected ? "ok" : relay.configured && relay.enabled ? "warn" : "failed";
+  const view = relayView(relay);
   return (
     <>
       <Section title="Usar no Claude e no ChatGPT (conector remoto)" icon="globe"
         hint="O Claude ou o ChatGPT planejam; os agentes deste computador executam, com aprovação aqui no app.">
-        <Row label={relay.connected ? "Conectado ao relé" : relay.configured ? "Relé publicado, app desconectado" : "Relé não publicado"}
-          hint={relay.connected ? "Adicione a URL abaixo como conector personalizado no Claude ou no ChatGPT." : relay.next}>
-          <StatusDot status={relayStatus} />
+        <Row label={view.label} hint={view.hint}>
+          <StatusDot status={view.dot} />
         </Row>
+        {relay.connected && (
+          <Row label="Clientes autorizados" hint={relay.clients === null ? "O relé ainda não informou a lista."
+            : relay.clients.length ? relay.clients.join(", ") : "Nenhum cliente entrou ainda."}>
+            {confirming ? (
+              <div className="flex items-center gap-2">
+                <Button size="compact" variant="primary" onClick={() => { setConfirming(false); onRevoke(); }}>Confirmar revogação</Button>
+                <Button size="compact" onClick={() => setConfirming(false)}>Cancelar</Button>
+              </div>
+            ) : (
+              <Button size="compact" disabled={relay.clients?.length === 0} onClick={() => setConfirming(true)}>Revogar acessos</Button>
+            )}
+          </Row>
+        )}
         {relay.url && (
           <Row label="URL do conector" hint="Claude: Configurações > Conectores > Adicionar conector personalizado.">
             <code className="select-text text-sm text-fg">{relay.url}</code>
@@ -266,8 +323,8 @@ function ConnectionsPanel({ connections: c, busy, notice, onToggle, onRefresh }:
             </div>
           </Row>
         ))}
-        {notice && <p className="px-4 py-3 text-sm text-fg-muted">{notice}</p>}
       </Section>
+      {notice && <p role="status" className="px-4 py-3 text-sm text-fg-muted">{notice}</p>}
     </>
   );
 }

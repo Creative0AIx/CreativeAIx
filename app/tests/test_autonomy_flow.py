@@ -5,6 +5,40 @@ from core.web_read import literal_research_plan
 from desktop.controller_reply import step_reply
 
 
+class ArtifactReplyTests(unittest.TestCase):
+    def test_local_observer_answer_says_what_happened(self):
+        # Visto no app real ao abrir um site: a resposta inteira era "Pós-condição local conferida"
+        turn = {"say": "", "summary": ""}
+        step_reply(turn, {"action": "open_url", "success": True, "verified": True, "params": {},
+                          "result": "Opera: https://exemplo.test aberto.",
+                          "independent_check": {"method": "user_browser_page", "version": "effect-observer-v1",
+                                                "observed": "Pós-condição local conferida", "ok": True}}, "")
+        self.assertEqual(turn["say"], "Opera: https://exemplo.test aberto.")
+
+    def reply(self, action, method, observed, files, folder="", **params):
+        turn = {"say": "", "summary": ""}
+        step_reply(turn, {"action": action, "success": True, "verified": True, "params": params,
+                          "artifacts": {"files": files, "folder": folder},
+                          "independent_check": {"method": method, "observed": observed, "ok": True}}, "")
+        return turn["say"]
+
+    def test_delivery_says_what_was_made_not_how_it_was_checked(self):
+        # Respostas vistas no app real: "3/3 arquivos correspondem ao manifesto" e "Fluxo de Caixa"
+        sheet = self.reply("create_workbook", "workbook_reopen_requested_cells", "Fluxo de Caixa",
+                           ["C:/x/fluxo.xlsx"])
+        self.assertIn("Criei a planilha fluxo.xlsx", sheet)
+        edited = self.reply("edit_project", "project_manifest_sha256", "3/3 arquivos correspondem ao manifesto",
+                            ["C:/p/soma/a.py", "C:/p/soma/README.md"], "C:/p/soma", summary="Adicionei --json.")
+        self.assertTrue(edited.startswith("Adicionei --json. Alterei a.py, README.md na pasta soma"), edited)
+        self.assertNotIn("manifesto", edited)
+        self.assertIn("não foi executado", edited)
+
+    def test_other_checks_keep_their_own_observation(self):
+        said = self.reply("create_workbook", "workbook_requested_grades", "Notas solicitadas conferidas.",
+                          ["C:/x/notas.xlsx"])
+        self.assertEqual(said, "Notas solicitadas conferidas.")
+
+
 class Autonomy(unittest.TestCase):
     def test_open_only_and_compound(self):
         from core.chat_targets import desktop_plan

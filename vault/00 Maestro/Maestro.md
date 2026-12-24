@@ -43,3 +43,20 @@ aliases: [Orquestrador, Cérebro]
 
 > [!tip] Voz
 > Pedidos também podem ser falados (Ctrl+Alt+V). Ver [[Modo voz]].
+
+## Playbooks
+- [[Playbook - Dividir tarefa composta]]
+- [[Playbook - Continuar o mesmo trabalho]]
+- [[Playbook - Perguntar ou agir]]
+- [[Playbook - Consultar notas e diario]]
+- [[Playbook - Retomar trabalho interrompido]]
+
+## Conhecimento
+- [[Buscar informação no Creative AIx]]
+- [[Interpretar pedidos]]
+- [[Noções de arquitetura de agentes]]
+- [[Engenharia agêntica - Coordenação]]
+- [[Cenários de coordenação]]
+- [[Noções de planejamento de agentes]]
+- [[Cenários de teste - Maestro]]
+- [[Aprendizados - Maestro]]

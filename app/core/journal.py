@@ -17,6 +17,7 @@ confirmacao do pedido). Fica em <pessoal>/.cerebro/diario (pasta oculta: o Cereb
 """
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -35,6 +36,91 @@ FOLDERS = {"rotinas": "Rotinas", "notas": "Notas", "agentes": "Notas para os age
 DEFAULT_FOLDER = "notas"
 RECALL_SNIPPET = 420
 RECALL_MIN_SCORE = 0.12
+
+# "Você lembra da minha nota…", "queria falar sobre meu assunto": pedido de lembrar o que a PESSOA guardou
+_RECALL_ASK = re.compile(
+    r"^(?:(?:ei|oi|ola|entao|e|agora|e ai)[, ]+)?(?:"
+    r"(?:(?:voce|vc|tu)\s+)?(?:se\s+)?(?:ainda\s+)?(?:lembra|lembras|recorda|sabe|tem|acha|encontra|guardou)\s+(?:(?:de|do|da|dos|das)\s+)?"
+    # "você lembre/lembrou": só com o sujeito, para não virar lembrete ("lembre do meu aniversário")
+    r"|(?:voce|vc|tu)\s+(?:se\s+)?(?:ainda\s+)?(?:lembre|lembrou|lembrava)\s+(?:(?:de|do|da|dos|das)\s+)?"
+    r"|(?:eu\s+)?(?:vamos|quero|queria|gostaria de|podemos|preciso|bora)\s+(?:falar|conversar|rever|ver)\s+(?:um pouco\s+|mais\s+)?(?:(?:sobre|de|do|da)\s+)?"
+    r"|(?:(?:voce|vc|tu)\s+)?(?:consegue|pode|poderia)\s+(?:ler|ver|abrir|mostrar|achar|encontrar|buscar|procurar)\s+"
+    r"|(?:mostre|mostra|mostrar|leia|ler|veja|ve|ver|procure|procurar|busque|buscar|encontre|encontrar|achar|acha|abra|abrir)\s+"
+    r")(?:(?:o|a|os|as)\s+)?(?:meu|minha|meus|minhas)\s+(.+)$")
+_RECALL_NOUNS = {"assunto": "assuntos", "assuntos": "assuntos", "nota": "notas", "notas": "notas",
+                 "anotacao": "notas", "anotacoes": "notas", "rotina": "rotinas", "rotinas": "rotinas",
+                 "diario": "", "pensamento": "", "pensamentos": ""}
+# O mesmo pedido falando de outra fonte não é o Diário
+_ELSEWHERE = re.compile(r"\b(?:word|excel|bloco|planilha|arquivo|e-?mail|site|pdf|pasta|notion|drive)\b")
+# Depois de abrir uma nota: "vamos falar mais sobre ela"
+_BACK = re.compile(r"\b(?:ela|dela|nela|essa nota|essa anotacao|essa entrada|esse assunto|sobre isso|disso|nisso|"
+                   r"a nota|o assunto|falar mais|continuar falando)\b")
+_ORDINAL = {"primeiro": 0, "primeira": 0, "1": 0, "segundo": 1, "segunda": 1, "2": 1, "terceiro": 2,
+            "terceira": 2, "3": 2, "quarto": 3, "quarta": 3, "4": 3, "ultimo": -1, "ultima": -1}
+
+# Pedidos diretos ao Diário: listar, procurar, resumir e abrir. Respondidos no computador, sem modelo.
+_TYPOS = {"oque": "o que", "oq": "o que", "vc": "voce", "vcs": "voces", "q": "que", "pra": "para", "pro": "para o"}
+_PLACE = r"(diario|notas?|anotac(?:ao|oes)|rotinas?|assuntos?)"
+_MY = r"(?:(?:meu|minha|meus|minhas|todas as minhas|todos os meus|o meu|a minha|as minhas|os meus) )?"
+_IN = r"(?:no|na|nos|nas|em|dentro d[eoa]s?)"
+_WHEN = r"(hoje|ontem|anteontem|(?:nesta|essa|esta|na) semana)"
+_SAID = r"(?:falei|disse|escrevi|anotei|registrei|coloquei|guardei|pensei|tenho)"
+_FIND = r"(?:procure|procura|busque|busca|ache|acha|encontre|encontra|pesquise|pesquisa)"
+_WRITING = re.compile(r"\b(?:envie|envia|publique|apague|apaga|delete|edite|altere|exporte|salve|salva|crie|cria|criar|"
+                      r"anote|registre|escreva|adicione)\b")
+# A pessoa pediu que a IA leia: aí vale o fluxo com permissão, não a consulta local
+_ASKS_MODEL = re.compile(r"\b(?:com|pel[oa]|usando|via|para)\s+(?:o |a )?(?:claude|anthropic|chatgpt|gpt|openai|gemini|"
+                         r"deepseek|api|ia|inteligencia artificial|modelo)\b")
+_LIST = re.compile(
+    rf"^(?:(?:o que|quais) (?:que )?(?:eu )?(?:tem|tenho|ha|existe|esta|estao)(?: escrito| guardado| anotado| de)? {_IN} {_MY}{_PLACE}"
+    rf"|(?:quais|que) (?:sao )?(?:as |os )?{_MY}(notas|anotacoes|rotinas|assuntos|entradas)(?: (?:que )?(?:eu )?(?:tenho|tem|salvei))?(?: {_IN} {_MY}diario)?"
+    rf"|(?:liste|lista|listar|mostre|mostra|mostrar|veja|ver) {_MY}(diario|notas|anotacoes|rotinas|assuntos|entradas)"
+    rf")(?: (?:de |do )?{_WHEN})?$")
+_WROTE_WHEN = re.compile(rf"^o que (?:que )?(?:eu )?(?:anotei|escrevi|registrei) {_WHEN}(?: {_IN} {_MY}{_PLACE})?$")
+_SEARCH = (
+    re.compile(rf"^{_IN} {_MY}{_PLACE},? (?:o que|que) (?:que )?(?:eu )?(?:{_SAID}|tem|ha) (?:sobre |do |da |de )?{_MY}(?P<w>.+)$"),
+    re.compile(rf"^(?:o que|que) (?:que )?(?:eu )?(?:tem|ha) {_IN} {_MY}{_PLACE} sobre {_MY}(?P<w>.+)$"),
+    re.compile(rf"^(?:o que|que) (?:que )?(?:eu )?(?:falei|disse|pensei|coloquei|guardei|tenho) (?:{_IN} {_MY}{_PLACE} )sobre {_MY}(?P<w>.+)$"),
+    re.compile(rf"^(?:o que|que) (?:que )?(?:eu )?(?:escrevi|anotei|registrei) sobre {_MY}(?P<w>.+?)(?: {_IN} {_MY}{_PLACE})?$"),
+    re.compile(rf"^(?:o que|que) (?:que )?(?:eu )?(?:falei|disse|pensei|coloquei|guardei|tenho) sobre {_MY}(?P<w>.+?) {_IN} {_MY}{_PLACE}$"),
+    re.compile(rf"^(?:eu )?(?:tem|ha|existe|tenho) (?:alguma |uma |algo )?(?:nota|anotacao|entrada|coisa)?s? ?(?:{_IN} {_MY}{_PLACE} )?sobre {_MY}(?P<w>.+?)(?: {_IN} {_MY}{_PLACE})$"),
+    re.compile(rf"^(?:eu )?(?:tem|ha|existe|tenho) (?:alguma |uma )?(?:nota|anotacao|entrada)s? sobre {_MY}(?P<w>.+)$"),
+    re.compile(rf"^{_FIND} (?:por |sobre )?(?P<w>.+?) {_IN} {_MY}{_PLACE}$"),
+    re.compile(rf"^{_FIND} {_IN} {_MY}{_PLACE} (?:por |sobre |o que (?:tem|fala) sobre )?(?P<w>.+)$"),
+)
+_SUMMARY = re.compile(
+    rf"^(?:resuma|resume|resumir|faca um resumo (?:d[eoa]s? )?|me de um resumo (?:d[eoa]s? )?) ?{_MY}{_PLACE}(?: (?:de |do )?{_WHEN})?$")
+_OPEN = re.compile(r"^(?:abra|abre|abrir|leia|ler|mostre|mostra|mostrar|veja|ver)(?: me)? (?:(?:a|o) )?"
+                   r"(?:(?:nota|anotacao|entrada) )?(.+)$")
+# Continuação logo depois de uma consulta ao Diário
+_MORE_SEARCH = re.compile(rf"^e (?:o que (?:tem |eu {_SAID} )?)?sobre {_MY}(.+)$")
+_AGAIN = re.compile(r"^(?:e )?(?:(?:abra|abre|mostre|mostra|leia|ler|ve|veja) )?(?:ela|essa|essa nota|a nota|de novo|"
+                    r"novamente|o texto(?: (?:dela|todo|completo))?|o conteudo|mais detalhes|completo)$"
+                    r"|^(?:vamos |quero |queria )?falar (?:mais )?sobre (?:ela|essa nota|isso)$")
+_AGAIN_SUMMARY = re.compile(r"^(?:e )?(?:pode )?(?:resuma|resume|resumir)(?: (?:ela|essa|isso|essa nota))?$")
+_REST = re.compile(r"^(?:e )?(?:o que mais(?: tem)?|tem mais(?: alguma(?: coisa)?)?|quais (?:sao )?as outras|e as outras)$")
+
+# Pedido sobre UMA nota. Saudação, "você pode" e o que fazer com o texto não fazem parte do título.
+_POLITE = re.compile(r"^(?:(?:oi|ola|ei|entao|agora|e ai|bom dia|boa tarde|boa noite|por favor|por gentileza)[,!. ]+)+")
+_CAN = re.compile(r"^(?:(?:voce|vc) )?(?:pode|consegue|poderia|sabe) (?:me )?(?=(?:ler|le|abrir|mostrar|ver|resumir|dizer|falar|contar|procurar|buscar)\b)")
+_TAIL = re.compile(
+    r"(?:(?:\s*[,;.?!]\s*|\s+e\s+)(?:e\s+|depois\s+|ai\s+)?(?:(?:me\s+)?(?:diga|diz|dizer|fale|fala|falar|conte|conta|contar|"
+    r"mostre|mostra|explique|explica|resuma|resume|liste)\b|o que\b|qual\b).*"
+    r"|\s+o que (?:que )?(?:tem|esta|ta|diz|fala)\b.*"
+    r"|(?:\s*,)?\s+(?:por favor|por gentileza|pra mim|para mim|se possivel))$")
+_NOTE = r"(?:nota|anotacao|entrada)"
+# "minha nota sobre/de X" fala do assunto dela, não do título
+_ABOUT = re.compile(rf"\b(?:meu|minha) {_NOTE} (?:sobre|de|do|da) ")
+_NAMED = r"(?: (?:do|no) (?:meu )?diario)?(?: (?:chamad[ao]|intitulad[ao]|de nome|com o (?:titulo|nome)(?: de)?))?"
+_SEE = r"(?:leia|ler|le|abra|abre|abrir|mostre|mostra|mostrar|veja|ver|consulte|consultar|confira)"
+_ONE_NOTE = (
+    ("summary_title", re.compile(rf"^(?:resuma|resume|resumir|(?:faca|me de) um resumo d[ao])(?: me)? (?:(?:a|o) )?{_MY}{_NOTE}{_NAMED} (?P<w>.+)$")),
+    ("title", re.compile(rf"^(?:me )?{_SEE}(?: me)? (?:(?:a|o) )?{_MY}{_NOTE}{_NAMED} (?P<w>.+)$")),
+    ("title", re.compile(rf"^(?:(?:me )?(?:diga|diz|fale|fala|conte|conta|mostre|mostra)(?: me)? )?(?:o que (?:que )?(?:tem|esta|ta|diz|fala|ha)(?: (?:escrito|anotado|dentro))?|qual (?:e )?(?:o )?conteudo|sobre o que (?:e|fala|trata)) (?:n[ao]|d[ao]|em|dentro d[ao]) (?:(?:a|o) )?{_MY}{_NOTE}{_NAMED} (?P<w>.+)$")),
+    ("title", re.compile(rf"^o que (?:a )?{_MY}{_NOTE}{_NAMED} (?P<w>.+?) (?:diz|fala|contem|tem(?: (?:escrito|dentro))?)$")),
+)
+# Pedido de leitura dito de outro jeito: só vira consulta se citar o título inteiro de uma entrada
+_READ_INTENT = re.compile(r"\b(?:leia|ler|abra|abre|abrir|mostre|mostra|veja|resuma|resume|consulte|confira|o que (?:tem|esta|diz|fala|escrevi|anotei)|conteudo|sobre o que)\b")
 
 _ID = re.compile(r"^[a-f0-9]{12}$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -70,6 +156,10 @@ def derive(title: str, body: str, tags: list[str]) -> dict:
     first = next((l.strip() for l in (body or "").splitlines() if l.strip()), "")
     summary = (title.strip() + (" — " if title.strip() and first else "") + first)[:200]
     return {"priorities": priorities[:20], "tasks": tasks[:40], "tags": all_tags, "summary": summary}
+
+
+def _stems(text: str) -> set[str]:
+    return {word.removesuffix("s") if len(word) > 4 else word for word in tokens(text)}
 
 
 def _paragraphs(body: str) -> list[str]:
@@ -329,18 +419,94 @@ class Journal:
         return best
 
     @staticmethod
+    def said(task) -> str:
+        """A fala sem acento, sem pontuação nas pontas e com as abreviações comuns por extenso."""
+        n = " ".join(_fold(task).split()).strip(" .!?")
+        return " ".join(_TYPOS.get(word, word) for word in n.split())
+
+    @staticmethod
+    def asks_model(task) -> bool:
+        return bool(_ASKS_MODEL.search(Journal.said(task)))
+
+    @staticmethod
+    def open_words(task) -> str:
+        """O que vem depois de "abra/leia": só vira Diário se for o título exato de uma entrada."""
+        n = Journal._plain(Journal.said(task))
+        match = _OPEN.match(n)
+        if not match or _WRITING.search(n) or _ELSEWHERE.search(n) or _ASKS_MODEL.search(n):
+            return ""
+        return Journal._words(match[1])
+
+    @staticmethod
+    def _plain(n: str) -> str:
+        return _CAN.sub("", _POLITE.sub("", n))
+
+    @staticmethod
+    def _words(text: str) -> str:
+        """Só o nome ou assunto pedido: sem "e me diga o que tem dentro", "por favor" ou aspas."""
+        clean = _TAIL.sub("", text or "").strip(' ,.:;!?"\'\u201c\u201d')
+        return clean or (text or "").strip(' ,.:;!?"\'\u201c\u201d')
+
+    @staticmethod
+    def _one_note(n: str):
+        for kind, pattern in _ONE_NOTE:
+            match = pattern.match(n)
+            if match:
+                words = Journal._words(match["w"])
+                if words and not re.match(r"(?:de |do |da )?(?:hoje|ontem|anteontem|dia\b|semana\b)", words) \
+                        and not re.search(r"[/\\:]", words):
+                    return kind, words
+        return None
+
+    @staticmethod
+    def _direct(n: str):
+        """Listar, procurar ou resumir, dito sem rodeio."""
+        def place(*groups) -> str:
+            noun = next((g for g in groups if g), "")
+            return "rotinas" if noun.startswith("rotina") else "assuntos" if noun.startswith("assunto") else ""
+
+        match = _LIST.match(n)
+        if match:
+            return "list", (place(*match.groups()[:-1]), match.groups()[-1] or "")
+        match = _WROTE_WHEN.match(n)
+        if match:
+            return "list", (place(match[2]), match[1])
+        match = _SUMMARY.match(n)
+        if match:
+            return "summary", (place(match[1]), match[2] or "")
+        nouns = re.compile(rf"^{_PLACE}$")
+        for pattern in _SEARCH:
+            match = pattern.match(n)
+            if match:
+                words = next((g for g in match.groups() if g and not nouns.match(g)), "")
+                if words and not _ELSEWHERE.search(words):
+                    return "search", words.strip(' ,:"\'\u201c\u201d')
+        return None
+
+    @staticmethod
     def local_request(task):
-        n = _fold(task).strip(" .!?")
-        if re.search(r"\b(?:envie|publique|apague|edite|altere|exporte|salve|crie)\b", n):
+        n = Journal._plain(Journal.said(task))
+        if _WRITING.search(n) or _ASKS_MODEL.search(n):
             return None
+        direct = None if _ELSEWHERE.search(n) else Journal._direct(n) or Journal._one_note(n)
+        if direct and not (direct[0] == "title" and _ABOUT.search(n) and _RECALL_ASK.match(n)):
+            return direct
         if re.fullmatch(r"(?:leia|mostre|consulte)(?: novamente)? (?:a )?mesma nota(?: do diario)?(?: novamente)?", n):
             return "reference", ""
-        title = re.fullmatch(r"(?:leia|ler|mostre|consulte) (?:a )?nota (?:chamada |intitulada )?(.+)", n)
-        if title and not re.search(r"\b(?:diario|hoje|ontem|dia)\b|[/\\:]", title[1]):
-            return "title", title[1].strip('"\u201c\u201d')
         if (re.match(r"^(?:(?:voce )?(?:pode|consegue|poderia) )?(?:leia|ler|mostre|qual|o que|me diga|consulte)\b", n)
                 and re.search(r"\b(?:diario|nota do dia)\b", n)):
             return "query", n
+        ask = _RECALL_ASK.match(n)
+        if ask and len(n.split()) <= 24 and not _ELSEWHERE.search(n):
+            clause = re.split(r"[?.!;]|,\s*(?=(?:queria|quero|vamos|pra|para)\b)", ask[1])[0]
+            noun, _, rest = clause.strip().partition(" ")
+            noun = noun.strip(",:")
+            if noun in _RECALL_NOUNS:
+                words = re.sub(r"^[\s,:\-]*(?:(?:chamad[ao]|intitulad[ao]|sobre|de|do|da)\s+(?:(?:o|a|os|as)\s+)?)?", "", rest)
+                words = "" if re.match(r"(?:e\s+)?(?:me\s+)?(?:diga|diz|fale|fala|conte|conta|o que)\b", words) else Journal._words(words)
+                return "recall", (_RECALL_NOUNS[noun], words.strip(' ,:\'"\u201c\u201d'))
+        if not _ELSEWHERE.search(n) and _READ_INTENT.search(n) and re.search(rf"\b{_PLACE}\b", n):
+            return "mention", n
         return None
 
     @staticmethod
@@ -368,9 +534,204 @@ class Journal:
                 return False
         return True
 
-    def local_result(self, task, reference=()):
+    def _authorized(self) -> list[dict]:
+        return [e for e in self._entries() if not e.get("private")]
+
+    def recall_matches(self, folder: str, words: str) -> list[dict]:
+        """Entradas autorizadas que respondem a "minha nota X": título antes de texto, pasta citada antes das outras."""
+        entries = self._authorized()
+        pool = [e for e in entries if folder and (e.get("folder") or DEFAULT_FOLDER) == folder]
+        want = _stems(words)
+        if not want:
+            return pool if folder else entries
+        exact = [e for e in entries if _fold(e.get("title", "")).strip() == words]
+        if exact:
+            return exact
+        title = lambda e: _stems(e.get("title", ""))
+        both = lambda e: _stems(f"{e.get('title', '')} {e.get('body', '')}")
+        for view in (title, both):
+            for group in (pool, entries):
+                found = [e for e in group if want <= view(e)]
+                if found:
+                    return found
+        return []
+
+    def _choice(self, task: str, reference) -> Optional[dict]:
+        """Depois de "qual delas?": o título (ou "a segunda") escolhe entre as listadas."""
+        if len(reference) < 2 or not self.verify_local_receipt(reference):
+            return None
+        said = re.sub(r"[^\w\s]", " ", _fold(task))
+        words = [w for w in said.split() if w not in {"a", "o", "as", "os", "da", "do", "de", "sobre", "essa", "esse",
+                                                      "nota", "assunto", "quero", "ler", "ver", "abre", "abra", "e"}]
+        if not words or len(said.split()) > 10:
+            return None
+        listed = [self.get(ref["id"]) for ref in reference]
+        if len(words) == 1 and words[0] in _ORDINAL:
+            index = _ORDINAL[words[0]]
+            return listed[index] if -len(listed) <= index < len(listed) else None
+        want = _stems(" ".join(words))
+        found = [e for e in listed if want and want <= _stems(e.get("title", ""))]
+        return found[0] if len(found) == 1 else None
+
+    def referenced(self, said: str, reference) -> Optional[tuple[dict, Path]]:
+        """A única nota recém-consultada que a mensagem cita ("vamos falar mais sobre ela")."""
+        if len(reference) != 1 or not _BACK.search(_fold(said)) or not self.verify_local_receipt(reference):
+            return None
+        return self.get(reference[0]["id"]), self._file(reference[0]["id"])
+
+    def titled(self, words: str) -> list[dict]:
+        """Entradas autorizadas com exatamente este título (sem acento nem caixa)."""
+        want = _fold(words).strip(' .!?"\'')
+        return [e for e in self._authorized() if want and _fold(e.get("title", "")).strip(' .!?"\'') == want]
+
+    def _follow(self, task: str, reference):
+        """"e sobre o futuro?", "abra ela", "o que mais?": continuação de uma consulta, também sem modelo."""
+        n = self.said(task)
+        if _WRITING.search(n) or _ASKS_MODEL.search(n) or _ELSEWHERE.search(n):
+            return None
+        match = _MORE_SEARCH.match(n)
+        if match:
+            return "search", match[1]
+        if _REST.match(n):
+            return "list", ("", "")
+        if len(reference) == 1 and _AGAIN.match(n):
+            return "reference", ""
+        if len(reference) == 1 and _AGAIN_SUMMARY.match(n):
+            return "summary_reference", ""
+        return None
+
+    @staticmethod
+    def _day_range(when: str) -> tuple[str, str]:
+        today = date.today()
+        if when.endswith("semana"):
+            return (today - timedelta(days=today.weekday())).isoformat(), today.isoformat()
+        day = today - timedelta(days={"ontem": 1, "anteontem": 2}.get(when, 0))
+        return day.isoformat(), day.isoformat()
+
+    @staticmethod
+    def _label(entry: dict) -> str:
+        day = str(entry.get("date", ""))
+        day = "/".join(reversed(day.split("-"))) if _DATE.match(day) else day
+        return (f"**{entry.get('title') or 'Sem título'}** · "
+                f"{FOLDERS.get(entry.get('folder') or DEFAULT_FOLDER, 'Notas')} · {day}")
+
+    def _pending(self, entries: list[dict]) -> str:
+        rows = []
+        for e in entries:
+            d = e.get("derived") or {}
+            rows += [f"• {t['text']} ({e.get('title') or 'Sem título'})" for t in d.get("tasks", []) if not t.get("done")]
+            rows += [f"• Prioridade: {p} ({e.get('title') or 'Sem título'})" for p in d.get("priorities", [])]
+        return ("\n\n**Em aberto**\n\n" + "\n".join(rows[:10])) if rows else ""
+
+    _LOCAL_NOTE = "\n\n_Lido só no seu computador; nada foi enviado a um modelo._"
+
+    def _listing(self, folder: str, when: str) -> tuple[bool, str, tuple]:
+        entries = self._authorized()
+        if folder:
+            entries = [e for e in entries if (e.get("folder") or DEFAULT_FOLDER) == folder]
+        if when:
+            start, end = self._day_range(when)
+            entries = [e for e in entries if start <= str(e.get("date", "")) <= end]
+        where = f"em {FOLDERS[folder]}" if folder else "no seu Diário"
+        period = {"": "", "hoje": " de hoje", "ontem": " de ontem", "anteontem": " de anteontem"}.get(when, " desta semana")
+        if not entries:
+            return True, f"Não há entradas{period} {where}." + self._LOCAL_NOTE, ()
+        entries = sorted(entries, key=lambda e: (str(e.get("date", "")), e.get("updated", 0)), reverse=True)
+        shown = entries[:15]
+        plural = "entrada" if len(entries) == 1 else "entradas"
+        lines = [f"{n}. {self._label(e)}" for n, e in enumerate(shown, 1)]
+        more = f"\n… e mais {len(entries) - len(shown)}." if len(entries) > len(shown) else ""
+        text = (f"Há **{len(entries)} {plural}**{period} {where}:\n\n" + "\n".join(lines) + more + self._pending(shown)
+                + '\n\nPeça "abra a primeira" ou o título para ler.' + self._LOCAL_NOTE)
+        return True, text, tuple(self._entry_receipt(e) for e in shown[:8])
+
+    def match_titles(self, words: str) -> list[dict]:
+        """Entradas cujo título responde ao que foi dito: igual, inteiro dentro da frase, com todas as
+        palavras, ou com um erro de digitação. Nunca as privadas."""
+        plain = lambda text: " ".join(re.findall(r"[a-z0-9]+", _fold(text)))
+        want = plain(words)
+        entries = [(plain(e.get("title", "")), e) for e in self._authorized()]
+        if not want:
+            return []
+        found = [e for title, e in entries if title == want]
+        if not found:
+            inside = [(title, e) for title, e in entries if len(title) >= 4 and f" {title} " in f" {want} "]
+            longest = max((len(title) for title, _ in inside), default=0)
+            found = [e for title, e in inside if len(title) == longest]
+        if not found:
+            stems = _stems(want)
+            found = [e for title, e in entries if stems and stems <= _stems(title)]
+        if not found:
+            close = difflib.get_close_matches(want, [title for title, _ in entries if title], n=3, cutoff=0.84)
+            found = [e for title, e in entries if title in close]
+        return found
+
+    def _find(self, words: str) -> list[dict]:
+        want = _stems(words) - {"minha", "meu", "nota", "diario", "sobre", "entrada"}
+        if not want:
+            return []
+        scored = []
+        for e in self._authorized():
+            head = _stems(f"{e.get('title', '')} {' '.join((e.get('derived') or {}).get('tags', []))}")
+            have = head | _stems(e.get("body", ""))
+            hit = want & have
+            # erro de digitação de quem escreveu a nota ou de quem pergunta ("iremao" x "irmao")
+            near = {w for w in want - hit if len(w) >= 5 and difflib.get_close_matches(w, have, n=1, cutoff=0.8)}
+            if not hit and not near:
+                continue
+            score = (len(hit) + 0.7 * len(near)) / len(want) * 2 + len(want & head)
+            scored.append((score, str(e.get("date", "")), e))
+        best = max((row[0] for row in scored), default=0)
+        scored = [row for row in scored if row[0] >= best / 2]
+        return [row[2] for row in sorted(scored, key=lambda row: (row[0], row[1]), reverse=True)]
+
+    def _excerpt(self, entry: dict, words: str) -> str:
+        body = entry.get("body", "").strip()
+        if len(body) > 900:
+            want = _stems(words)
+            hits = [p for p in _paragraphs(body) if want & _stems(p)] or _paragraphs(body)
+            body = "\n\n".join(hits[:2])[:900] + " …"
+        return "\n".join("> " + line for line in body.splitlines()) if body else "> (sem texto)"
+
+    def _search(self, words: str) -> tuple[bool, str, tuple]:
+        found = self._find(words)
+        if not found:
+            rest = [f"• {e.get('title') or 'Sem título'}" for e in self._authorized()[:8]]
+            have = ("\n\nO que há no Diário:\n\n" + "\n".join(rest)) if rest else ""
+            return True, f"Não encontrei nada sobre “{words}” no seu Diário.{have}" + self._LOCAL_NOTE, ()
+        shown = found[:5]
+        head = (f"Encontrei isto sobre “{words}”:" if len(shown) == 1
+                else f"Encontrei **{len(found)} entradas** sobre “{words}”:")
+        blocks = [f"{self._label(e)}\n\n{self._excerpt(e, words)}" for e in shown]
+        return True, head + "\n\n" + "\n\n".join(blocks) + self._LOCAL_NOTE, tuple(self._entry_receipt(e) for e in shown)
+
+    def _summary(self, entries: list[dict]) -> tuple[bool, str, tuple]:
+        if not entries:
+            return True, "Não há entradas para resumir." + self._LOCAL_NOTE, ()
+        rows = []
+        for e in entries[:12]:
+            sentences = re.split(r"(?<=[.!?])\s+", " ".join(e.get("body", "").split()))
+            rows.append(f"• {self._label(e)}: {sentences[0][:220] if sentences and sentences[0] else '(sem texto)'}")
+        text = ("Resumo pelo próprio texto (primeira frase de cada entrada, tarefas e prioridades):\n\n" + "\n".join(rows)
+                + self._pending(entries[:12])
+                + '\n\nPara uma análise escrita pela IA, peça "analise com a IA"; aí o app pede sua permissão.'
+                + self._LOCAL_NOTE)
+        return True, text, tuple(self._entry_receipt(e) for e in entries[:8])
+
+    def local_result(self, task, reference=(), follow=False):
         """Local-only result and versioned proof. The proof never contains the note body."""
         request = self.local_request(task)
+        chosen = None
+        if request is None and self.available and self.config()["use_in_brain"]:
+            chosen = self._choice(task, reference)
+            if chosen is None and follow:
+                request = self._follow(task, reference)
+            if chosen is None and request is None:
+                words = self.open_words(task)
+                found = self.titled(words) if words else []
+                chosen = found[0] if len(found) == 1 else None
+            if chosen is not None:
+                request = "chosen", ""
         if request is None:
             return None
         if not self.available:
@@ -378,17 +739,55 @@ class Journal:
         if not self.config()["use_in_brain"]:
             return False, "A opção Usar na Conversa do diário está desativada.", ()
         kind, key = request
-        if kind == "reference":
+        if kind == "list":
+            return self._listing(*key)
+        if kind == "search":
+            return self._search(key)
+        if kind == "summary":
+            folder, when = key
+            entries = [e for e in self._authorized() if not folder or (e.get("folder") or DEFAULT_FOLDER) == folder]
+            if when:
+                start, end = self._day_range(when)
+                entries = [e for e in entries if start <= str(e.get("date", "")) <= end]
+            return self._summary(entries)
+        if kind == "summary_reference":
+            if not self.verify_local_receipt(reference):
+                return False, "A nota anterior não está mais confirmada. Informe o título ou a data da nota.", ()
+            return self._summary([self.get(ref["id"]) for ref in reference])
+        if kind == "chosen":
+            entries = [chosen]
+        elif kind == "recall":
+            folder, words = key
+            entries = self.recall_matches(folder, words) or (self.match_titles(words) if words else [])
+            if len(entries) != 1:
+                return self._recall_list(folder, words, entries)
+        elif kind == "reference":
             if not self.verify_local_receipt(reference):
                 return False, "A nota anterior não está mais confirmada. Informe o título ou a data da nota.", ()
             entries = [self.get(ref["id"]) for ref in reference]
-        elif kind == "title":
-            entries = [e for e in self._entries() if not e.get("private") and _fold(e.get("title", "")).strip() == key]
+        elif kind in ("title", "summary_title"):
+            entries = self.match_titles(key)
+            if not entries:
+                # "minha nota sobre o futuro" não é um título: procura pelo conteúdo
+                topic = re.sub(r"^(?:sobre|de|do|da)\s+(?:(?:o|a|os|as)\s+)?", "", key)
+                return self._search(topic) if self._find(topic) else self._recall_list("", topic, [])
+            if len(entries) > 1:
+                return self._recall_list("", key, entries)
+            if kind == "summary_title":
+                return self._summary(entries)
+        elif kind == "mention":
+            entries = self.match_titles(key)
+            if len(entries) != 1:
+                return None                 # não citou uma entrada: é assunto da conversa
         else:
             hits = self.recall(task, k=6)
             entries = [self.get(hit["id"]) for hit in hits]
             if any(not e or e.get("version") != hit["version"] for e, hit in zip(entries, hits)):
                 return False, "Uma entrada mudou durante a consulta. Tente novamente.", ()
+        return self._read(entries)
+
+    def _read(self, entries: list[dict]) -> tuple[bool, str, tuple]:
+        """O texto de UMA entrada autorizada, com a prova de versão dela."""
         if not entries:
             return False, "Não encontrei uma entrada autorizada correspondente no diário integrado.", ()
         if len(entries) != 1:
@@ -401,9 +800,78 @@ class Journal:
         text = "\n\n".join(f"**{e.get('title') or 'Sem título'}** ({e.get('date')})\n\n{e.get('body', '')}" for e in entries)
         return True, text, refs
 
+    def _recall_list(self, folder: str, words: str, found: list[dict]):
+        """Nada ou várias: diz o que há e pergunta, sem escolher sozinho. Só títulos, nunca privadas."""
+        place = FOLDERS.get(folder, "no diário")
+        shown = found or self.recall_matches(folder, "") or self._authorized()
+        if not shown:
+            return True, "Ainda não há entradas que eu possa consultar no seu diário.", ()
+        lines = [f"• {e.get('title') or 'Sem título'} ({e.get('date')})" for e in shown[:8]]
+        where = f"em {place}" if folder else place
+        if found:
+            head = f"Encontrei {len(found)} entradas {where} que podem ser essa. Qual delas?"
+        elif words:
+            head = f"Não encontrei “{words}” {where}. As entradas que posso consultar são:"
+        else:
+            head = f"Não há entradas {where}. No restante do diário há:"
+        if len(shown) > 8:
+            lines.append(f"… e mais {len(shown) - 8}.")
+        return True, head + "\n\n" + "\n".join(lines), tuple(self._entry_receipt(e) for e in shown[:8])
+
+    def answer_request(self, kind: str, term: str):
+        """Pedido que a conversa entendeu e o app responde: o modelo não recebe título nem texto."""
+        term = (term or "").strip()
+        if not self.available:
+            return False, "O diário integrado está indisponível.", ()
+        if not self.config()["use_in_brain"]:
+            return False, "A opção Usar na Conversa do diário está desativada.", ()
+        if kind == "abrir":
+            found = self.titled(term)
+            if len(found) == 1:      # título conferido: não reler como frase ("Ideias para o site" é nome de nota)
+                return self._read(found)
+        if kind == "resumir":
+            return self._summary(self._find(term) if term else self._authorized())
+        return self._search(term) if term else self._listing("", "")
+
     def local_answer(self, task: str):
         result = self.local_result(task)
         return result[:2] if result else None
+
+    # ── Ferramentas da conversa (agents/chat_agent.py) ──────────────
+    def shared(self) -> list[dict]:
+        """O que o agente pode consultar: nunca as privadas; com "Usar na Conversa" desligado, só a pasta
+        "Notas para os agentes". Lido do disco a cada chamada: nota criada, editada ou apagada vale na hora."""
+        if not self.available:
+            return []
+        everything = self.config()["use_in_brain"]
+        return [e for e in self._authorized()
+                if everything or (e.get("folder") or DEFAULT_FOLDER) == "agentes"]
+
+    def search_for_agent(self, query: str, limit: int = 8) -> dict:
+        """Títulos, datas e pastas (nunca o texto) das entradas que batem; sem nenhuma, as mais recentes, para o
+        modelo perguntar qual é em vez de concluir que não existe."""
+        entries = self.shared()
+        want = _stems(query) - {"minha", "meu", "nota", "diario", "sobre", "entrada"}
+        scored = []
+        for e in entries:
+            head = _stems(f"{e.get('title', '')} {' '.join((e.get('derived') or {}).get('tags', []))} "
+                          f"{FOLDERS.get(e.get('folder') or DEFAULT_FOLDER, '')}")
+            body = _stems(e.get("body", ""))
+            score = 2 * len(want & head) + len(want & body)
+            if score:
+                scored.append((score, e))
+        scored.sort(key=lambda row: row[0], reverse=True)
+        matched = [e for _, e in scored]
+        shown = (matched or entries)[:limit]
+        return {"integracao_ligada": self.config()["use_in_brain"], "bateu_com_a_busca": bool(matched),
+                "total_disponivel": len(entries),
+                "entradas": [{"id": e["id"], "titulo": e.get("title") or "Sem título", "data": e.get("date", ""),
+                              "pasta": FOLDERS.get(e.get("folder") or DEFAULT_FOLDER, "Notas"),
+                              "versao": e.get("version", 1)} for e in shown]}
+
+    def entry_for_agent(self, entry_id: str) -> Optional[tuple[dict, Path]]:
+        entry = next((e for e in self.shared() if e["id"] == entry_id), None)
+        return (entry, self._file(entry_id)) if entry else None
 
     def context_block(self, task: str, compact: bool = False, *, model=None) -> tuple[str, list[str]]:
         hits = self.recall(task, k=2 if compact else 3)

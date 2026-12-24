@@ -5,6 +5,28 @@ const ev = (name: string, payload: unknown, now = 1000): TaskAction => ({ type: 
 const run = (actions: TaskAction[], from: TaskState = initialTaskState) => actions.reduce(taskReducer, from);
 
 describe("taskReducer", () => {
+  it("segue em andamento quando o Maestro volta depois de agir, sem sobrescrever os passos", () => {
+    const ev = (name: string, payload: unknown): TaskAction => ({ type: "event", name, payload, now: 2 });
+    let s = run([
+      { type: "start", text: "organiza isso", dryRun: false, now: 1 },
+      ev("phaseChanged", { run_id: 4, msg: "Entendendo" }),
+      ev("stepStart", { run_id: 4, step: 1, desc: "abrir o editor" }),
+      ev("stepDone", { run_id: 4, step: 1, ok: false, desc: "abrir o editor", result: "não abriu" }),
+      ev("errorRaised", { run_id: 4, msg: "Não deu certo" }),
+    ]);
+    expect(s.status).toBe("failed");
+    s = run([
+      ev("phaseChanged", { run_id: 4, phase: "follow_up", msg: "Conferindo o resultado..." }),
+      ev("stepStart", { run_id: 4, step: 1, desc: "abrir o bloco de notas" }),
+      ev("stepDone", { run_id: 4, step: 1, ok: true, desc: "abrir o bloco de notas" }),
+    ], s);
+    expect([s.status, s.errorMsg, s.busy]).toEqual(["running", "", true]);
+    expect(s.steps.map((x) => [x.n, x.state])).toEqual([[1, "fail"], [2, "ok"]]);
+    s = run([ev("answerReady", { run_id: 4, msg: "Abri no bloco de notas." }),
+             ev("executionFinished", { run_id: 4, success: true })], s);
+    expect([s.status, s.busy, s.reportSummary]).toEqual(["done", false, "Abri no bloco de notas."]);
+  });
+
   it("encerra a aprovação expirada sem deixar a tarefa falha esperando aprovação", () => {
     const waiting = run([
       { type: "start", text: "leia o link", dryRun: false, now: 1 },
@@ -326,5 +348,42 @@ describe("taskReducer", () => {
     });
     expect(s.turns.map((t) => t.status)).toEqual(["done", "failed"]);
     expect(s.status).toBe("idle");
+  });
+
+  it("não chama de falha o que só não foi confirmado, e encerra o passo que ficou girando", () => {
+    const s = run([
+      { type: "start", text: "escreva no documento", dryRun: false, now: 1 },
+      ev("phaseChanged", { run_id: 3 }),
+      ev("stepStart", { run_id: 3, step: 1, desc: "focar o editor" }),
+      ev("stepDone", { run_id: 3, step: 1, ok: true }),
+      ev("stepStart", { run_id: 3, step: 2, desc: "escrever" }),
+      ev("errorRaised", { run_id: 3, msg: "Não consegui reler o documento." }),
+      ev("executionFinished", { run_id: 3, success: false, result_state: "incerto" }),
+    ]);
+    expect([s.status, s.phaseMsg, s.errorMsg]).toEqual(["uncertain", "Não confirmado", "Não consegui reler o documento."]);
+    expect(s.steps.map((x) => x.state)).toEqual(["ok", "warn"]);
+  });
+
+  it("o estado do núcleo vale também pelo histórico, sem apagar uma pergunta já feita", () => {
+    const start: TaskAction[] = [{ type: "start", text: "faz", dryRun: false, now: 1 }, ev("phaseChanged", { run_id: 5 })];
+    const partial = run([...start, ev("historyChanged", { entry: { run_id: 5, success: false, result_state: "parcial", error: "O segundo arquivo não saiu." } })]);
+    expect([partial.status, partial.errorMsg]).toEqual(["partial", "O segundo arquivo não saiu."]);
+    const asked = run([...start,
+      ev("errorRaised", { run_id: 5, kind: "clarification", msg: "Qual pasta?" }),
+      ev("executionFinished", { run_id: 5, success: false, result_state: "falhou" })]);
+    expect([asked.status, asked.question]).toEqual(["clarify", "Qual pasta?"]);
+  });
+
+  it("tira o símbolo repetido do resultado do passo e reabre conversa com o estado salvo", () => {
+    const s = run([
+      { type: "start", text: "faz", dryRun: false, now: 1 },
+      ev("phaseChanged", { run_id: 6 }),
+      ev("stepDone", { run_id: 6, step: 1, desc: "escrever", ok: false, result: "⛔ A aba ativa mudou." }),
+    ]);
+    expect(s.steps[0]!.result).toBe("A aba ativa mudou.");
+    const reopened = taskReducer(initialTaskState, {
+      type: "showConversation", turns: [{ said: "faz", success: false, state: "incerto" }],
+    });
+    expect(reopened.turns[0]!.status).toBe("uncertain");
   });
 });

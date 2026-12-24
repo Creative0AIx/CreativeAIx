@@ -280,18 +280,32 @@ def continue_steps(cont: dict, task_text: str, params: dict) -> list:
         return [{"step": 1, "action": "focus_window", "params": {"hwnd": cont.get("hwnd"), "title": title},
                  "description": f"Trazer {title[:40]} para a frente", "agent": "DESKTOP"}]
     editor = key in TEXT_EDITORS or "bloco de notas" in title.lower() or "word" in title.lower()
+    notepad = key in ("notepad", "bloco de notas") or "bloco de notas" in title.lower()
+    if editor and not text and cont.get("hwnd"):
+        from core.chat_targets import blank_document_request
+        blank = blank_document_request(task_text)
+        if blank is not None:
+            # Sem modelo e com prova: o motor cria a aba, confere que as anteriores continuam e vincula a nova
+            return [{"step": 1, "action": "focus_window", "params": {"hwnd": cont.get("hwnd"), "title": title},
+                     "description": f"Voltar para {title[:40]}", "agent": "DESKTOP"},
+                    {"step": 2, "action": "blank_document",
+                     "params": {"app": "notepad" if notepad else "word", "require_target": True,
+                                "require_new": blank["new"]},
+                     "description": "Abrir um documento em branco", "agent": "DESKTOP"}]
     if not (text and editor):
         return [{"step": 1, "action": "app_task",
                  "params": {"goal": task_text, "hwnd": cont.get("hwnd"), "title": title},
                  "description": f"Continuar em {title[:30]}: {task_text[:50]}", "agent": "DESKTOP"}]
     if cont.get("last_text"):
         text = "\n\n" + text          # continua abaixo do que ja foi escrito
+    typing = {"window_title": title, "hwnd": cont.get("hwnd"), "text": text,
+              "expect_title": title, "tab_identity": cont.get("tab_identity")}
+    if notepad and cont.get("tab_identity"):
+        typing["verify_literal"] = True       # o Bloco de Notas deixa reler o documento: confere o que entrou
     return [{"step": 1, "action": "focus_window",
              "params": {"hwnd": cont.get("hwnd"), "title": title},
              "description": f"Voltar para {title[:40]}", "agent": "DESKTOP"},
-            {"step": 2, "action": "app_type",
-             "params": {"window_title": title, "hwnd": cont.get("hwnd"), "text": text,
-                        "expect_title": title, "tab_identity": cont.get("tab_identity")},
+            {"step": 2, "action": "app_type", "params": typing,
              "description": "Digitar", "agent": "DESKTOP"}]
 
 
@@ -405,6 +419,10 @@ class DesktopAgent:
         if browser_plan(task_text):
             return {"agent": "DESKTOP", "steps": [{"step": 1, "agent": "DESKTOP", "action": "app_search",
                     "params": {"name": "navegador padrão"}, "description": "Abrir navegador padrão"}]}
+        if params.get("app_id"):
+            name = str(params.get("app_name") or "")
+            return {"agent": "DESKTOP", "steps": [{"step": 1, "agent": "DESKTOP", "action": "app_search",
+                    "params": {"name": name, "app_id": str(params["app_id"])}, "description": f"Abrir {name}"}]}
         if params.get("vault"):
             return {"steps": vault_steps(params["vault"]), "agent": "DESKTOP"}
         if isinstance(params.get("existing"), dict):

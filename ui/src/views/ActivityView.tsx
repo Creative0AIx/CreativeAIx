@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, EmptyState, GlassPanel, Skeleton, StatusDot } from "../components/ui";
-import { AgentAvatar } from "../components/agents";
-import { agentLabel } from "../lib/agents";
 import { core } from "../lib/host";
 import { fmtCost, fmtDuration, fmtTokens } from "../lib/taskStore";
 import { useCoreEvent } from "../lib/useCore";
@@ -88,10 +86,7 @@ export function ActivityView({ onAnswer }: { onAnswer?: () => void }) {
               <Figure label="Chamadas" value={String(s.usage.calls)} />
               <Figure label="Tokens" value={fmtTokens(s.usage.tokens)} />
             </div>
-            <div className="grid gap-6 md:grid-cols-[3fr_2fr]">
-              <DailyBars daily={s.usage.daily} />
-              <AgentBars segments={s.usage.segments} />
-            </div>
+            <DailyBars daily={s.usage.daily} />
             <p className="mt-4 text-xs text-fg-subtle">
               Tarefas: pedidos executados no mês (simulações não contam). % ok: concluídos sem erro. Custo estimado pelo uso de tokens.
             </p>
@@ -113,14 +108,6 @@ export function ActivityView({ onAnswer }: { onAnswer?: () => void }) {
                     <span className="w-11 text-xs tabular-nums text-fg-subtle">{t.time}</span>
                     <StatusDot status={t.ok ? "ok" : "failed"} size={14} />
                     <span className="min-w-0 flex-1 truncate text-md text-fg">{t.task}</span>
-                    <span className="hidden items-center gap-2 text-xs text-fg-subtle sm:inline-flex">
-                      {t.agents.map((ag) => (
-                        <span key={ag} className="inline-flex items-center gap-1">
-                          <AgentAvatar agent={ag} size={24} decorative />
-                          <span>{agentLabel(ag)}</span>
-                        </span>
-                      ))}
-                    </span>
                     <span className="w-14 text-right text-xs tabular-nums text-fg-muted">{fmtDuration(t.duration_ms)}</span>
                   </li>
                 ))}
@@ -185,36 +172,6 @@ function DailyBars({ daily }: { daily: Summary["usage"]["daily"] }) {
           ))}
         </tbody>
       </table>
-    </figure>
-  );
-}
-
-/** Custo por agente: barras horizontais rotuladas (identidade pelo nome, nao pela cor). */
-function AgentBars({ segments }: { segments: Summary["usage"]["segments"] }) {
-  return (
-    <figure>
-      <figcaption className="mb-3 text-xs text-fg-muted">Custo por agente</figcaption>
-      {segments.length === 0 ? (
-        <p className="text-sm text-fg-muted">Sem custo registrado no mês.</p>
-      ) : (
-        <ul className="space-y-2.5">
-          {segments.map((sg) => (
-            <li key={sg.agent} title={`${agentLabel(sg.agent)}: ${fmtCost(sg.cost)} (${Math.round(sg.share * 100)}%)`}>
-              <div className="mb-1 flex justify-between text-sm">
-                <span className="flex items-center gap-2 text-fg">
-                  <AgentAvatar agent={sg.agent} size={24} decorative /> {agentLabel(sg.agent)}
-                </span>
-                <span className="tabular-nums text-fg-muted">
-                  {fmtCost(sg.cost)} · {Math.round(sg.share * 100)}%
-                </span>
-              </div>
-              <div className="h-1.5 rounded-full bg-chip">
-                <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(2, sg.share * 100)}%` }} />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
     </figure>
   );
 }

@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -128,6 +129,85 @@ class McpClientTests(unittest.TestCase):
         other.register('large', str(self.script), approved=True)
         with self.assertRaises(McpError):
             other.connect('large')
+
+    def remembered(self, store):
+        manager = McpClientManager(store)
+        self.addCleanup(lambda: manager.disconnect('fixture'))
+        return manager
+
+    @unittest.skipUnless(os.name == 'nt', 'o cadastro lembrado usa o DPAPI do Windows')
+    def test_remembered_server_survives_a_new_process_and_stays_revocable(self):
+        store = self.root / 'clients.bin'
+        first = self.remembered(store)
+        first.register('fixture', str(self.script), approved=True, remember=True,
+                       permissions=[ToolPermission('read', resources={'path': (str(self.root),)})])
+        first.connect('fixture')
+        first.disconnect('fixture')                      # o app fechou
+        first._servers['fixture']['autoconnect'] = True
+        first._save()
+        self.assertNotIn(b'server.py', store.read_bytes())        # cifrado
+
+        # Outro processo de verdade: nada em memória é compartilhado
+        code = ("import sys, json; sys.path.insert(0, sys.argv[1]); from core.mcp_client import McpClientManager; "
+                "m = McpClientManager(sys.argv[2]); m.restore(); row = m.list_servers()[0]; "
+                "print(json.dumps([row['status'], row['remembered'], row['permissions']])); m.disconnect('fixture')")
+        out = subprocess.run([sys.executable, '-c', code, str(Path(__file__).resolve().parents[1]), str(store)],
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(json.loads(out.stdout.strip().splitlines()[-1]), ['conectado', True, ['read']], out.stderr)
+
+        second = self.remembered(store)
+        second.revoke('fixture')
+        self.assertEqual(self.remembered(store).list_servers(), [])
+
+    @unittest.skipUnless(os.name == 'nt', 'o cadastro lembrado usa o DPAPI do Windows')
+    def test_remembered_server_needs_new_approval_when_the_script_changes(self):
+        store = self.root / 'clients.bin'
+        self.remembered(store).register('fixture', str(self.script), approved=True, remember=True,
+                                        permissions=[ToolPermission('read')])
+        self.script.write_text(FAKE + '\n# substituído\n', encoding='utf-8')
+        restarted = self.remembered(store)
+        restarted.restore()
+        row = restarted.list_servers()[0]
+        self.assertEqual(row['status'], 'incompativel')
+
+    @unittest.skipUnless(os.name == 'nt', 'o cadastro lembrado usa o DPAPI do Windows')
+    def test_forged_store_and_unremembered_registration_are_not_restored(self):
+        store = self.root / 'clients.bin'
+        store.write_text(json.dumps({'fixture': {'script': str(self.script)}}), encoding='utf-8')
+        self.assertEqual(self.remembered(store).list_servers(), [])
+        manager = self.remembered(store)
+        manager.register('fixture', str(self.script), approved=True, permissions=[ToolPermission('read')])
+        self.assertEqual(self.remembered(store).list_servers(), [])
+        with self.assertRaises(McpError):                # sem onde guardar, não promete lembrar
+            McpClientManager().register('fixture', str(self.script), approved=True, remember=True)
+
+    @unittest.skipUnless(os.name == 'nt', 'o cadastro lembrado usa o DPAPI do Windows')
+    def test_server_that_dies_shows_as_down_and_comes_back_on_next_use(self):
+        manager = self.remembered(self.root / 'clients.bin')
+        manager.register('fixture', str(self.script), approved=True, remember=True,
+                         permissions=[ToolPermission('read')])
+        manager.connect('fixture')
+        process = manager._servers['fixture']['peer'].process
+        process.kill()
+        process.wait(timeout=10)
+        self.assertEqual(manager.list_servers()[0]['status'], 'erro')
+        manager.revive()
+        self.assertEqual(manager.list_servers()[0]['status'], 'conectado')
+        manager.disconnect('fixture')                       # desligado de propósito continua desligado
+        manager.revive()
+        self.assertEqual(manager.list_servers()[0]['status'], 'desconectado')
+
+    @unittest.skipUnless(os.name == 'nt', 'o cadastro lembrado usa o DPAPI do Windows')
+    def test_deliberate_disconnect_is_not_undone_on_restart(self):
+        store = self.root / 'clients.bin'
+        first = self.remembered(store)
+        first.register('fixture', str(self.script), approved=True, remember=True,
+                       permissions=[ToolPermission('read')])
+        first.connect('fixture')
+        first.disconnect('fixture')
+        restarted = self.remembered(store)
+        restarted.restore()
+        self.assertEqual(restarted.list_servers()[0]['status'], 'desconectado')
 
     def test_expiry_revokes_live_connection_and_fresh_approval_can_replace(self):
         self.register()

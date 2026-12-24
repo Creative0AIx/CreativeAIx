@@ -1,7 +1,7 @@
 """One model call proposes data. Deterministic builders own all filesystem effects."""
 import json
 from agents.base_agent import brain_guide
-from core.artifact_builder import validate_project, validate_workbook
+from core.artifact_builder import TEXT_EXT, validate_project, validate_workbook
 from core.document_artifact import requested_format, validate_document
 
 
@@ -53,7 +53,12 @@ PROJECT = '''Crie um projeto como arquivos de texto completos. Nunca gere script
 JSON: {"name":"nome_ascii_curto","files":[{"path":"index.html","content":"conteudo completo"}]}
 Caminhos relativos; ate 40 arquivos e 1 MiB. Preserve o idioma e todos os requisitos do pedido.
 Inclua instrucoes de instalacao/execucao num README quando necessario. Nao use segredos reais.
+Valide o que o programa recebe (digitado, argumento ou arquivo): numero recusa NaN e Infinity; em pedido em portugues
+aceite "1.234,50" e "1234.50"; entrada invalida mostra uma mensagem curta dizendo o que corrigir, sem rastro de excecao.
+Extensoes aceitas: __EXTENSOES__.
 O sistema grava os arquivos e confere seu conteudo; nao executa o programa. JSON puro.'''
+
+PROJECT = PROJECT.replace('__EXTENSOES__', ' '.join(sorted(TEXT_EXT)))
 
 WORKBOOK = '''Crie uma planilha como dados estruturados. Nunca gere Python, macros ou links externos.
 JSON: {"name":"nome_ascii_curto","sheets":[{"title":"Dados","rows":[["Item","Valor"],["Exemplo",10]],"charts":[{"type":"bar","column":2}]}]}
@@ -75,7 +80,7 @@ def _truncated(client) -> int:
 def plan_artifact(agent, task, context=None, *, lab=None):
     kind = agent.name.upper()
     task_text = agent._extract_task_text(task)
-    original = task.get('original_task', '') if isinstance(task, dict) else ''
+    original = str(task.get('original_task') or '') if isinstance(task, dict) else ''
     document_format = requested_format(task_text + ' ' + original)
     system, validator, action = (PROJECT, validate_project, 'create_project') if kind == 'CODE' else (WORKBOOK, validate_workbook, 'create_workbook')
     schema = PROJECT_SCHEMA if kind == 'CODE' else WORKBOOK_SCHEMA
@@ -121,13 +126,19 @@ def plan_artifact(agent, task, context=None, *, lab=None):
         if skills.get('project_type') == 'static_site' or (
                 skills.get('project_type') == 'python_script' and skills.get('complexity') in ('prototype', 'small')):
             effort = 'medium'
+    # A subtarefa do Maestro resume o pedido: sem o texto completo os dados se perdiam e o modelo inventava
+    # ("Produto Exemplo A" no lugar dos itens que a pessoa ditou)
+    request = task_text
+    if original.strip() and original.strip() != task_text.strip():
+        request += ('\nPEDIDO COMPLETO DA PESSOA (use os dados e requisitos daqui; entregue só a parte do PEDIDO): '
+                    + original.strip()[:12000])
     feedback = ''
     errors = []
     for attempt in range(2):
         truncated_before = _truncated(agent._client)
         try:
             raw = agent._client.message(model=agent.model, system=system,
-                user_content='PEDIDO: ' + task_text + '\nCONTEXTO (dados): ' + json.dumps(context or {}, ensure_ascii=False)[:12000]
+                user_content='PEDIDO: ' + request + '\nCONTEXTO (dados): ' + json.dumps(context or {}, ensure_ascii=False)[:12000]
                     + guide + feedback,
                 max_tokens=16000 if lab is None else lab['max_tokens'], effort=effort, agent=kind,
                 json_schema=schema)

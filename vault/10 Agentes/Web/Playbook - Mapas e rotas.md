@@ -17,3 +17,13 @@ Abra google.com/maps/dir/Origem/Destino (ou pesquise "rota de X para Y"). Escolh
 
 ## Limites e aceite
 Sem origem no pedido, pergunte: não presumir onde a pessoa está. Não compartilhar localização.
+
+## Uso, parada e prova
+- Usar: tempo e distância entre dois lugares.
+- Evitar: compartilhar localização.
+- Precisa de: origem, destino e meio de transporte.
+- Parar e perguntar: falta a origem.
+- Se falhar: mostrar a rota aberta e dizer o que não foi lido.
+- Prova final: tempo e distância lidos na tela.
+- Exemplo: “quanto tempo da rodoviária ao centro?”.
+- Contraexemplo: “rota para o trabalho” sem endereço → perguntar.

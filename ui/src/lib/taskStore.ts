@@ -1,7 +1,7 @@
 // Estado da tela de tarefa: o mesmo que a TaskView mantem, como reducer puro (testavel).
 // Os eventos do nucleo (Signals do Bridge) e as acoes da tela entram aqui; a tela so desenha.
 
-export type TaskStatus = "idle" | "running" | "done" | "failed" | "cancelled" | "clarify" | "limited";
+export type TaskStatus = "idle" | "running" | "done" | "failed" | "cancelled" | "clarify" | "limited" | "uncertain" | "partial";
 import { cognitiveEvent, type CognitiveEvent } from "./cognitive";
 import { deriveTurnAgent } from "./agentExecution";
 import { resolveAuthorAgentId } from "./agents";
@@ -68,6 +68,8 @@ export interface TaskState {
   /** Por onde o pedido passou (atalho, aprendido, conversa, maestro, "conversa→maestro"): panorama do harness */
   planRoute: string;
   steps: Step[];
+  /** Passos das ações anteriores da mesma mensagem: a seguinte numera depois deles. */
+  stepBase: number;
   replies: string[];
   turns: Turn[];
   review: Review | null;
@@ -104,6 +106,7 @@ export const initialTaskState: TaskState = {
   plan: [],
   planRoute: "",
   steps: [],
+  stepBase: 0,
   replies: [],
   turns: [],
   review: null,
@@ -139,7 +142,34 @@ const norm = (s: string) => s.trim().toLowerCase().replace(/[.!?,]/g, "");
 const terminalPhase = (status: TaskStatus): string | undefined => ({
   done: "Concluído", failed: "Não deu certo", cancelled: "Interrompido",
   clarify: "Preciso de uma informação", limited: "Limite encontrado",
+  uncertain: "Não confirmado", partial: "Incompleto",
 } as Partial<Record<TaskStatus, string>>)[status];
+
+// Estado calculado pelo núcleo (core/action_result.status_of): só "falhou" é erro comprovado.
+const FROM_STATE: Record<string, TaskStatus> = {
+  objetivo: "done", conferido: "done", executado: "done", respondido: "done", simulado: "done",
+  parcial: "partial", incerto: "uncertain", limite: "partial", pausado: "partial",
+  esclarecimento: "clarify", recusado: "limited", cancelado: "cancelled", falhou: "failed",
+};
+
+/** Fecha a execução com o estado do núcleo. Pergunta, limite e cancelamento já mostrados continuam. */
+function settle(s: TaskState, resultState: unknown, success: unknown, error: unknown = ""): TaskState {
+  if (!["running", "done", "failed", "uncertain", "partial"].includes(s.status)) return s;
+  let status = FROM_STATE[str(resultState)]
+    ?? (s.status === "running" && typeof success === "boolean" ? (success ? "done" : "failed") : s.status);
+  if (resultState === "simulado" && success === false) status = "failed";
+  if (status === "running") return s;
+  const reason = s.errorMsg || str(error);
+  return {
+    ...s,
+    status,
+    errorMsg: status === "done" || status === "cancelled" ? s.errorMsg
+      : reason || (status === "failed" ? "Um ou mais passos não funcionaram." : ""),
+    question: (status === "clarify" || status === "limited") && !s.question ? reason : s.question,
+    // Fim da execução: nenhum passo continua girando
+    steps: s.steps.map((x) => x.state === "running" ? { ...x, state: "warn", result: x.result || "Sem resultado registrado." } : x),
+  };
+}
 
 export function parseAgent(desc: string): { agent: string; text: string } {
   const m = /^\[(\w+)\]\s*/.exec(desc || "");
@@ -187,11 +217,13 @@ export function taskReducer(s: TaskState, a: TaskAction): TaskState {
       const turns: Turn[] = a.turns.map((t) => {
         const agents = Array.isArray(t.agents) ? t.agents.map(str).filter(Boolean) : [];
         const resolvedAgent = resolveAuthorAgentId(str(t.agent) || (agents.length === 1 ? agents[0]! : ""));
+        // Consulta local ao Diário: os campos comuns são neutros (vão ao modelo); a tela usa o que foi visto
+        const shown = t.shown && typeof t.shown === "object" ? (t.shown as P) : {};
         return {
-          said: str(t.said),
-          resolved: str(t.resolved),
-          status: t.kind === "chat" ? "done" : t.success === false ? "failed" : "done",
-          summary: str(t.reply || t.summary).slice(0, TURN_SUMMARY_MAX),
+          said: str(shown.said || t.said),
+          resolved: shown.said ? "" : str(t.resolved),
+          status: t.kind === "chat" ? "done" : FROM_STATE[str(t.state)] ?? (t.success === false ? "failed" : "done"),
+          summary: str(shown.reply || t.reply || t.summary).slice(0, TURN_SUMMARY_MAX),
           ...(resolvedAgent !== "MAESTRO" ? { agent: resolvedAgent } : {}),
           ...(t.artifacts && typeof t.artifacts === "object" ? {
             artifacts: mergeArtifacts(initialTaskState.artifacts, t.artifacts as P),
@@ -220,6 +252,14 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
       return { ...s, cognitive: [...s.cognitive, event] };
     }
     case "phaseChanged": {
+      // O Maestro agiu e voltou a conversar no mesmo pedido: a ação anterior pode ter marcado a tela como
+      // encerrada ou com erro, mas o pedido continua em andamento até o executionFinished.
+      if (p.phase === "follow_up") {
+        if (!s.busy || id === null || id !== s.runId || s.status === "cancelled") return s;
+        return { ...s, status: "running", errorMsg: "", question: "", review: null, reportSummary: "",
+          streamText: "", finishedMs: null, phaseMsg: str(p.msg) || s.phaseMsg,
+          stepBase: s.steps.reduce((max, x) => Math.max(max, x.n), 0) };
+      }
       // Parar pode chegar antes da primeira fase. Vincular o id permite receber
       // o encerramento do backend, sem reabrir a tarefa cancelada.
       if (s.busy && s.status === "cancelled" && s.runId === null && id !== null && id > s.lastRunId) {
@@ -272,18 +312,19 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
     }
     case "stepStart": {
       const a = parseAgent(str(p.desc));
-      const n = Number(p.step);
+      const n = s.stepBase + Number(p.step);
       const step: Step = { kind: "step", n, agent: a.agent, desc: a.text, state: "running", result: "" };
       return {
         ...s,
         steps: [...s.steps, step],
         progress: Number(p.progress) || s.progress,
-        phaseMsg: `Passo ${n}${p.total ? ` de ${p.total}` : ""}`,
+        phaseMsg: `Passo ${Number(p.step)}${p.total ? ` de ${p.total}` : ""}`,
       };
     }
     case "stepDone": {
-      const n = Number(p.step);
-      const result = str(p.result).trim().slice(0, 600);
+      const n = s.stepBase + Number(p.step);
+      // O símbolo (⛔ ❌ ✅) repete o ícone do passo
+      const result = str(p.result).replace(/^[\s\p{Extended_Pictographic}\uFE0F]+/u, "").trim().slice(0, 600);
       const state = p.ok ? "ok" : "fail";
       const i = s.steps.findIndex((x) => x.kind === "step" && x.n === n);
       let steps: Step[];
@@ -314,9 +355,9 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
     case "taskDone":
       return { ...s, progress: 100, phaseMsg: terminalPhase(s.status) ?? "Finalizando" };
     case "executionFinished": {
-      const status = s.status === "running" && typeof p.success === "boolean"
-        ? p.status === "cancelled" ? "cancelled" : p.success ? "done" : "failed" : s.status;
-      return { ...s, status, busy: false, review: null, phaseMsg: terminalPhase(status) ?? "Encerrado",
+      const next = s.status === "running" && p.status === "cancelled"
+        ? { ...s, status: "cancelled" as const } : settle(s, p.result_state, p.success);
+      return { ...next, busy: false, review: null, phaseMsg: terminalPhase(next.status) ?? "Encerrado",
         finishedMs: s.finishedMs ?? (s.startedAt ? now - s.startedAt : null) };
     }
     case "reportReady":
@@ -367,15 +408,11 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
     case "historyChanged": {
       const entry = (p.entry as P | undefined) ?? {};
       if (!sameRun(s, entry.run_id, entry.task)) return s;
-      let status = s.status;
-      if (status === "running") status = entry.success ? "done" : "failed";
-      const errorMsg = status === "failed" && !s.errorMsg ? str(entry.error) || "Um ou mais passos não funcionaram." : s.errorMsg;
+      const next = settle(s, entry.result_state, !!entry.success, entry.error);
       return {
-        ...s,
-        status,
-        review: terminalPhase(status) ? null : s.review,
-        phaseMsg: terminalPhase(status) ?? s.phaseMsg,
-        errorMsg,
+        ...next,
+        review: terminalPhase(next.status) ? null : s.review,
+        phaseMsg: terminalPhase(next.status) ?? s.phaseMsg,
         finalMetrics: (entry.metrics as TaskState["finalMetrics"]) ?? null,
         finishedMs: Number(entry.duration_ms) || s.finishedMs,
         artifacts: mergeArtifacts(s.artifacts, (entry.artifacts as P | undefined) ?? {}),

@@ -12,13 +12,35 @@ class FakeSocket {
 function relay({ app = true } = {}) {
   const data = new Map();
   const socket = new FakeSocket();
+  const state = { app, lastPing: null };
   const ctx = {
     storage: { get: async (k) => structuredClone(data.get(k)), put: async (k, v) => { data.set(k, structuredClone(v)); } },
-    getWebSockets: () => (app ? [socket] : []),
+    getWebSockets: () => (state.app ? [socket] : []),
+    getWebSocketAutoResponseTimestamp: () => state.lastPing,
     acceptWebSocket() {},
   };
   const r = new Relay(ctx, { RELAY_SECRET: "s".repeat(40) });
-  return { r, socket };
+  return { r, socket, state, data };
+}
+
+/** Login completo; devolve os tokens e o cliente. */
+async function connected(r, socket) {
+  const { client, verifier, status } = await login(r, socket);
+  const tokens = await (await form(r, "/token", { grant_type: "authorization_code", client_id: client.client_id,
+    code: new URL(status.redirect).searchParams.get("code"), redirect_uri: REDIRECT, code_verifier: verifier })).json();
+  const rpc = async (method, params, token = tokens.access_token) => call(r, "/mcp", { method: "POST",
+    headers: { Authorization: "Bearer " + token }, body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }) });
+  const renew = (refresh_token) => form(r, "/token", { grant_type: "refresh_token", refresh_token, client_id: client.client_id });
+  return { client, tokens, rpc, renew };
+}
+
+/** O app responde cada RPC com `results[method]`. */
+function answer(r, socket, results) {
+  socket.onSend = (msg) => {
+    if (msg.type !== "rpc") return;
+    queueMicrotask(() => r.webSocketMessage(socket, JSON.stringify({ type: "rpc_result", id: msg.id,
+      message: { jsonrpc: "2.0", id: msg.message.id, result: results[msg.message.method] } })));
+  };
 }
 
 const ORIGIN = "https://relay.example.workers.dev";
@@ -76,7 +98,9 @@ test("registro recusa destino fora da lista", async () => {
   assert.equal(res.status, 400);
 });
 
-test("login completo: aprovação no app, PKCE, token, chamada MCP e renovação", async () => {
+test("login completo: aprovação no app, PKCE, token, chamada MCP e renovação", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
   const { r, socket } = relay();
   const { client, verifier, status } = await login(r, socket);
   assert.equal(status.status, "approved");
@@ -110,6 +134,7 @@ test("login completo: aprovação no app, PKCE, token, chamada MCP e renovação
   const renewed = await (await form(r, "/token", { grant_type: "refresh_token", refresh_token: tok.refresh_token,
     client_id: again.client.client_id })).json();
   assert.ok(renewed.access_token);
+  now += 61_000;
   const replay = await form(r, "/token", { grant_type: "refresh_token", refresh_token: tok.refresh_token,
     client_id: again.client.client_id });
   assert.equal(replay.status, 400);                                // renovação gira
@@ -163,4 +188,83 @@ test("retorno do login leva iss (RFC 9207) e páginas públicas existem", async 
   }
   assert.match(await (await call(r, "/icon.svg")).text(), /<svg/);
   assert.equal((await call(r, "/.well-known/openai-apps-challenge")).status, 404);   // só com o token configurado
+});
+
+test("app fechado: a conexão continua valendo e a chamada explica", async () => {
+  const { r, socket, state } = relay();
+  const { rpc } = await connected(r, socket);
+  const tools = { tools: [{ name: "brain_search" }] };
+  const init = { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "Creative AIx", version: "1.1.0" } };
+  answer(r, socket, { initialize: init, "tools/list": tools });
+  await rpc("initialize", { protocolVersion: "2025-06-18" });
+  await rpc("tools/list");
+
+  state.app = false;
+  const hello = await (await rpc("initialize", { protocolVersion: "2025-03-26" })).json();
+  assert.equal(hello.error, undefined);
+  assert.equal(hello.result.protocolVersion, "2025-03-26");
+  assert.equal(hello.result.serverInfo.version, "1.1.0");          // o último que o app anunciou
+  assert.deepEqual((await (await rpc("tools/list")).json()).result, tools);
+  assert.deepEqual((await (await rpc("ping")).json()).result, {});
+  const used = await (await rpc("tools/call", { name: "brain_search", arguments: {} })).json();
+  assert.equal(used.result.isError, true);
+  assert.match(used.result.content[0].text, /continua autorizada/);
+  assert.equal((await rpc("ping", {}, "token-errado")).status, 401);   // fechado não dispensa o token
+});
+
+test("app fechado sem catálogo guardado ainda completa o aperto de mão", async () => {
+  const { r, socket, state } = relay();
+  const { rpc } = await connected(r, socket);
+  state.app = false;
+  const hello = await (await rpc("initialize", { protocolVersion: "1999-01-01" })).json();
+  assert.equal(hello.result.protocolVersion, "2025-06-18");
+  assert.deepEqual((await (await rpc("tools/list")).json()).result, { tools: [] });
+});
+
+test("conexão sem sinal do app vale como fechado", async () => {
+  const { r, socket, state } = relay();
+  const { rpc } = await connected(r, socket);
+  state.lastPing = new Date(Date.now() - 120_000);
+  const sent = socket.sent.length;
+  const res = await (await rpc("tools/call", { name: "x" })).json();
+  assert.equal(res.result.isError, true);
+  assert.equal(socket.sent.length, sent);                          // não manda a ação para um app que não responde
+});
+
+test("envio que falha: aperto de mão responde e a chamada avisa que o efeito é desconhecido", async () => {
+  const { r, socket } = relay();
+  const { rpc } = await connected(r, socket);
+  socket.send = () => { throw new Error("caiu"); };
+  assert.equal((await (await rpc("ping")).json()).error, undefined);
+  const res = await (await rpc("tools/call", { name: "x" })).json();
+  assert.match(res.error.message, /pode ou não ter sido feita/);
+});
+
+test("resposta de renovação perdida não exige login de novo", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const { r, socket } = relay();
+  const { tokens, renew, rpc } = await connected(r, socket);
+  assert.equal((await renew(tokens.refresh_token)).status, 200);   // a resposta se perde
+  now += 30_000;
+  const retry = await renew(tokens.refresh_token);
+  assert.equal(retry.status, 200);
+  const fresh = await retry.json();
+  answer(r, socket, { ping: {} });
+  assert.equal((await rpc("ping", {}, fresh.access_token)).status, 200);
+  now += 31_000;                                                   // o prazo não se estende a cada uso
+  assert.equal((await renew(tokens.refresh_token)).status, 400);
+});
+
+test("status mostra quem continua autorizado e revogar tira o acesso", async () => {
+  const { r, socket } = relay();
+  const { tokens, renew, rpc } = await connected(r, socket);
+  await r.webSocketMessage(socket, JSON.stringify({ type: "status", id: "status" }));
+  assert.deepEqual(socket.sent.at(-1), { type: "status", id: "status", clients: ["Claude"] });
+  await r.webSocketMessage(socket, JSON.stringify({ type: "revoke_all", id: "revoke" }));
+  assert.equal(socket.sent.at(-1).type, "revoked");
+  assert.equal((await rpc("ping")).status, 401);
+  assert.equal((await renew(tokens.refresh_token)).status, 400);
+  await r.webSocketMessage(socket, JSON.stringify({ type: "status", id: "status" }));
+  assert.deepEqual(socket.sent.at(-1).clients, []);
 });

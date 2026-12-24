@@ -5,7 +5,7 @@ tags: [agente, file]
 cssclasses: [agent-file]
 missao: "Inspecionar e operar arquivos com ferramentas declarativas e escopo validado."
 cor: "#FB923C"
-playbooks: 4
+playbooks: 9
 skills: 3
 ---
 # File Agent
@@ -38,6 +38,11 @@ skills: 3
 - [[Playbook - Encontrar duplicados]]
 - [[Playbook - Backup e compactacao]]
 - [[Playbook - Renomear e limpar em lote]]
+- [[Playbook - Encontrar arquivo pelo nome ou tipo]]
+- [[Playbook - Limpar Downloads antigos]]
+- [[Playbook - Maiores arquivos da pasta]]
+- [[Playbook - Estrutura de pastas de projeto]]
+- [[Playbook - Ler e resumir arquivo]]
 
 ## Skills
 Aplicadas pelo agente só quando o pedido toca no assunto (até 3 por vez; ver [[Skills]]):
@@ -57,3 +62,18 @@ Procedimentos consolidados em [[Tarefas de referencia]]:
 - Nome igual não prova duplicado: liste os candidatos com tamanho e deixe a pessoa decidir; nunca apague por suposição.
 - Compactar em ZIP e deduplicar por conteúdo ainda não têm ferramenta: diga isso e ofereça copiar para uma pasta de backup.
 - Sem permissão, arquivo em uso ou limite atingido: informe e peça o dado; nunca amplie o acesso.
+
+## Conhecimento
+- [[Noções de formatos de arquivo]]
+- [[Noções de OneDrive e sincronização]]
+- [[Playbook - Recuperar arquivo apagado]]
+- [[Noções de texto e codificação]]
+- [[Noções de nomes e caminhos]]
+- [[Noções de segurança de arquivos]]
+- [[Engenharia agêntica - Arquivos]]
+- [[Comandos PowerShell - Arquivos]]
+- [[Atalhos do Explorador de Arquivos]]
+- [[Cenários de decisão - Arquivos]]
+- [[Noções de arquivos no Windows]]
+- [[Cenários de teste - Arquivos]]
+- [[Aprendizados - Arquivos]]

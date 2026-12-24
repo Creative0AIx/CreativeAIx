@@ -6,6 +6,7 @@ import {
   AGENT_FORM_PRESETS,
   AGENT_MOTION_PRESETS,
   applyPresetAcrossAgents,
+  ART_AGENTS,
   getAgentColorPreset,
   isDefaultCustomization,
   resetAgentCustomization,
@@ -15,6 +16,9 @@ import {
 } from "../../lib/agentCustomization";
 import { cn } from "../../lib/cn";
 import { AgentAvatar, GrokBotShapeSvg } from "./AgentAvatar";
+import { MascotBuilder } from "./MascotBuilder";
+import { characterFor, characterId, DEFAULT_MASCOT, isModular, serializeMascot } from "../../lib/mascot";
+import { mascotLabel } from "../../lib/agentProfiles";
 import { AgentStatus } from "./AgentStatus";
 
 export interface AgentCustomizerStudioProps {
@@ -129,6 +133,7 @@ export function AgentCustomizerStudio({
                 aria-checked={checked}
                 aria-label={swatch.label}
                 title={swatch.label}
+                data-swatch={swatch.id}
                 onClick={() => updateAgentCustomization(info.id, { color: swatch.id })}
                 className="cx-grok-swatch"
                 style={{ "--swatch-hex": swatch.hex } as CSSProperties}
@@ -136,6 +141,50 @@ export function AgentCustomizerStudio({
             );
           })}
         </div>
+      </div>
+
+      {/* Mascotes 3D: os mesmos oferecidos ao criar um agente */}
+      <div className="grid gap-2">
+        <span className="text-xs font-semibold uppercase tracking-[0.06em] text-fg-muted">Mascote 3D</span>
+        <div role="radiogroup" aria-label="Mascote 3D do agente" className="flex flex-wrap gap-1.5">
+          {ART_AGENTS.map((id) => {
+            const own = id === info.id;
+            const checked = custom.form === "companion" && characterId(custom.art || info.id) === id;
+            const name = mascotLabel(id);
+            return (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={checked}
+                aria-label={name}
+                title={name}
+                onClick={() => updateAgentCustomization(info.id, { art: own ? "" : id, form: "companion" })}
+                className="cx-grok-form-btn"
+                style={{ width: "48px", padding: "4px 3px" }}
+              >
+                <AgentAvatar agent={info.id} size={34} decorative frameless colorOverride={custom.color}
+                  formOverride="companion" artOverride={id} motionOverride="still" />
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            aria-pressed={custom.form === "companion" && isModular(custom.art)}
+            onClick={() => updateAgentCustomization(info.id, {
+              // parte do desenho que está na tela: editar o personagem, não recomeçar do zero
+              art: isModular(custom.art) ? custom.art
+                : serializeMascot({ ...(characterFor(custom.art, info.id) ?? DEFAULT_MASCOT) }),
+              form: "companion" })}
+            className={cn("inline-flex items-center gap-1.5 rounded-full border px-3 text-xs font-medium",
+              isModular(custom.art) && custom.form === "companion" ? "border-accent bg-glass-hi text-fg" : "border-hairline text-fg-muted hover:bg-hover")}
+          >
+            <Icon name="sparkle" size={13} /> Montar o meu
+          </button>
+        </div>
+        {custom.form === "companion" && isModular(custom.art) && (
+          <MascotBuilder value={custom.art} color={custom.color} onChange={(art) => updateAgentCustomization(info.id, { art })} />
+        )}
       </div>
 
       {/* Linha 2: 8 formas / estilos (3D transparente + 7 silhuetas Grok Bot) */}
@@ -283,7 +332,8 @@ export function AgentCustomizerDialog({
       description="Escolha cor, formato estilo Grok Bot e como os olhos e o corpo interagem."
       actions={<Button variant="primary" onClick={() => onOpenChange(false)}>Concluir</Button>}
     >
-      <AgentCustomizerStudio agent={agent} onAgentChange={setAgent} showAgentTabs />
+      {/* cada janela personaliza o agente por onde foi aberta: os especialistas nao sao listados */}
+      <AgentCustomizerStudio agent={agent} onAgentChange={setAgent} showAgentTabs={false} />
     </AppDialog>
   );
 }

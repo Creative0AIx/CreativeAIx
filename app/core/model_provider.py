@@ -1,10 +1,21 @@
 """Contrato dos blocos que agentes consomem e transporte local do Ollama."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import re
 from uuid import uuid4
 
 import httpx
+
+
+def anthropic_models(api_key: str, timeout: float = 10) -> list[str]:
+    """Modelos da Anthropic (gratuito). Fica aqui porque só o gateway abre conexão com provedor."""
+    import anthropic
+    try:
+        page = anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=0).models.list(limit=100)
+    except anthropic.AnthropicError as error:
+        from core.ai_client import api_error_reason
+        raise ProviderError(api_error_reason(error)) from error
+    return [m.id for m in page.data if m.id.startswith("claude")]
 
 
 class ProviderError(RuntimeError):
@@ -35,6 +46,9 @@ class ModelBlock:
     id: str = ""
     name: str = ""
     input: dict = field(default_factory=dict)
+    # Campos do próprio provedor que precisam voltar no passo seguinte (raciocínio do DeepSeek, assinatura do
+    # Gemini): sem eles o segundo passo com ferramenta é recusado (400). Opaco para os agentes.
+    extra: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -165,9 +179,11 @@ def _openai_messages(system, messages, images: bool):
         if isinstance(content, str):
             rows.append({"role": message["role"], "content": content})
             continue
-        parts, calls, results = [], [], []
+        parts, calls, results, reasoning = [], [], [], ""
         for block in content:
             kind = _field(block, "type")
+            extra = _field(block, "extra") or {}
+            reasoning = extra.get("reasoning_content") or reasoning
             if kind == "text":
                 parts.append({"type": "text", "text": _field(block, "text", "")})
             elif kind == "image":
@@ -181,7 +197,8 @@ def _openai_messages(system, messages, images: bool):
             elif kind == "tool_use":
                 calls.append({"id": _field(block, "id"), "type": "function", "function": {
                     "name": _field(block, "name"),
-                    "arguments": json.dumps(_field(block, "input", {}), ensure_ascii=False)}})
+                    "arguments": json.dumps(_field(block, "input", {}), ensure_ascii=False)},
+                    **({"extra_content": extra["extra_content"]} if extra.get("extra_content") else {})})
             elif kind == "tool_result":
                 value = _field(block, "content", "")
                 if not isinstance(value, str):
@@ -193,6 +210,8 @@ def _openai_messages(system, messages, images: bool):
             row = {"role": "assistant", "content": "".join(p.get("text", "") for p in parts) or None}
             if calls:
                 row["tool_calls"] = calls
+            if reasoning:
+                row["reasoning_content"] = reasoning
             rows.append(row)
         else:
             rows.extend(results)
@@ -202,24 +221,62 @@ def _openai_messages(system, messages, images: bool):
     return rows
 
 
-def _official_openai(base_url: str) -> bool:
+def _host(base_url: str) -> str:
     from urllib.parse import urlsplit
     try:
-        return (urlsplit(base_url or "").hostname or "").lower() == "api.openai.com"
+        return (urlsplit(base_url or "").hostname or "").lower()
     except ValueError:
-        return False
+        return ""
 
 
-def _status_error(code: int) -> str:
+def _official_openai(base_url: str) -> bool:
+    return _host(base_url) == "api.openai.com"
+
+
+def _status_error(code: int, detail: str = "") -> str:
+    """Motivo para a pessoa, por tipo de falha. `detail`: mensagem do provedor, já sem segredos."""
     if code in (401, 403):
-        return "Chave recusada pelo provedor (confira a chave e os créditos)."
-    if code == 402:
-        return "O provedor recusou por falta de créditos."
-    if code == 404:
-        return "Modelo ou endereço não encontrado nesse provedor."
-    if code == 429:
-        return "Limite de uso do provedor atingido; tente de novo em instantes."
-    return ""
+        base = "Chave recusada pelo provedor (confira a chave e os créditos)."
+    elif code == 402 or (code == 429 and "quota" in detail.lower()):
+        base = "O provedor recusou por falta de créditos."
+    elif code == 404:
+        base = "Modelo ou endereço não encontrado nesse provedor."
+    elif code == 429:
+        base = "Limite de uso do provedor atingido; tente de novo em instantes."
+    elif code in (400, 413, 422):
+        base = "O provedor não aceitou o pedido."
+    elif code >= 500:
+        base = f"O provedor está com problema ({code}); tente de novo em instantes."
+    else:
+        return ""
+    return f"{base} Resposta dele: {detail}" if detail else base
+
+
+def _provider_message(response, api_key: str) -> str:
+    """Trecho curto da mensagem de erro do provedor, sem a chave nem outros segredos."""
+    from core.chat_tools import mask_secrets
+    try:
+        response.read()
+        body = response.json()
+        if isinstance(body, list) and body:          # o Gemini responde erros dentro de uma lista
+            body = body[0]
+        error = body.get("error", body) if isinstance(body, dict) else {}
+        message = error if isinstance(error, str) else error.get("message", "")
+        kind = "" if isinstance(error, str) else str(error.get("code") or error.get("type") or "")
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return ""
+    text = " ".join(f"{message} {'(' + kind + ')' if 'quota' in kind else ''}".split())
+    if api_key:
+        text = text.replace(api_key, "***")
+    return mask_secrets(text)[:160]
+
+
+def _transport_error(error: BaseException) -> str:
+    if isinstance(error, httpx.TimeoutException):
+        return "O provedor demorou demais para responder."
+    if isinstance(error, httpx.ConnectError):
+        return "Não foi possível conectar ao provedor (confira a internet e o endereço)."
+    return f"Falha no provedor ({type(error).__name__})."
 
 
 class OpenAICompatProvider:
@@ -237,6 +294,11 @@ class OpenAICompatProvider:
     def generate(self, model, system, messages, *, base_url, api_key, capabilities, max_tokens, tools=(),
                  schema=None, timeout=60, on_text=None, cancelled=lambda: False) -> ModelResponse | None:
         rows = _openai_messages(system, messages, capabilities.images)
+        if tools and _host(base_url) == "api.deepseek.com":
+            # O DeepSeek pede o campo em toda resposta anterior quando há ferramentas, mesmo vazio.
+            for row in rows:
+                if row["role"] == "assistant":
+                    row.setdefault("reasoning_content", "")
         # A API oficial da OpenAI recusa `max_tokens` nos modelos atuais (400); gateways compatíveis
         # (Ollama, vLLM, LM Studio) continuam recebendo o nome clássico.
         limit_field = "max_completion_tokens" if _official_openai(base_url) else "max_tokens"
@@ -261,7 +323,7 @@ class OpenAICompatProvider:
                 "parameters": tool["input_schema"]}} for tool in tools]
             names = {tool["name"] for tool in tools}
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        text, calls, usage, finish = [], {}, None, ""
+        text, thought, calls, usage, finish = [], [], {}, None, ""
         completed = False
         if cancelled():
             return None
@@ -269,9 +331,10 @@ class OpenAICompatProvider:
             with self._client(timeout) as client:
                 with client.stream("POST", base_url.rstrip("/") + "/chat/completions", json=payload,
                                    headers=headers) as response:
-                    known = _status_error(response.status_code)
-                    if known:
-                        raise ProviderError(known)
+                    if response.status_code >= 400:
+                        known = _status_error(response.status_code, _provider_message(response, api_key))
+                        if known:
+                            raise ProviderError(known)
                     response.raise_for_status()
                     for line in response.iter_lines():
                         if cancelled():
@@ -289,6 +352,8 @@ class OpenAICompatProvider:
                             usage = chunk["usage"]
                         for choice in chunk.get("choices") or ():
                             delta = choice.get("delta") or {}
+                            if isinstance(delta.get("reasoning_content"), str):
+                                thought.append(delta["reasoning_content"])
                             piece = delta.get("content") or ""
                             if piece:
                                 text.append(piece)
@@ -301,11 +366,13 @@ class OpenAICompatProvider:
                                 slot["id"] = call.get("id") or slot["id"]
                                 slot["name"] += fn.get("name") or ""
                                 slot["arguments"] += fn.get("arguments") or ""
+                                if isinstance(call.get("extra_content"), dict):
+                                    slot["extra_content"] = call["extra_content"]
                             finish = choice.get("finish_reason") or finish
         except ProviderError:
             raise
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as error:
-            raise ProviderError(f"Falha no provedor ({type(error).__name__}).") from error
+            raise ProviderError(_transport_error(error)) from error
         if not completed or finish not in ("stop", "tool_calls", "length", "content_filter"):
             raise ProviderError("Fluxo do provedor encerrado sem confirmação de conclusão.")
         if calls and finish not in ("tool_calls", "length"):
@@ -324,7 +391,10 @@ class OpenAICompatProvider:
                 if not isinstance(arguments, dict):
                     raise ProviderError("Argumentos de ferramenta inválidos vindos do modelo.")
                 blocks.append(ModelBlock("tool_use", id=slot["id"] or uuid4().hex, name=slot["name"],
-                                         input=arguments))
+                                         input=arguments, extra={"extra_content": slot["extra_content"]}
+                                         if "extra_content" in slot else {}))
+        if thought and blocks:
+            blocks[0] = replace(blocks[0], extra={**blocks[0].extra, "reasoning_content": "".join(thought)})
         reason = ("max_tokens" if finish == "length" else "tool_use"
                   if any(b.type == "tool_use" for b in blocks) else "end_turn")
         usage = usage or {}
@@ -339,13 +409,14 @@ class OpenAICompatProvider:
         try:
             with self._client(timeout) as client:
                 response = client.get(base_url.rstrip("/") + "/models", headers=headers)
-                known = _status_error(response.status_code)
-                if known:
-                    raise ProviderError(known)
+                if response.status_code >= 400:
+                    known = _status_error(response.status_code, _provider_message(response, api_key))
+                    if known:
+                        raise ProviderError(known)
                 response.raise_for_status()
                 rows = response.json().get("data") or []
         except ProviderError:
             raise
         except (httpx.HTTPError, ValueError, AttributeError) as error:
             raise ProviderError(f"Não deu para falar com o provedor ({type(error).__name__}).") from error
-        return sorted({str(r.get("id")) for r in rows if isinstance(r, dict) and r.get("id")})[:300]
+        return sorted({str(r.get("id")) for r in rows if isinstance(r, dict) and r.get("id")})[:1000]

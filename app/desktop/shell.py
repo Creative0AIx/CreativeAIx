@@ -61,7 +61,8 @@ def _quit_on_signals(app: QGuiApplication) -> None:
     sozinho, entao o timer da a chance de o sinal ser atendido."""
     for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
         if hasattr(signal, name):
-            signal.signal(getattr(signal, name), lambda *_: app.quit())
+            # exit, não quit: quit fecha as janelas antes e o modo de segundo plano barraria o Ctrl+C
+            signal.signal(getattr(signal, name), lambda *_: app.exit(0))
     tick = QTimer(app)
     tick.timeout.connect(lambda: None)
     tick.start(200)

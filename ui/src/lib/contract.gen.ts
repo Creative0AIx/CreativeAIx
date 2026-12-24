@@ -7,6 +7,7 @@ export const PROTOCOL_VERSION = 1;
 export interface Methods {
   activitySummary: [args: [], result: unknown];
   agentProfile: [args: [agent: string], result: unknown];
+  agentProfiles: [args: [payload: string], result: unknown];
   answerSnapshot: [args: [run_id: string], result: unknown];
   appearance: [args: [], result: unknown];
   approvePlan: [args: [ok: boolean, token: string], result: null];
@@ -110,6 +111,7 @@ export interface Methods {
   providerKeySave: [args: [name: string, key: string], result: unknown];
   providerModels: [args: [name: string], result: unknown];
   providerStatus: [args: [], result: unknown];
+  relayRevokeAll: [args: [], result: unknown];
   renameConversation: [args: [sid: string, title: string], result: boolean];
   replayExecution: [args: [entry_id: string], result: unknown];
   replayFidelity: [args: [], result: unknown];
@@ -128,6 +130,7 @@ export interface Methods {
   suggestionDismiss: [args: [sid: string], result: unknown];
   suggestionsList: [args: [], result: unknown];
   uiSettings: [args: [], result: unknown];
+  voiceDictateToggle: [args: [origin: string], result: null];
   voiceRecordCancel: [args: [], result: null];
   voiceRecordToggle: [args: [], result: null];
   wallpaperImport: [args: [url: string], result: unknown];
@@ -200,6 +203,7 @@ export interface Events {
   taskDone: unknown;
   voiceChat: unknown;
   voiceCommand: unknown;
+  voiceDictation: unknown;
   voiceHeard: unknown;
   voiceLevel: unknown;
   voiceReply: unknown;

@@ -72,7 +72,9 @@ TOOLS = [
                     "Devolve caminho, título e trecho. Só leitura.",
      "inputSchema": {"type": "object", "properties": {
          "query": {"type": "string", "description": "palavras a buscar"},
-         "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8}},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8},
+         "colecao": {"type": "string", "enum": ["todas", "pessoais", "app"], "default": "todas",
+                     "description": "pessoais: só o que a pessoa escreveu; app: regras e conhecimento do app"}},
          "required": ["query"], "additionalProperties": False},
      "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}},
     {"name": "brain_read", "title": "Ler nota do Cérebro",
@@ -149,6 +151,20 @@ def _arguments(name, args):
                 raise ValueError("Argumento inteiro fora dos limites.")
 
 
+# Origem de cada nota: instrução interna do app nunca é memória da pessoa
+_PERSONAL = ("sua nota", "lição aprendida")
+_INTERNAL_FOLDERS = ("00 Maestro", "10 Agentes", "20 Politicas", "30 Skills", "90 Sistema")
+
+
+def _collection(rel: str, layer: str) -> str:
+    folder = rel.split("/", 1)[0]
+    if folder == "40 Execucoes":
+        return "histórico de execuções"
+    if layer != "base" and not (layer == "editada" and folder in _INTERNAL_FOLDERS):
+        return "lição aprendida" if folder == "60 Aprendizados" else "sua nota"
+    return "instrução do app" if folder in _INTERNAL_FOLDERS else "conhecimento do app"
+
+
 def call_tool(name: str, args: dict) -> str:
     _arguments(name, args)
     from core.lab_budget import current, RequestLimit
@@ -211,10 +227,15 @@ def _call_tool(name: str, args: dict) -> str:
         if not query:
             raise ValueError("query vazia")
         limit = max(1, min(20, int(args.get("limit") or 8)))
-        hits = _brain().store.search_memory(query, limit=limit)
+        collection = str(args.get("colecao") or "todas")
+        store = _brain().store
+        accept = None if collection == "todas" else (
+            lambda rel, _text: (_collection(rel, store.layer_of(rel)) in _PERSONAL) == (collection == "pessoais"))
+        hits = store.search_memory(query, limit=limit, **({"accept": accept} if accept else {}))
         if not hits:
-            return "Nenhuma nota encontrada."
-        return _clean("\n".join(f"- {h['rel']} — {h['title']}: {h.get('snippet', '')}" for h in hits))
+            return ("Nenhuma nota da pessoa encontrada." if collection == "pessoais" else "Nenhuma nota encontrada.")
+        return _clean("\n".join(f"- [{_collection(h['rel'], h.get('layer', ''))}] {h['rel']} — {h['title']}: "
+                                f"{h.get('snippet', '')}" for h in hits))
     if name == "brain_read":
         rel = str(args.get("path") or "").replace("\\", "/").strip().lstrip("/")
         if not rel or ".." in rel.split("/") or not rel.lower().endswith(".md") or rel.startswith("."):
@@ -236,7 +257,8 @@ def _call_tool(name: str, args: dict) -> str:
             for e in items[:limit]:
                 agents = ", ".join(sorted({s.get("agent", "") for s in e.get("subtasks") or [] if s.get("agent")}))
                 folder = (e.get("artifacts") or {}).get("folder") or ""
-                rows.append(f"- {e.get('ended_at') or e.get('started_at', '')} | {'ok' if e.get('success') else 'falhou'} | "
+                from core.action_result import STATUS_LABELS, status_of
+                rows.append(f"- {e.get('ended_at') or e.get('started_at', '')} | {STATUS_LABELS[status_of(e)].lower()} | "
                             f"{_clean(e.get('task', ''))[:120]}" + (f" | {agents}" if agents else "") + (f" | {folder}" if folder else ""))
             return "\n".join(rows) or "Nenhuma tarefa registrada."
         seen, rows = set(), []

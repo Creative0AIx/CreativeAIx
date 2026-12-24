@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { AppDialog, Button, EmptyState, Segmented, Skeleton } from "../../components/ui";
-import { AgentAvatar, AgentCard, AgentCustomizerDialog } from "../../components/agents";
+import { AppDialog, Button, EmptyState, GlassPanel, Segmented, Skeleton } from "../../components/ui";
+import { AgentAvatar, AgentCustomizerDialog } from "../../components/agents";
 import { getAgentDisplayName, getAgentPresentation } from "../../lib/agents";
 import { useAllAgentCustomizations } from "../../lib/agentCustomization";
 import { cn } from "../../lib/cn";
@@ -10,26 +10,28 @@ import { AgentContext } from "./AgentContext";
 import { AgentInstructions } from "./AgentInstructions";
 import { AgentMemory } from "./AgentMemory";
 import { AgentMemoryEditor } from "./AgentMemoryEditor";
+import { MemoryList } from "./MemoryList";
 import { AgentSpec } from "./AgentSpec";
 import { AgentErrors, AgentRoute, AgentSkills } from "./AgentWork";
-import { Experiments } from "./Experiments";
 import { ScientificHistory } from "./ScientificHistory";
 import { ReplayFidelity } from "./ReplayFidelity";
 import { AgentList, LabHub, type LabArea } from "./LabHub";
+import { LinkedAgents } from "./LinkedAgents";
 import { AgentKnowledge } from "./AgentKnowledge";
+import type { OpenedConversation } from "./AgentProfileDialogs";
 import { HarnessPanorama } from "./HarnessPanorama";
 import { useAgentKnowledge } from "./knowledge";
-import { AGENTS, AGENT_LOOK, call, type Memory, type Spec } from "./types";
+import { AGENT_LOOK, SPECIALISTS, call, type Memory, type Spec } from "./types";
 
-// AI Research Lab: tres areas na entrada, cada uma SO com o que e dela (antes a ficha do agente misturava edicao,
-// experimentos e evidencias numa barra so, e um clique num lado trocava o estado do outro).
-//   Agentes      -> lista + ficha do agente (editar: visao, instrucoes, memoria, contexto, rota, skills, erros, codigo)
-//   Experimentos -> testes de um agente (comparar versoes; evidencias das comparacoes)
-//   Memoria      -> o sistema nervoso dos agentes (Maestro = cerebro) + navegacao e edicao das notas de cada agente
+// AI Research Lab: duas areas na entrada, cada uma SO com o que e dela.
+//   Agentes -> Maestro e agentes da pessoa. Os especialistas trabalham por tras: so aparecem na Visao geral de quem
+//              os usa, e dali se abre a ficha de cada um. A aba Aprendizado mostra as hipoteses do RSI e e onde a
+//              pessoa promove ou rejeita cada uma
+//   Memoria -> o sistema nervoso dos agentes (Maestro = cerebro) + navegacao e edicao das notas de cada agente
 // Nada aqui amplia permissao: ferramentas e politicas continuam no codigo do executor.
 
 type Area = "hub" | "agents" | "agent" | LabArea;
-type Tab = "visao" | "instrucoes" | "memoria" | "contexto" | "rota" | "skills" | "erros" | "codigo";
+type Tab = "visao" | "instrucoes" | "memoria" | "contexto" | "rota" | "skills" | "erros" | "aprendizado" | "codigo";
 
 const TABS: Array<{ id: Tab; label: string; hint: string }> = [
   { id: "visao", label: "Visão geral", hint: "Papel, ferramentas, modelo, limites e políticas" },
@@ -39,23 +41,26 @@ const TABS: Array<{ id: Tab; label: string; hint: string }> = [
   { id: "rota", label: "Rota", hint: "Por onde o pedido chega até o agente" },
   { id: "skills", label: "Skills", hint: "Manuais do Cérebro que o agente aplica" },
   { id: "erros", label: "Erros", hint: "Execuções que falharam e em que passo" },
+  { id: "aprendizado", label: "Aprendizado", hint: "Hipóteses testadas e as decisões que esperam você" },
   { id: "codigo", label: "Código", hint: "Arquivos do agente e mudanças revisadas" },
 ];
 const INTRO: Record<Area, string> = {
-  hub: "Três áreas, cada uma com um trabalho: editar os agentes, testar versões e cuidar da memória.",
-  agents: "Escolha um agente para ajustar como ele trabalha, ou crie um novo.",
+  hub: "Duas áreas, cada uma com um trabalho: editar os agentes e cuidar da memória.",
+  agents: "Aqui ficam o Maestro e os agentes que você criar. Abra um deles para ver a visão geral, a memória e o contexto.",
   agent: "",
-  experiments: "Só testes: crie versões de um agente, rode os mesmos casos e compare com a versão ativa.",
   memory: "O harness inteiro em 3D: por onde os pedidos passam, a memória de cada agente e o que o sistema aprendeu. Gire, aproxime e clique para abrir e editar as notas.",
 };
 
-type Move = { area?: Area; agent?: string; tab?: Tab; note?: string };
+type Move = { area?: Area; agent?: string; tab?: Tab; note?: string; from?: string };
 
-export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void }) {
+export function LabView({ onOpenSource, onConversation, onNewConversation }: {
+  onOpenSource?: (rel: string) => void;
+  onConversation?: (conversation: OpenedConversation) => void;
+  onNewConversation?: () => void;
+}) {
   const [area, setArea] = useState<Area>("hub");
   const [agent, setAgent] = useState<string>("MAESTRO");
   const [tab, setTab] = useState<Tab>("visao");
-  const [evidence, setEvidence] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [loadedSpec, setSpec] = useState<Spec | null>(null);
   const spec = loadedSpec?.agent === agent ? loadedSpec : null;
@@ -65,7 +70,9 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
   const [pending, setPending] = useState<Move | null>(null);
   const [note, setNote] = useState("");
   const [memTab, setMemTab] = useState<"conhecimento" | "memoria">("conhecimento");
+  const [memView, setMemView] = useState<"mapa" | "lista">("mapa");
   const [customizerOpen, setCustomizerOpen] = useState(false);
+  const [from, setFrom] = useState("");            // agente criado de onde se abriu um especialista
   useAllAgentCustomizations();
   const { knowledge, error: knowledgeError, reload: reloadKnowledge } = useAgentKnowledge();
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -93,6 +100,7 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
     }
     else if (m.agent) setNote("");
     if (m.tab) setTab(m.tab);
+    if (m.from !== undefined) setFrom(m.from);
     if (m.area) setArea(m.area);
   };
   // Sair de uma edicao nao salva pede confirmacao (vale para trocar de area, agente ou aba)
@@ -108,55 +116,26 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
   };
 
   const look = AGENT_LOOK[agent]!;
-  const pickerRef = useRef<HTMLDivElement>(null);
-  const onAgentKey = (e: React.KeyboardEvent) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    e.preventDefault();
-    const i = AGENTS.indexOf(agent as (typeof AGENTS)[number]);
-    const next = AGENTS[(i + (e.key === "ArrowRight" ? 1 : AGENTS.length - 1)) % AGENTS.length]!;
-    go({ agent: next });
-    requestAnimationFrame(() => pickerRef.current?.querySelector<HTMLButtonElement>(`[data-agent-card="${next}"]`)?.focus());
-  };
-  const agentPicker = (
-    <div
-      ref={pickerRef}
-      role="tablist"
-      aria-label="Selecionar agente"
-      onKeyDown={onAgentKey}
-      className="no-scrollbar grid w-full grid-cols-2 gap-2 py-2 sm:grid-cols-3 lg:grid-cols-6"
-    >
-      {AGENTS.map((id) => {
-        const selected = id === agent;
-        return (
-          <AgentCard
-            key={id}
-            agent={id}
-            role="tab"
-            selectionMode="selected"
-            selected={selected}
-            tabIndex={selected ? 0 : -1}
-            avatarSize={44}
-            onClick={() => !selected && go({ agent: id })}
-          />
-        );
-      })}
-    </div>
-  );
-
   return (
-    <div className={cn("h-full", area === "agent" || area === "experiments" ? "overflow-y-auto px-4 md:px-8" : "lab-landing")}>
+    <div className={cn("h-full", area === "agent" ? "overflow-y-auto px-4 md:px-8" : "lab-landing")}>
       {area === "hub" || area === "agents" || area === "memory" ? (
         <>
           <header className="lab-intro photo-ink">
-            <h1 className="text-fg">{area === "hub" ? "AI Research Lab" : area === "agents" ? "Agentes" : "Memória dos agentes"}</h1>
+            <h1 className="text-fg">{area === "hub" ? "AI Research Lab" : area === "agents" ? "Agentes" : "Memória"}</h1>
             <p className="text-fg-muted">{INTRO[area]}</p>
           </header>
           {area !== "hub" && <div className="lab-back"><Button size="compact" icon="arrow-left" onClick={() => go({ area: "hub" })}>Laboratório</Button></div>}
-          {area === "hub" && <LabHub onOpen={(next) => go({ area: next })} />}
-          {area === "agents" && <AgentList onOpen={(id) => go({ agent: id, tab: "visao", area: "agent" })} />}
+          {area === "hub" && <LabHub onOpen={(next) => go({ area: next, agent: "MAESTRO", from: "" })} />}
+          {area === "agents" && <AgentList onConversation={onConversation} initialOpenId={from} onReopened={() => setFrom("")}
+            onOpenMaestro={() => go({ agent: "MAESTRO", tab: "visao", area: "agent", from: "" })}
+            onOpenSpecialist={(id, profileId) => go({ agent: id, tab: "visao", area: "agent", from: profileId })} />}
           {area === "memory" && (
             <div className="lab-memory">
-              {knowledgeError ? <MemoryUnavailable error={knowledgeError} /> : (
+              <Segmented label="Forma de ver a memória" value={memView} onValueChange={(v) => setMemView(v as "mapa" | "lista")}
+                options={[{ value: "mapa", label: "Mapa 3D" }, { value: "lista", label: "Lista" }]} />
+              {knowledgeError ? <MemoryUnavailable error={knowledgeError} /> : memView === "lista" ? (
+                <MemoryList knowledge={knowledge} onOpen={(id, rel) => !dirty && (setMemTab("conhecimento"), go({ agent: id, note: rel }))} />
+              ) : (
                 <HarnessPanorama knowledge={knowledge} selected={agent} note={note} onOpenSource={onOpenSource}
                   onSelect={(id) => id !== agent && go({ agent: id })}
                   onNote={(id, rel) => go({ agent: id, note: rel })} />
@@ -168,10 +147,10 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
                     <h2 className="text-lg font-semibold text-fg">{getAgentDisplayName(agent)}</h2>
                     <p className="text-xs text-fg-muted">{getAgentPresentation(agent).role}</p>
                   </div>
+                  {agent !== "MAESTRO" && <Button size="compact" icon="arrow-left" onClick={() => go({ agent: "MAESTRO" })}>Maestro</Button>}
                   <Segmented label="Parte da memória" value={memTab} onValueChange={(v) => !dirty ? setMemTab(v as typeof memTab) : undefined}
                     options={[{ value: "conhecimento", label: "Conhecimento" }, { value: "memoria", label: "Memória e contexto" }]} />
                 </header>
-                {agentPicker}
                 {memTab === "memoria" ? <AgentMemoryEditor key={agent} agent={agent} onDirty={setDirty} />
                   : knowledge ? <AgentKnowledge key={agent} agent={agent} knowledge={knowledge} rel={note}
                     onRel={(rel) => rel !== note && go({ note: rel })} onDirty={setDirty} onChanged={reloadKnowledge} />
@@ -182,23 +161,26 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
         </>
       ) : (
         <div className="mx-auto max-w-[1450px] py-5">
-          <section aria-label={area === "agent" ? `Agente ${look.name}` : `Experimentos de ${look.name}`} className="lab-workbench">
+          <section aria-label={`Agente ${look.name}`} className="lab-workbench">
             <header className="lab-workbench-title">
-              <Button icon="arrow-left" size="compact" onClick={() => go({ area: area === "agent" ? "agents" : "hub" })}>
-                {area === "agent" ? "Agentes" : "Laboratório"}
-              </Button>
+              {agent !== "MAESTRO" ? (
+                <Button icon="arrow-left" size="compact"
+                  onClick={() => go(from ? { area: "agents" } : { agent: "MAESTRO", tab: "visao" })}>{from ? "Voltar" : "Maestro"}</Button>
+              ) : (
+                <Button icon="arrow-left" size="compact" onClick={() => go({ area: "agents" })}>Agentes</Button>
+              )}
               <AgentAvatar agent={agent} size={48} decorative interactive />
               <div className="min-w-0 flex-1">
-                <h2 className="truncate text-lg font-semibold text-fg">{area === "agent" ? getAgentDisplayName(agent) : `Experimentos · ${getAgentDisplayName(agent)}`}</h2>
-                <p className="truncate text-xs text-fg-muted">{area === "agent" ? spec?.role || getAgentPresentation(agent).role : "Variantes, casos e comparação com a versão ativa"}</p>
+                <h2 className="truncate text-lg font-semibold text-fg">{getAgentDisplayName(agent)}</h2>
+                <p className="truncate text-xs text-fg-muted">{spec?.role || getAgentPresentation(agent).role}</p>
               </div>
               <Button size="compact" icon="palette" onClick={() => setCustomizerOpen(true)}>
                 Personalizar visual
               </Button>
+              {agent === "MAESTRO" && onNewConversation && (
+                <Button size="compact" variant="primary" onClick={onNewConversation}>Nova conversa</Button>
+              )}
             </header>
-            <div className="px-3">{agentPicker}</div>
-
-            {area === "agent" ? <>
               <div ref={tabsRef} role="tablist" aria-label="Seções do agente" onKeyDown={onTabKey} className="no-scrollbar lab-editor-tabs flex gap-1 overflow-x-auto p-1">
                 {TABS.map((t) => {
                   const on = t.id === tab;
@@ -213,7 +195,18 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
                 })}
               </div>
               <div role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label} key={`${agent}-${tab}`} className="lab-editor-panel">
-                {error ? (
+                {tab === "visao" && agent === "MAESTRO" && (
+                  <GlassPanel className="mb-5 p-5">
+                    <h3 className="text-md font-semibold text-fg">Agentes vinculados</h3>
+                    <p className="mt-1 text-sm text-fg-muted">Trabalham por trás do Maestro, conforme o pedido. Abra um para ver e ajustar.</p>
+                    <div className="mt-4"><LinkedAgents ids={SPECIALISTS} onOpen={(id) => go({ agent: id, tab: "visao", from: "" })} /></div>
+                  </GlassPanel>
+                )}
+                {tab === "aprendizado" ? <>
+                  {/* Não depende da ficha: a decisão do RSI continua acessível se ela falhar ao carregar */}
+                  {agent === "MAESTRO" && <ReplayFidelity />}
+                  <ScientificHistory key={agent} agent={agent} />
+                </> : error ? (
                   <EmptyState icon="alert-circle" title="Agente indisponível" action={<Button onClick={() => setAttempt((v) => v + 1)}>Tentar de novo</Button>}>{error}</EmptyState>
                 ) : !spec || !memory ? (
                   <div className="space-y-4"><Skeleton className="h-40 rounded-r4" /><Skeleton className="h-64 rounded-r4" /></div>
@@ -226,17 +219,6 @@ export function LabView({ onOpenSource }: { onOpenSource?: (rel: string) => void
                   : tab === "erros" ? <AgentErrors agent={agent} />
                   : <AgentCode agent={agent} name={look.name} files={spec.files} />}
               </div>
-            </> : <>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2">
-                <Segmented label="Parte dos experimentos" value={evidence ? "evidencias" : "comparar"} onValueChange={(v) => setEvidence(v === "evidencias")}
-                  options={[{ value: "comparar", label: "Comparar versões" }, { value: "evidencias", label: "Evidências" }]} />
-              </div>
-              <div className="lab-editor-panel">
-                <><ReplayFidelity />
-                <ScientificHistory key={"science-" + agent} agent={agent} />
-                <Experiments key={agent} agent={agent} evidence={evidence} onEvidence={() => setEvidence(true)} onExperiments={() => setEvidence(false)} /></>
-              </div>
-            </>}
           </section>
         </div>
       )}

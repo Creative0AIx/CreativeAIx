@@ -5,7 +5,7 @@ tags: [agente, code]
 cssclasses: [agent-code]
 missao: "Criar e editar fontes de projetos sem executar codigo gerado."
 cor: "#34D399"
-playbooks: 4
+playbooks: 12
 skills: 6
 ---
 # Code Agent
@@ -35,6 +35,14 @@ skills: 6
 - [[Playbook - Script Python]]
 - [[Playbook - API REST]]
 - [[Playbook - App desktop Python]]
+- [[Playbook - Depurar erro e stack trace]]
+- [[Playbook - Testes automatizados]]
+- [[Playbook - Refatorar com seguranca]]
+- [[Playbook - Programa de linha de comando]]
+- [[Playbook - Numeros e datas em formato brasileiro]]
+- [[Playbook - Banco de dados SQLite]]
+- [[Playbook - Jogo ou interativo no navegador]]
+- [[Playbook - Documentar projeto]]
 
 ## Skills
 Aplicadas pelo agente só quando o pedido toca no assunto (até 3 por vez; ver [[Skills]]):
@@ -63,3 +71,25 @@ O fluxo publico usa manifestos e builders/contratos deterministas. As notas de s
 Procedimentos consolidados em [[Tarefas de referencia]]:
 
 [[Tarefas de referencia]]
+
+## Conhecimento
+- [[Noções de arquitetura de software]]
+- [[Noções de engenharia de software]]
+- [[Noções de React e TypeScript]]
+- [[Noções de HTML, CSS e acessibilidade]]
+- [[Noções de Node e npm]]
+- [[Noções de SQL e bancos de dados]]
+- [[Noções de segurança de aplicações]]
+- [[Noções de desempenho]]
+- [[Noções de depuração]]
+- [[Noções de ambientes e publicação]]
+- [[Engenharia agêntica - Código]]
+- [[Comandos PowerShell - Desenvolvimento]]
+- [[Atalhos do editor e do terminal]]
+- [[Cenários de decisão - Código]]
+- [[Noções de Python]]
+- [[Noções de web no navegador]]
+- [[Noções de APIs e segurança]]
+- [[Noções de Git]]
+- [[Cenários de teste - Código]]
+- [[Aprendizados - Código]]

@@ -114,6 +114,8 @@ def observe(agent: str, params: dict, extracted: dict, session: Session, written
         if agent == "WEB":
             if params.get("action_type") in ("research", "read_page"):
                 return "web: fontes coletadas em leitor isolado; janela interativa preservada"
+            if params.get("browser"):
+                session.browser = params["browser"]
             expect = "" if cont.get("type") == "web" else (extracted.get("url") or params.get("url") or "")
             if observe_web(session, expect):
                 return "web: aba anotada"
@@ -139,6 +141,12 @@ def observe(agent: str, params: dict, extracted: dict, session: Session, written
                     return f"app '{key}': janela não confirmada (não anotada)"
                 hwnd, title = win
             from core.browser_uia import is_browser_title
+            from core import user_browser
+            asked = params.get("app") or ""
+            picked = user_browser.key_of(asked) or (
+                user_browser.key_of(user_browser.window_exe(hwnd)) if asked == "navegador padrão" else "")
+            if picked:
+                session.browser = picked        # "abra meu Opera": os próximos sites abrem nele
             if is_browser_title(title):
                 observe_web(session)
                 return "desktop abriu o navegador: aba anotada"
@@ -188,6 +196,12 @@ def observe(agent: str, params: dict, extracted: dict, session: Session, written
 
         if agent in ("FILE", "DATA"):
             path = extracted.get("folder") or extracted.get("primary_path")
+            if path and os.path.isfile(path):
+                # Um arquivo não troca a pasta da conversa: depois de gerar ou mover um arquivo, "coloque nela"
+                # apontava para o próprio arquivo. Sem pasta anterior, vale a pasta dele.
+                session.remember_files([path])
+                current = session.folder
+                path = current if current and os.path.isdir(current) else os.path.dirname(path)
             if path:
                 session.remember_folder(path)
                 return f"pasta: {path}"

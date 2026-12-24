@@ -15,8 +15,12 @@ MAX_FILES = 40
 MAX_CONTENT = 1024 * 1024
 MAX_ROWS = 5000
 MAX_COLS = 100
+# Texto que o construtor só grava, nunca executa: web, dados e as linguagens comuns. Scripts que o Windows abre
+# direto (.bat, .cmd, .ps1, .vbs) e binários ficam de fora. Sem os dados, "inclua um CSV de exemplo" falhava.
 TEXT_EXT = {'.py', '.html', '.htm', '.css', '.js', '.mjs', '.ts', '.tsx', '.jsx', '.json', '.md',
-            '.txt', '.toml', '.yaml', '.yml', '.sql', '.svg', '.xml', '.ini', '.cfg', '.gitignore'}
+            '.txt', '.toml', '.yaml', '.yml', '.sql', '.svg', '.xml', '.ini', '.cfg', '.gitignore',
+            '.csv', '.tsv', '.jsonl', '.vue', '.svelte', '.java', '.kt', '.go', '.rs', '.rb', '.php', '.c',
+            '.h', '.cpp', '.hpp', '.cs', '.swift'}
 # Função (SUM(, cmd|), referência de célula logo após o sinal (+A1, -$B$2) ou separadores de DDE/outra aba.
 _FORMULA_LIKE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*\s*\(|^[+\-@]\s*\$?[A-Za-z]{1,3}\$?\d|[|!]")
 FORMULAS = {'SUM','AVERAGE', 'MIN', 'MAX', 'COUNT', 'COUNTA', 'COUNTIF', 'SUMIF', 'IF', 'ROUND', 'ABS'}
@@ -33,6 +37,15 @@ def _file_name(value):
     if re.fullmatch(r'(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])', value, re.I):
         raise ValueError('Nome reservado pelo sistema de arquivos do Windows.')
     return value
+
+
+def _inert_table(path, content):
+    """CSV abre no Excel: campo que viraria fórmula é recusado, como nas planilhas (número negativo passa)."""
+    for line in content.splitlines():
+        for field in re.split(r'[;,\t]', line):
+            value = field.strip().strip('"').strip()
+            if value.startswith('=') or (value.startswith(('+', '-', '@')) and _FORMULA_LIKE.search(value)):
+                raise ValueError(f'{path}: o campo "{value[:40]}" viraria formula no Excel; escreva como texto comum.')
 
 
 def validate_project(manifest):
@@ -56,7 +69,10 @@ def validate_project(manifest):
                 or any(re.match(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)', p, re.I) for p in rel.parts)):
             raise ValueError(f'Caminho invalido: {path}')
         if rel.suffix.lower() not in TEXT_EXT and rel.name not in ('.gitignore', '.env.example'):
-            raise ValueError(f'Tipo de arquivo nao suportado: {path}')
+            # A lista vai no erro: a segunda tentativa do modelo corrige em vez de repetir o mesmo arquivo
+            raise ValueError(f'Tipo de arquivo nao suportado: {path}. Extensoes aceitas: {" ".join(sorted(TEXT_EXT))}')
+        if rel.suffix.lower() in ('.csv', '.tsv'):
+            _inert_table(path, content)
         key = path.casefold()
         if key in seen or any(key.startswith(old + '/') or old.startswith(key + '/') for old in seen):
             raise ValueError('Caminhos duplicados ou conflitantes.')

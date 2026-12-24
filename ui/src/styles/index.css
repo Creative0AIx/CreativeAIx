@@ -77,11 +77,8 @@ body {
   color: var(--text-primary);
   font-family: var(--font-sans-family);
   font-size: var(--size-md);
-  /* Inter com os desenhos alternativos mais limpos (l com cauda, 1/3/4 abertos, a de um andar): o mesmo ajuste
-     usado por Linear e Vercel. Medidas em px inteiros e pesos 450-600: o texto fica nitido em qualquer escala. */
-  font-feature-settings: "cv01", "cv02", "cv03", "cv04", "cv11", "ss03";
+  /* Atkinson Hyperlegible: os desenhos ja distinguem 0/O e 1/l/I; espacamento natural, sem apertar. */
   font-optical-sizing: auto;
-  letter-spacing: -0.006em;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   user-select: none;
@@ -90,7 +87,12 @@ h1,
 h2,
 h3,
 .font-display {
-  letter-spacing: -0.022em;
+  letter-spacing: -0.012em;
+}
+
+/* O que a pessoa lê e pode querer copiar continua selecionável (o resto da interface não) */
+[data-chat-answer], [data-chat-said], [data-chat-feedback], .chat-selectable {
+  user-select: text;
 }
 
 body.mini {
@@ -170,6 +172,12 @@ body.mini {
 [data-blur="off"] * {
   backdrop-filter: none !important;
 }
+/* Menus e diálogos de vidro sem desfoque ficam opacos: qualquer transparência deixava o título de trás aparecer
+   como texto fantasma no meio da lista. Só os de vidro: a tela de abertura também é um diálogo e, pintada por esta
+   regra, escondia o papel de parede. */
+:root[data-blur="off"] :is(.bg-glass-hi, .composer-menu):is([role="menu"], [role="dialog"]) {
+  background-color: var(--bg-surface);
+}
 
 /* Com foto de fundo (Harness), cabecalho de pagina ganha o mesmo material dos paineis. */
 [data-photo="on"] .on-photo {
@@ -213,9 +221,9 @@ body.mini {
 }
 [data-photo="on"],
 [data-photo="on"][data-theme="escuro"] {
-  --bg-sidebar: rgb(14 15 17 / calc(0.48 + var(--glass-boost)));
-  --bg-glass: rgb(16 17 19 / calc(0.5 + var(--glass-boost)));
-  --bg-glass-hi: rgb(24 25 28 / calc(0.64 + var(--glass-boost)));
+  --bg-sidebar: rgb(15 15 16 / calc(0.48 + var(--glass-boost)));
+  --bg-glass: rgb(17 17 18 / calc(0.5 + var(--glass-boost)));
+  --bg-glass-hi: rgb(26 26 27 / calc(0.64 + var(--glass-boost)));
   --edge: rgb(255 255 255 / 0.12);
 }
 [data-photo="on"][data-theme="claro"] {
@@ -748,11 +756,37 @@ html {
     0 2px 10px rgb(0 0 0 / 0.25);
 }
 
-/* Chat: a mesma pilha do app (OpenAI Sans quando instalada; senao Geist), com o espacamento do chat. */
+/* Abertura da Conversa e dicas sob a caixa ficam soltas sobre o fundo: a arte em pontos tem brancos puros bem
+   atras das letras, e a sombra curta acima nao basta. Halo escuro justo nas letras, sem placa. */
+[data-photo="on"] .chat-intro.photo-ink h1,
+[data-photo="on"] .chat-intro.photo-ink p,
+[data-photo="on"] .chat-intro.photo-ink .cx-agent-status,
+[data-photo="on"] .chat-landing .composer-footer {
+  text-shadow:
+    0 0 3px rgb(0 0 0 / 0.95),
+    0 0 9px rgb(0 0 0 / 0.9),
+    0 0 20px rgb(0 0 0 / 0.75);
+}
+[data-photo="on"] .chat-landing .composer-footer {
+  color: rgb(255 255 255 / 0.86);
+}
+/* Rótulos soltos com cor própria (nome do agente e "Pede aprovação") também usam a tinta clara: no modo claro
+   ficavam escuros sobre a paisagem. Os avisos de outros modos e estados mantêm a cor deles. */
+[data-photo="on"] .chat-intro.photo-ink .cx-agent-status[data-state="available"],
+[data-photo="on"] .chat-landing .composer-authorization.text-fg-muted {
+  color: rgb(255 255 255 / 0.86);
+}
+/* O que já traz a própria superfície (o botão ao lado do nome do agente) usa a tinta do tema: herdando a tinta
+   clara ficava branco sobre branco. */
+[data-photo="on"] .photo-ink .ink-chip {
+  color: var(--text-secondary);
+  text-shadow: none;
+}
+
+/* Chat: a mesma fonte do app, com espacamento natural para leitura longa. */
 .chat-font {
   font-family: var(--font-sans-family);
-  font-feature-settings: normal;
-  letter-spacing: -0.01em;
+  letter-spacing: normal;
 }
 
 /* Cerebro: cada coluna e um painel de vidro proprio (com a foto aparecendo nas margens), nao uma coluna solta */

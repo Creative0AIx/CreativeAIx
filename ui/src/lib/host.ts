@@ -72,21 +72,7 @@ export async function pickFolder(): Promise<string> {
   return "";
 }
 
-export async function saveLabDocument(name: string, content: string): Promise<boolean> {
-  if (inQt) {
-    const reply = await core().callWithin(DIALOG_TIMEOUT_MS, "saveLabFile", name, content) as { ok?: boolean; error?: string; cancelled?: boolean };
-    if (!reply?.ok) throw new Error(reply?.error || "Não foi possível salvar o arquivo.");
-    return !reply.cancelled;
-  }
-  const url = URL.createObjectURL(new Blob([content], { type: "text/plain;charset=utf-8" }));
-  const anchor = Object.assign(document.createElement("a"), { href: url, download: name });
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return true;
-}
-
 /** Endereco de um papel de parede (servido pelo app://wallpaper do host). */
-export function wallpaperUrl(id: string): string | null {
-  // "gen:..." e desenhado pelo app (lib/generative.ts), nao e arquivo
-  return inQt && id && !id.startsWith("gen:") ? `app://wallpaper/${encodeURIComponent(id)}` : null;
+export function wallpaperUrl(id: string, thumb = false): string | null {
+  return inQt && id ? `app://wallpaper/${encodeURIComponent(id)}${thumb ? "?thumb" : ""}` : null;
 }

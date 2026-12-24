@@ -86,22 +86,33 @@ def command(tool: str, exe: list, workdir: str) -> list:
     raise BrainError("Diga com qual agente: Claude Code ou Codex.")
 
 
-def parse_output(tool: str, lines: list) -> dict:
-    """Saída da CLI -> {"reply", "summary", "subtasks"}. BrainError quando não há JSON válido."""
-    text, failure = "", ""
+def _events(lines: list) -> list:
+    """Uma linha por evento, ou a lista inteira num JSON só (`--output-format json` em versões que devolvem lista)."""
+    found = []
     for line in lines:
         line = line.strip()
-        if not line.startswith("{"):
+        if not line.startswith(("{", "[")):
             continue
         try:
-            ev = json.loads(line)
+            value = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(ev, dict):
-            continue
+        found += [v for v in (value if isinstance(value, list) else [value]) if isinstance(v, dict)]
+    return found
+
+
+def parse_output(tool: str, lines: list) -> dict:
+    """Saída da CLI -> {"reply", "summary", "subtasks"}. BrainError quando não há JSON válido.
+
+    Erro declarado pela CLI nunca é lido como plano: o texto dele é o motivo (login vencido, limite de uso), e
+    antes virava "a resposta não veio no formato de plano"."""
+    text, failure = "", ""
+    for ev in _events(lines):
         if tool == "claude" and ev.get("type") == "result":
             if ev.get("is_error") or ev.get("subtype") != "success":
                 failure = str(ev.get("result") or ev.get("subtype") or "falhou")
+                text = ""
+                continue
             structured = ev.get("structured_output")
             if isinstance(structured, dict):
                 return _shape(structured)
@@ -113,7 +124,7 @@ def parse_output(tool: str, lines: list) -> dict:
             elif ev.get("type") in ("turn.failed", "error"):
                 err = ev.get("error") if isinstance(ev.get("error"), dict) else {}
                 failure = str(err.get("message") or ev.get("message") or "falhou")
-    if failure and not text:
+    if failure and (tool == "claude" or not text):
         raise BrainError(failure[:600])
     match = re.search(r"\{[\s\S]*\}", text or "")
     if not match:
@@ -169,8 +180,11 @@ def plan(tool: str, task: str, *, context: str = "", on_progress: Optional[Calla
         out = parse_output(tool, lines)
     except BrainError as error:
         why = str(error)
-        if re.search(r"not logged in|login|unauthori[sz]ed|authentication", why + (res.get("stderr") or ""), re.I):
-            raise BrainError(f"{name} pediu login. {ca.login_help(tool, exe)}") from None
+        if re.search(r"not logged in|log ?in\b|unauthori[sz]ed|authenticat|oauth|api key",
+                     why + (res.get("stderr") or ""), re.I):
+            raise BrainError(f"O login do {name} venceu ou não existe, por isso ele não respondeu. "
+                             f"{ca.login_help(tool, exe)} Sem isso, envie a mensagem sem o /{tool}: "
+                             "quem responde é o modelo escolhido no app.") from None
         raise
     say(f"{name} respondeu em {elapsed:.0f} s")
     return {**out, "elapsed_s": elapsed}

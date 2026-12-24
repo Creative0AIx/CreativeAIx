@@ -157,6 +157,10 @@ def record_outcome(vault: Path, entry: dict, archive: Path = ARCHIVE) -> Optiona
     """Atualiza a referencia que bate com esta execucao. Devolve o que mudou (para log)."""
     if entry.get("dry_run") or not entry.get("subtasks"):
         return None
+    if not entry.get("success"):
+        from core.goal import teaches
+        if not (teaches(entry.get("outcome")) and teaches(entry.get("status"))):
+            return None      # cancelamento, recusa ou limite nao contam contra a referencia
     evidence = _evidence_notes(entry)
     if not evidence:
         return None

@@ -15,6 +15,8 @@ import time
 import getpass
 from datetime import datetime
 
+from core.runtime_paths import open_as_person
+
 
 BLOCKED_CMDS = ["rm -rf","rmdir /s","format c","del /f /s","shutdown","reg delete","diskpart","bcdedit"]
 USERNAME = getpass.getuser()
@@ -118,7 +120,9 @@ class FileActions:
                 ws.column_dimensions[col[0].column_letter].width = max(mx+2, 10)
             if os.path.dirname(filepath): os.makedirs(os.path.dirname(filepath), exist_ok=True)
             wb.save(filepath)
-            os.startfile(filepath); time.sleep(2)     # abre pelo app padrao, sem passar o caminho por um shell
+            if not open_as_person(filepath):
+                os.startfile(filepath)                # abre pelo app padrao, sem passar o caminho por um shell
+            time.sleep(2)
             return f"📊 {filepath} ({len(data)} linhas)"
         except ImportError:
             return "❌ openpyxl não instalado. Use pip_install primeiro."

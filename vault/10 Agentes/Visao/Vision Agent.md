@@ -26,3 +26,9 @@ cor: "#F87171"
 Referência de engenharia (este agente não recebe prompt com skills):
 - [[performance-and-reliability-engineer]] — quando o pedido fala de lento, rapido, demora, pesado, travando, muitos arquivos… _(só documentação: este agente não planeja com o modelo)_
 
+## Conhecimento
+- [[Noções de interfaces e padrões visuais]]
+- [[Engenharia agêntica - Visão]]
+- [[Noções de leitura de tela]]
+- [[Cenários de teste - Visão]]
+- [[Aprendizados - Visão]]

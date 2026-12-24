@@ -160,6 +160,33 @@ def resolve_path(raw: str) -> str:
     return os.path.normpath(p)
 
 
+# O que pode vir antes e depois de um nome de pasta conhecida para ele ser a pasta. "GitHub Desktop", "Docker
+# Desktop" ou "Google Fotos" têm a palavra no meio do nome de um programa e não são pasta.
+_BEFORE_FOLDER = frozenset({"", "o", "a", "os", "as", "meu", "meus", "minha", "minhas", "na", "no", "nas", "nos",
+                            "da", "do", "das", "dos", "em", "para", "pra", "de", "dentro", "ate", "ai"})
+_AFTER_FOLDER = frozenset({"", "e", "no", "na", "do", "da", "de", "em", "com", "para", "pra", "por", "agora", "ai",
+                           "aqui", "entao", "depois", "como", "chamado", "chamada", "que", "recentes", "hoje", "dentro"})
+_FOLDER_VERB = re.compile(r"(?:abr|mostr|acess|entr)\w*|ir|vai|va|ver|veja")
+
+
+def names_known_folder(n: str) -> bool:
+    """O texto (já normalizado) usa uma pasta conhecida como pasta?"""
+    for alias in sorted(_ALIASES, key=len, reverse=True):
+        for found in re.finditer(rf"\b{re.escape(alias)}\b", n):
+            before, after = n[:found.start()].split(), n[found.end():].split()
+            previous = before[-1] if before else ""
+            if before and re.search(r"\b(?:pasta|diretorio)(?: (?:de|do|da|dos|das))?$", " ".join(before)):
+                return True
+            if previous not in _BEFORE_FOLDER and not _FOLDER_VERB.fullmatch(previous):
+                continue
+            if previous in ("de", "do", "da") and len(before) > 1 and before[-2] in ("app", "aplicativo", "programa"):
+                continue
+            following = after[0].strip(".,;:!?") if after else ""
+            if following in _AFTER_FOLDER:
+                return True
+    return False
+
+
 def is_open_folder_request(task: str) -> bool:
     """'abra a pasta downloads', 'abrir C:\\projetos', 'mostre meus documentos'."""
     n = _norm(task)
@@ -171,4 +198,4 @@ def is_open_folder_request(task: str) -> bool:
     if re.search(r"https?://|www\.|\b(site|google|gmail|youtube|navegador|pesquis|baix)", n):
         return False
     return bool(extract_path(task)) and bool(re.search(r"\b(pasta|diretorio|caminho|explorador|[a-z]:[\\/])", n)
-                                              or any(re.search(rf"\b{a}\b", n) for a in _ALIASES))
+                                              or names_known_folder(n))

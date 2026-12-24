@@ -22,8 +22,6 @@ import {
 import { deriveAgentExecution, deriveTurnAgent } from "./agentExecution";
 import { wirePageVisibility } from "./appearance";
 import { initialTaskState, taskReducer, type TaskAction, type TaskState } from "./taskStore";
-import { ART, RAMP } from "../views/lab/AgentArtwork";
-import { halftone } from "../views/lab/halftone";
 
 const ev = (name: string, payload: unknown, now = 1000): TaskAction => ({ type: "event", name, payload, now });
 const run = (actions: TaskAction[], from: TaskState = initialTaskState) => actions.reduce(taskReducer, from);
@@ -78,17 +76,14 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
     expect(AGENT_REGISTRY.CODE?.fallback).toBe("</>");
   });
 
-  it("preserva as ilustrações originais em meio-tom (halftone) da entrada principal do AI Research Lab", () => {
-    for (const id of ["MAESTRO", "DATA", "WEB"] as const) {
-      const grid = halftone(id);
-      expect(grid.length).toBeGreaterThan(1000);
-      expect(RAMP[id]).toHaveLength(3);
-      expect(ART[id].paper).toMatch(/^#[0-9a-f]{6}$/i);
-    }
-  });
-
   it("renderiza AgentAvatar compacto, em camadas animadas 3D, formas Grok Bot e fallback resiliente", () => {
-    const standalone = renderToStaticMarkup(<AgentAvatar agent="WEB" size={44} />);
+    // O padrão é o personagem 3D, desenhado no canvas e com nome acessível
+    const live = renderToStaticMarkup(<AgentAvatar agent="WEB" size={44} />);
+    expect(live).toContain('data-character="WEB"');
+    expect(live).toContain("<canvas");
+    expect(live).toContain('aria-label="Agente Web"');
+
+    const standalone = renderToStaticMarkup(<AgentAvatar agent="WEB" size={44} artOverride="CLASSICO" />);
     expect(standalone).toContain('width="44"');
     expect(standalone).toContain('height="44"');
     expect(standalone).toContain('alt="Agente Web"');
@@ -96,23 +91,27 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
 
     const decorative = renderToStaticMarkup(<AgentAvatar agent="FILE" size="xs" decorative />);
     expect(decorative).toContain('aria-hidden="true"');
-    expect(decorative).toContain('alt=""');
+    expect(decorative).not.toContain("aria-label=");
 
-    const codeImg = renderToStaticMarkup(<AgentAvatar agent="CODE" size={64} />);
+    const codeImg = renderToStaticMarkup(<AgentAvatar agent="CODE" size={64} artOverride="CLASSICO" />);
     expect(codeImg).toContain("CreativeAIx_Agente_Codigo@sm.png");
     expect(codeImg).toContain('alt="Agente Código"');
 
     // Palco grande ou interativo monta as 3 camadas (_base + _props + _eyes) para olhar vivo e recoloração seletiva
-    const layered = renderToStaticMarkup(<AgentAvatar agent="MAESTRO" size={124} interactive frameless />);
+    const layered = renderToStaticMarkup(<AgentAvatar agent="MAESTRO" size={124} interactive frameless artOverride="CLASSICO" />);
     expect(layered).toContain("CreativeAIx_Agente_Maestro_base.png");
     expect(layered).toContain("CreativeAIx_Agente_Maestro_props.png");
     expect(layered).toContain("CreativeAIx_Agente_Maestro_eyes.png");
     expect(layered).toContain("cx-agent-avatar--frameless");
 
     // Cor personalizada aplica filtro SVG <feColorMatrix> apenas na camada base
-    const tinted = renderToStaticMarkup(<AgentAvatar agent="DATA" size={72} colorOverride="violet" />);
+    const tinted = renderToStaticMarkup(<AgentAvatar agent="DATA" size={72} colorOverride="violet" artOverride="CLASSICO" />);
     expect(tinted).toContain("feColorMatrix");
     expect(tinted).toContain('data-color="violet"');
+    // No 3D a cor vai direto no material, sem filtro por cima da imagem
+    const tinted3d = renderToStaticMarkup(<AgentAvatar agent="DATA" size={72} colorOverride="violet" />);
+    expect(tinted3d).not.toContain("feColorMatrix");
+    expect(tinted3d).toContain('data-color="violet"');
 
     // Silhuetas estilo Grok Bot renderizam SVG vetorial com olhos móveis em pílula
     const grokOrb = renderToStaticMarkup(<AgentAvatar agent="WEB" size={72} formOverride="orb" colorOverride="teal" />);
@@ -128,9 +127,10 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
   });
 
   it("permite personalizar cor, forma estilo Grok Bot, modo de movimento e apelido com restauração limpa", () => {
-    expect(AGENT_COLOR_PRESETS).toHaveLength(10);
+    expect(AGENT_COLOR_PRESETS).toHaveLength(11);
+    expect(AGENT_COLOR_PRESETS[0]?.id).toBe("auto");
     expect(AGENT_FORM_PRESETS).toHaveLength(8);
-    expect(AGENT_MOTION_PRESETS).toHaveLength(5);
+    expect(AGENT_MOTION_PRESETS).toHaveLength(7);
 
     updateAgentCustomization("CODE", {
       color: "emerald",
@@ -143,6 +143,7 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
       form: "squircle",
       motion: "playful",
       customName: "DevBot",
+      art: "",
     });
     expect(getAgentDisplayName("CODE")).toBe("DevBot");
     expect(agentLabel("CODE")).toBe("DevBot");
@@ -152,6 +153,13 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
     expect(studioHtml).toContain('aria-label="Cor do agente"');
     expect(studioHtml).toContain('aria-label="Estilo e forma do agente"');
     expect(studioHtml).toContain('aria-label="Modo de animação do agente"');
+    // Os mesmos mascotes 3D oferecidos ao criar um agente
+    expect(studioHtml).toContain('aria-label="Mascote 3D do agente"');
+    updateAgentCustomization("MAESTRO", { art: "DATA", form: "companion" });
+    const other = renderToStaticMarkup(<AgentAvatar agent="MAESTRO" size={72} />);
+    expect(other).toContain('data-agent="MAESTRO"');
+    expect(other).toContain('data-character="DATA"');
+    resetAgentCustomization("MAESTRO");
 
     applyPresetAcrossAgents(COMPANION_AGENT_IDS, { color: "pink" });
     expect(getAgentCustomization("MAESTRO").color).toBe("pink");
@@ -280,8 +288,21 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
       },
     };
     const root = { dataset: {} as Record<string, string> } as unknown as HTMLElement;
-    const stop = wirePageVisibility(doc as never, root);
+    const onWindow: Record<string, () => void> = {};
+    const win = {
+      addEventListener: (name: string, fn: () => void) => { onWindow[name] = fn; },
+      removeEventListener: (name: string) => { delete onWindow[name]; },
+    };
+    const stop = wirePageVisibility(doc as never, root, win as never);
     expect(root.dataset.pageHidden).toBe("false");
+    expect(root.dataset.windowFocus).toBe("true");
+    let focused = false;
+    (doc as { hasFocus?: () => boolean }).hasFocus = () => focused;
+    onWindow.blur?.();
+    expect(root.dataset.windowFocus).toBe("false");
+    focused = true;
+    onWindow.focus?.();
+    expect(root.dataset.windowFocus).toBe("true");
     doc.hidden = true;
     listeners.visibilitychange?.();
     expect(root.dataset.pageHidden).toBe("true");

@@ -22,6 +22,8 @@ import time
 
 FRAME_LIMIT = 65536
 TOOL_LIMIT = 100
+REMEMBER_S = 30 * 24 * 3600      # cadastro lembrado: o prazo recomeça a cada conexão que dá certo
+REVIVE_AFTER_S = 30              # quem caiu é tentado de novo no uso, no máximo a cada meio minuto
 NAME = re.compile(r'[A-Za-z0-9_-]{1,100}')
 SECRET = re.compile(r'(?:sk-[A-Za-z0-9_-]{16,}|(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S{8,})', re.I)
 
@@ -268,14 +270,117 @@ class _Peer:
 
 
 class McpClientManager:
-    """Registro em memória. Só o host com aprovação explícita pode cadastrar ou conceder ferramentas."""
-    def __init__(self):
+    """Servidores aprovados. Só o host com aprovação explícita pode cadastrar ou conceder ferramentas.
+
+    `store`: onde ficam os cadastros que a pessoa pediu para lembrar, cifrados pelo DPAPI do usuário (um arquivo
+    escrito à mão, por um agente ou vindo de outra máquina é ignorado). O digest do script continua valendo: script
+    alterado pede nova aprovação. Sem store, tudo vive só nesta execução."""
+    def __init__(self, store=None):
         self._servers, self._lock = {}, threading.RLock()
+        self._store = Path(store) if store else None
+        self._load()
+
+    def _load(self):
+        if self._store is None or not self._store.is_file():
+            return
+        try:
+            from core import secret_store
+            rows = json.loads(secret_store.unprotect(self._store.read_bytes()).decode('utf-8')).items()
+        except Exception:
+            print('[mcp] cadastros guardados ilegíveis neste usuário; ignorados.')
+            return
+        for server_id, row in rows:
+            try:
+                remaining = row['expires_at'] - time.time()
+                if remaining <= 0 or not NAME.fullmatch(server_id):
+                    continue
+                grants = {p['name']: ToolPermission(p['name'], p['read_only'],
+                                                    {k: tuple(v) for k, v in p['resources'].items()})
+                          for p in row['permissions']}
+                self._servers[server_id] = {'script': Path(row['script']), 'digest': row['digest'],
+                    'permissions': grants, 'timeout': float(row['timeout']), 'max_calls': int(row['max_calls']),
+                    'calls': 0, 'expires': time.monotonic() + min(remaining, REMEMBER_S), 'peer': None, 'tools': {},
+                    'revoked': False, 'status': 'desconectado', 'last_error': '', 'inflight': False,
+                    'remember': True, 'autoconnect': row['autoconnect'] is True}
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+
+    def _save(self):
+        if self._store is None:
+            return
+        from core import secret_store
+        from core.atomic_io import replace_file
+        offset = time.time() - time.monotonic()
+        rows = {key: {'script': str(e['script']), 'digest': e['digest'], 'timeout': e['timeout'],
+                      'max_calls': e['max_calls'], 'autoconnect': e['autoconnect'], 'expires_at': offset + e['expires'],
+                      'permissions': [{'name': p.name, 'read_only': p.read_only,
+                                       'resources': {k: list(v) for k, v in p.resources.items()}}
+                                      for p in e['permissions'].values()]}
+                for key, e in self._servers.items() if e['remember'] and not e['revoked']}
+        try:
+            blob = secret_store.protect(json.dumps(rows, ensure_ascii=False).encode('utf-8'))
+            self._store.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self._store.with_suffix('.tmp')
+            temporary.write_bytes(blob)
+            replace_file(temporary, self._store)
+        except (OSError, secret_store.SecretStoreError):
+            raise McpError('Não foi possível guardar o cadastro neste computador.') from None
+
+    def restore(self):
+        """Reconecta o que a pessoa pediu para lembrar. Uma falha fica no estado do servidor."""
+        for server_id in [key for key, entry in list(self._servers.items()) if entry['autoconnect']]:
+            try:
+                self.connect(server_id)
+            except McpError as error:
+                with self._lock:
+                    entry = self._servers.get(server_id)
+                    if entry is not None and entry['status'] == 'desconectado':
+                        entry['status'], entry['last_error'] = 'erro', str(error)
+
+    @staticmethod
+    def _notice_exit(entry):
+        """Processo que morreu sozinho não pode continuar aparecendo como conectado."""
+        peer = entry['peer']
+        if peer is None or entry['inflight']:
+            return
+        process = getattr(peer, 'process', None)
+        if process is not None and process.poll() is not None:
+            entry['peer'] = None
+            entry['tools'] = {}
+            entry['status'], entry['last_error'] = 'erro', 'O servidor MCP encerrou.'
+            try:
+                peer.close()
+            except Exception:
+                pass
+
+    def revive(self):
+        """Reconecta, no caminho dos agentes (nunca na interface), o servidor lembrado que caiu. Não repete a
+        consulta que falhou e não mexe no que a pessoa desligou, revogou ou precisa aprovar de novo."""
+        for server_id in list(self._servers):
+            with self._lock:
+                entry = self._servers.get(server_id)
+                if entry is None:
+                    continue
+                self._notice_exit(entry)
+                due = (entry['autoconnect'] and entry['peer'] is None and entry['status'] == 'erro'
+                       and not entry['revoked'] and not entry['inflight']
+                       and time.monotonic() - entry.get('tried', 0) >= REVIVE_AFTER_S)
+                if due:
+                    entry['tried'] = time.monotonic()
+            if due:
+                try:
+                    self.connect(server_id)
+                except McpError:
+                    pass                                    # o estado "erro" continua visível
 
     def register(self, server_id, script, *, approved=False, permissions=(), timeout=5.0,
-                 max_calls=100, expires_in=3600):
+                 max_calls=100, expires_in=3600, remember=False):
         if approved is not True:
             raise ApprovalRequired('Aprovação explícita do servidor pelo host é obrigatória.')
+        if type(remember) is not bool or (remember and self._store is None):
+            raise McpError('Não há onde lembrar este cadastro neste computador.')
+        if remember:
+            expires_in = REMEMBER_S
         if not isinstance(server_id, str) or not NAME.fullmatch(server_id):
             raise McpError('Identificador de servidor inválido.')
         path = _plain(script)
@@ -283,7 +388,8 @@ class McpClientManager:
             raise McpError('Apenas script Python local aprovado de até 1 MiB é admitido.')
         if (type(timeout) not in (int, float) or not math.isfinite(timeout) or not 0.1 <= timeout <= 30
                 or type(max_calls) is not int or not 1 <= max_calls <= 1000
-                or type(expires_in) not in (int, float) or not math.isfinite(expires_in) or not 1 <= expires_in <= 86400):
+                or type(expires_in) not in (int, float) or not math.isfinite(expires_in)
+                or not 1 <= expires_in <= (REMEMBER_S if remember else 86400)):
             raise McpError('Limites de execução MCP inválidos.')
         grants = {}
         if not isinstance(permissions, (list, tuple)) or len(permissions) > TOOL_LIMIT:
@@ -307,7 +413,13 @@ class McpClientManager:
             self._servers[server_id] = {'script': path, 'digest': hashlib.sha256(path.read_bytes()).hexdigest(),
                 'permissions': grants, 'timeout': float(timeout), 'max_calls': max_calls, 'calls': 0,
                 'expires': time.monotonic() + expires_in, 'peer': None, 'tools': {}, 'revoked': False,
-                'status': 'desconectado', 'last_error': '', 'inflight': False}
+                'status': 'desconectado', 'last_error': '', 'inflight': False,
+                'remember': remember, 'autoconnect': remember}
+            try:
+                self._save()
+            except McpError:
+                del self._servers[server_id]
+                raise
         return self.list_servers()
 
     def _entry(self, server_id):
@@ -363,6 +475,9 @@ class McpClientManager:
                 self._close(entry)
                 entry['status'], entry['last_error'] = 'erro', 'Conexão MCP recusada ou indisponível.'
                 raise McpError(entry['last_error']) from None
+            if entry['remember']:
+                entry['autoconnect'], entry['expires'] = True, time.monotonic() + REMEMBER_S
+                self._save()
             return self.tools(server_id)
 
     def tools(self, server_id):
@@ -468,23 +583,30 @@ class McpClientManager:
             if entry is not None:
                 self._close(entry)
                 entry['status'] = 'desconectado'
+                if entry['remember'] and entry['autoconnect']:
+                    entry['autoconnect'] = False            # desligar de propósito vale também depois de reabrir
+                    self._save()
 
     def revoke(self, server_id):
         with self._lock:
-            self.disconnect(server_id)
-            if server_id in self._servers:
-                self._servers[server_id]['revoked'] = True
-                self._servers[server_id]['status'] = 'nao_autorizado'
+            entry = self._servers.get(server_id)
+            if entry is None:
+                return
+            entry['revoked'] = True
+            self._close(entry)
+            entry['status'] = 'nao_autorizado'
+            self._save()                                    # revogado sai do arquivo
 
     def list_servers(self):
         with self._lock:
             for entry in self._servers.values():
+                self._notice_exit(entry)
                 if entry['revoked'] or time.monotonic() >= entry['expires']:
                     self._close(entry)
                     entry['status'] = 'nao_autorizado'
             return [{'id': key, 'script': entry['script'].name, 'status': entry['status'],
                      'calls': entry['calls'], 'max_calls': entry['max_calls'], 'last_error': entry['last_error'],
-                     'permissions': sorted(entry['permissions']), 'transport': 'stdio',
+                     'permissions': sorted(entry['permissions']), 'transport': 'stdio', 'remembered': entry['remember'],
                      'permission_details': [{'name': p.name, 'read_only': p.read_only,
                                              'resources': {k: list(v) for k, v in p.resources.items()}}
                                             for p in entry['permissions'].values()],
@@ -492,8 +614,15 @@ class McpClientManager:
                     for key, entry in self._servers.items()]
 
 
-_manager = McpClientManager()
+_manager = None
+_manager_lock = threading.Lock()
 
 
 def get_mcp_clients():
-    return _manager
+    global _manager
+    with _manager_lock:
+        if _manager is None:
+            from core.runtime_paths import state_path
+            _manager = McpClientManager(state_path('mcp/clients.bin',
+                                                   Path(__file__).resolve().parents[1] / 'memory' / 'mcp_clients.bin'))
+        return _manager

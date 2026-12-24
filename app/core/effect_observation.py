@@ -14,6 +14,11 @@ def _element_state(handle):
     }""")
 
 
+def _lines(text):
+    """Quebras de linha iguais (o Bloco de Notas devolve "\\r") e sem a quebra final que o editor acrescenta."""
+    return str(text or "").replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+
+
 class EffectObserver:
     from core.effect_contracts import ACTION_CONTRACTS
     ACTIONS = frozenset({'replace_document_literal', 'blank_document', 'app_type', 'web_goto', 'web_new_tab', 'web_type', 'open_app', 'close_app', 'uia_type'} | set(ACTION_CONTRACTS))
@@ -86,7 +91,7 @@ class EffectObserver:
                 return {"window": hwnd, "tab": selected_tab(hwnd), "tabs": tab_ids(hwnd)}
             if action == "replace_document_literal" or (action == "app_type" and params.get("verify_literal")):
                 from core.desktop_identity import document_state
-                hwnd = params.get("hwnd") if action == "replace_document_literal" else getattr(self.engine, "_doc_hwnd", None)
+                hwnd = params.get("hwnd") or getattr(self.engine, "_doc_hwnd", None)
                 return {"window": hwnd, "document": document_state(hwnd)}
             if action == 'uia_type':
                 driver = self.engine.il.uia
@@ -121,6 +126,16 @@ class EffectObserver:
                 exe = _KNOWN_EXE.get(_norm_name(name), "")
                 if exe.endswith(".exe"):
                     return dict(name=name, exe=exe, existing=set(_app_windows(name)))
+                if params.get("app_id"):
+                    from core import installed_apps
+                    entry = installed_apps.catalog().by_id(params["app_id"])
+                    if entry:          # sem nome de processo conhecido: vale a janela nova com o título do programa
+                        return dict(name=entry[0], exe="", existing=set(_app_windows(entry[0])))
+            if action == "open_url":
+                from core import user_browser
+                key = params.get("browser") or ""
+                exe = user_browser.find(key) if key else self.engine.default_browser_executable()
+                return {"exe": exe} if exe else None
             if action in ('web_goto', 'web_new_tab', 'web_type', 'web_click'):
                 page = self.engine.browser.page
                 if page is None or page.is_closed():
@@ -192,10 +207,16 @@ class EffectObserver:
                 current = document_state(before.get("window"))
                 if initial and current:
                     keys = ("pid", "started", "runtime_id", "tab")
-                    ok = (all(initial[k] == current[k] for k in keys)
-                          and (initial["text"] in ("", "\n", "\r\n") if action == "app_type"
-                               else initial["tab"] == params.get("tab_identity"))
-                          and current["text"] in (params["text"], params["text"] + "\n", params["text"] + "\r\n"))
+                    same = all(initial[k] == current[k] for k in keys)
+                    wanted = _lines(params["text"])
+                    if action == "app_type":
+                        # Exatamente uma vez, depois do que já estava: nada duplicado nem sobrescrito
+                        ok = same and _lines(current["text"]) == _lines(initial["text"]) + wanted
+                        if params.get("tab_identity"):
+                            ok = ok and initial["tab"] == params["tab_identity"]
+                    else:
+                        ok = (same and initial["tab"] == params.get("tab_identity")
+                              and _lines(current["text"]) == wanted)
                 method = "bound_document_literal"
             elif action == 'uia_type':
                 raw = before['edit'].element_info.element
@@ -215,9 +236,13 @@ class EffectObserver:
                     method = "default_browser_window"
                 else:
                     current = set(_app_windows(before["name"]))
-                    ok = (target in current and _process_matches(target, before["exe"]) and
+                    ok = (target in current and (not before["exe"] or _process_matches(target, before["exe"])) and
                           (current - before["existing"] == {target} or _fg_state()[0] == target))
-                    method = "window_process_and_target"
+                    method = "window_process_and_target" if before["exe"] else "window_title_and_target"
+            elif action == "open_url":
+                from core import user_browser
+                ok = user_browser.shows(params.get("url", ""), before["exe"])
+                method = "user_browser_page"
             elif action in ('web_goto', 'web_new_tab'):
                 page = self.engine.browser.page
                 expected = params.get('url', 'about:blank' if action == 'web_new_tab' else '')
@@ -258,7 +283,8 @@ class EffectObserver:
         except Exception:
             method = method or 'observer_unavailable'
         resource = str(before.get('exe') or before.get('window') or params.get('url') or before.get('url') or '')
-        extra = ({"literal_sha256": hashlib.sha256(params["text"].encode()).hexdigest()}
+        # Sem a quebra que separa do texto anterior: o que se compara é o trecho pedido
+        extra = ({"literal_sha256": hashlib.sha256(params["text"].lstrip("\n").encode()).hexdigest()}
                  if (action == "replace_document_literal" or (action == "app_type" and params.get("verify_literal"))) and ok else {})
         return {**extra, 'action': action, 'resource': hashlib.sha256(resource.encode()).hexdigest(),
                 'method': method, 'ok': bool(ok), 'version': 'effect-observer-v1',

@@ -1,7 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Button, GlassPanel, Icon, Spinner, StatusDot, type IconName, type Status } from "../../components/ui";
 import { AgentAvatar, AgentCustomizerDialog, AgentStatus } from "../../components/agents";
-import { agentLabel, getAgentDisplayName, getAgentPresentation, resolveAuthorAgentId } from "../../lib/agents";
+import { useChatAgent } from "../../components/agents/ChatAgentBadge";
+import { ProfileAvatar } from "../../components/agents/ProfileAvatar";
+import { getAgentDisplayName } from "../../lib/agents";
+import type { AgentProfile } from "../../lib/agentProfiles";
 import { useAllAgentCustomizations } from "../../lib/agentCustomization";
 import { deriveAgentExecution, statusFromTurnStatus, type AgentStatusState } from "../../lib/agentExecution";
 import { cn } from "../../lib/cn";
@@ -16,6 +19,7 @@ import { Composer, type ComposerOptions } from "./Composer";
 import { TaskInsights } from "./TaskInsights";
 import { CopyButton } from "../../components/CopyButton";
 import { MessageDraftActions, type DraftMode } from "../../components/MessageDraftActions";
+import { SelectionActions } from "../../components/SelectionActions";
 
 // Panorama do harness ao vivo (Lab): carrega so quando aberto, fora do pacote principal da conversa
 const LivePanorama = lazy(() => import("../lab/HarnessPanorama").then((m) => ({ default: m.LivePanorama })));
@@ -73,12 +77,12 @@ function WithPanorama({ children }: { children: React.ReactNode }) {
 // TaskView: sem tarefa, saudacao + caixa + sugestoes. Com tarefa: a conversa, o pedido atual, o plano,
 // os passos em tempo real e o resultado (o que foi criado e o custo real).
 
-const SUGGESTIONS: Array<{ agent: string; icon: IconName; text: string }> = [
-  { agent: "DATA", icon: "chart", text: "Crie uma planilha de gastos do mês com gráfico" },
-  { agent: "WEB", icon: "globe", text: "Pesquise no Google sobre inteligência artificial" },
-  { agent: "CODE", icon: "code", text: "Crie um site sobre uma cafeteria artesanal" },
-  { agent: "FILE", icon: "folder", text: "Organize os arquivos da pasta Downloads por tipo" },
-  { agent: "DESKTOP", icon: "monitor", text: "Abra o Bloco de Notas e anote uma pauta rápida" },
+const SUGGESTIONS: Array<{ icon: IconName; text: string }> = [
+  { icon: "chart", text: "Crie uma planilha de gastos do mês com gráfico" },
+  { icon: "globe", text: "Pesquise no Google sobre inteligência artificial" },
+  { icon: "code", text: "Crie um site sobre uma cafeteria artesanal" },
+  { icon: "folder", text: "Organize os arquivos da pasta Downloads por tipo" },
+  { icon: "monitor", text: "Abra o Bloco de Notas e anote uma pauta rápida" },
 ];
 
 export function startTask(raw: string, opts: ComposerOptions, heard?: string) {
@@ -101,12 +105,26 @@ type Card = { title?: string; text?: string; icon?: string; request?: string };
 
 const iconOr = (name: unknown, fallback: IconName): IconName => (typeof name === "string" && name in ICONS ? (name as IconName) : fallback);
 
+/** Mascote da tela inicial: grande nas janelas altas, menor nas baixas (a caixa de pedido continua à vista). */
+const heroSize = () => Math.round(Math.max(140, Math.min(184, (typeof window === "undefined" ? 900 : window.innerHeight) * 0.21)));
+function useHeroSize(): number {
+  const [size, setSize] = useState(heroSize);
+  useEffect(() => {
+    const fit = () => setSize(heroSize());
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+  return size;
+}
+
 export function TaskView({ dev }: { dev?: DevMode } = {}) {
+  const hero = useHeroSize();
   const s = useTask();
   const [prefill, setPrefill] = useState<{ text: string; at: number } | null>(null);
   const [draftNotice, setDraftNotice] = useState("");
   const [customizerOpen, setCustomizerOpen] = useState(false);
   useAllAgentCustomizations();
+  const { agent: owner } = useChatAgent();
   const bottom = useRef<HTMLDivElement>(null);
   const idle = s.status === "idle";
   const hasConversation = s.turns.length > 0;
@@ -138,42 +156,49 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
         {/* Centralizado, um pouco abaixo do meio: o olho cai na caixa de pedido, nao no topo da janela */}
         <div className="chat-landing mx-auto flex min-h-full w-full flex-col justify-center">
           <div className="chat-intro photo-ink mx-auto text-center" data-wallpaper-safe>
+            {owner ? (
+              <div className="mb-3.5 flex flex-col items-center gap-2">
+                <ProfileAvatar icon={owner.icon} color={owner.color} size={hero} />
+                <AgentStatus state="available" label={`${owner.name} · seu agente`} />
+              </div>
+            ) : (
             <div className="mb-3.5 flex flex-col items-center gap-2">
-              <AgentAvatar agent="MAESTRO" size={124} interactive frameless label={`Agente ${getAgentDisplayName("MAESTRO")}, coordenador`} />
+              <AgentAvatar agent="MAESTRO" size={hero} interactive frameless label={`Agente ${getAgentDisplayName("MAESTRO")}, coordenador`} />
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <AgentStatus state="available" label={`${getAgentDisplayName("MAESTRO")} · coordenação automática`} />
                 <button
                   type="button"
                   onClick={() => setCustomizerOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-glass px-2.5 py-0.5 text-xs text-fg-muted transition-colors hover:border-edge hover:bg-glass-hi hover:text-fg"
-                  title="Alterar cor, forma estilo Grok Bot e animação dos agentes"
+                  className="ink-chip inline-flex items-center gap-1.5 rounded-full border border-hairline bg-glass px-2.5 py-0.5 text-xs text-fg-muted transition-colors hover:border-edge hover:bg-glass-hi hover:text-fg"
+                  title="Alterar cor, forma estilo Grok Bot e animação do Maestro"
                 >
                   <Icon name="palette" size={12} />
                   <span>Personalizar</span>
                 </button>
               </div>
             </div>
-            <h1 className="text-fg">{(devOn && dev?.greeting) || "Você é o criador, eu apenas executo."}</h1>
+            )}
+            <h1 className="text-fg">{owner ? owner.name : (devOn && dev?.greeting) || "Você é o criador, eu apenas executo."}</h1>
             <p className="photo-ink-muted mx-auto mt-2 max-w-lg text-[15px] text-fg-muted">
-              {(devOn && dev?.hint) || "Pergunte qualquer coisa, peça para eu ler uma pasta ou descreva uma tarefa."}
+              {owner ? owner.goal : (devOn && dev?.hint) || "Pergunte qualquer coisa, peça para eu ler uma pasta ou descreva uma tarefa."}
             </p>
           </div>
           <div>
             <Composer home running={false} onSubmit={submitDraft} autoFocus prefill={prefill} placeholder="Pergunte algo ou descreva uma tarefa…" />
           </div>
           <div className="chat-examples mt-5 flex flex-wrap justify-center gap-2">
-            {[
-              ...shortcuts.map((x) => ({ agent: "", icon: iconOr(x.icon, "sparkle"), text: x.label || x.request!, request: x.request! })),
-              ...SUGGESTIONS.map((x) => ({ agent: x.agent, icon: x.icon, text: x.text, request: x.text })),
+            {/* Sugestões pedem ferramentas que um agente criado pode não ter */}
+            {!owner && [
+              ...shortcuts.map((x) => ({ icon: iconOr(x.icon, "sparkle"), text: x.label || x.request!, request: x.request! })),
+              ...SUGGESTIONS.map((x) => ({ icon: x.icon, text: x.text, request: x.text })),
             ].map((x) => (
               <button
                 key={x.text}
                 type="button"
-                title={x.agent ? `${getAgentPresentation(x.agent).name}: ${getAgentPresentation(x.agent).role}` : undefined}
                 onClick={() => setPrefill({ text: x.request, at: Date.now() })}
                 className="press motion-fast inline-flex min-h-9 items-center gap-2 rounded-full pl-2 pr-3.5 text-[13px] text-fg transition-[background-color,transform] hover:-translate-y-px hover:bg-glass-hi"
               >
-                {x.agent ? <AgentAvatar agent={x.agent} size="xs" decorative /> : <Icon name={x.icon} size={14} className="ml-1.5 text-fg-muted" />}
+                <Icon name={x.icon} size={14} className="ml-1.5 text-fg-muted" />
                 <span>{x.text}</span>
               </button>
             ))}
@@ -206,21 +231,14 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
 
   return (
     <WithPanorama>
+    <SelectionActions />
     <div className="chat-font flex h-full flex-col">
       <div className="flex-1 overflow-y-auto px-6">
         <div className="mx-auto flex max-w-[760px] flex-col gap-7 pb-10 pt-14">
-          {s.turns.map((t, i) => {
-            const author = resolveAuthorAgentId(t.agent);
-            const prevAuthor = i > 0 ? resolveAuthorAgentId(s.turns[i - 1]?.agent) : null;
-            return <TurnView key={i} turn={t} author={author} showHeader={author !== prevAuthor} busy={s.busy} onDraft={prepareDraft} />;
-          })}
-          {!idle && (
-            <Current
-              s={s}
-              prevAuthor={s.turns.length > 0 ? resolveAuthorAgentId(s.turns.at(-1)?.agent) : null}
-              onDraft={prepareDraft}
-            />
-          )}
+          {s.turns.map((t, i) => (
+            <TurnView key={i} turn={t} owner={owner} showHeader={i === 0} busy={s.busy} onDraft={prepareDraft} />
+          ))}
+          {!idle && <Current s={s} owner={owner} onDraft={prepareDraft} />}
           <div ref={bottom} />
         </div>
       </div>
@@ -244,50 +262,45 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
 function UserBubble({ text, sub }: { text: string; sub?: string }) {
   return (
     <div className="ml-auto flex max-w-[80%] flex-col items-end">
-      <p className="surface-strong select-text whitespace-pre-wrap rounded-[18px] rounded-br-md px-4 py-2.5 text-[14.5px] leading-relaxed text-fg">{text}</p>
+      <p data-chat-said className="surface-strong select-text whitespace-pre-wrap rounded-[18px] rounded-br-md px-4 py-2.5 text-[14.5px] leading-relaxed text-fg">{text}</p>
       {sub && <p className="photo-ink-muted mt-1.5 max-w-full truncate px-1 text-right text-[12px] text-fg-muted" title={sub}>{sub}</p>}
     </div>
   );
 }
 
-/** Resposta do assistente: identifica o agente no cabecalho e nos pontos em que a autoria muda, sem repetir avatar grande em turnos seguidos do mesmo agente. */
+/** Resposta do assistente. Quem aparece é o Maestro ou o agente criado dono da conversa: os especialistas
+    trabalham por trás e não assinam mensagens. */
 function Assistant({
   children,
-  agentId = "MAESTRO",
+  owner,
   showHeader = true,
   statusState,
   statusLabel,
   statusAnimate = false,
-  delegatedFrom,
   liveStatus = false,
 }: {
   children: React.ReactNode;
-  agentId?: string;
+  owner?: AgentProfile | null;
   showHeader?: boolean;
   statusState?: AgentStatusState;
   statusLabel?: string;
   statusAnimate?: boolean;
-  delegatedFrom?: string | null;
   liveStatus?: boolean;
 }) {
-  const info = getAgentPresentation(agentId);
-  const displayName = getAgentDisplayName(info.id);
+  const displayName = owner ? owner.name : getAgentDisplayName("MAESTRO");
   return (
-    <div className="flex items-start gap-3" data-chat-author={info.id}>
-      {showHeader ? (
-        <AgentAvatar agent={info.id} size={40} decorative interactive className="mt-0.5" />
+    <div className="flex items-start gap-3" data-chat-author={owner ? owner.id : "MAESTRO"}>
+      {showHeader && owner ? (
+        <ProfileAvatar icon={owner.icon} color={owner.color} size={40} />
+      ) : showHeader ? (
+        <AgentAvatar agent="MAESTRO" size={40} decorative interactive className="mt-0.5" />
       ) : (
         <span className="w-10 shrink-0" aria-hidden="true" />
       )}
       <div className="min-w-0 flex-1">
-        {(showHeader || delegatedFrom || statusState === "error" || statusState === "awaiting_approval") && (
+        {(showHeader || statusState === "error" || statusState === "awaiting_approval") && (
           <div className="mb-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 px-1">
             {showHeader && <span className="text-[13px] font-semibold text-fg">{displayName}</span>}
-            {delegatedFrom && (
-              <span className="cx-agent-handoff">
-                {getAgentDisplayName(delegatedFrom)} encaminhou para {displayName}
-              </span>
-            )}
             {statusState && (showHeader || statusState !== "completed") && (
               <AgentStatus state={statusState} label={statusLabel} animate={statusAnimate} live={liveStatus} />
             )}
@@ -313,13 +326,13 @@ function Answer({ markdown }: { markdown: string }) {
 
 function TurnView({
   turn,
-  author,
+  owner,
   showHeader,
   busy,
   onDraft,
 }: {
   turn: Turn;
-  author: string;
+  owner: AgentProfile | null;
   showHeader: boolean;
   busy: boolean;
   onDraft: (text: string, mode: DraftMode) => void;
@@ -330,7 +343,7 @@ function TurnView({
       <UserBubble text={turn.said} sub={turn.resolved ? `Entendi: ${turn.resolved}` : undefined} />
       <MessageDraftActions text={turn.said} disabled={busy} onDraft={onDraft} />
       {turn.summary && (
-        <Assistant agentId={author} showHeader={showHeader} statusState={st.state} statusLabel={st.label}>
+        <Assistant owner={owner} showHeader={showHeader} statusState={st.state} statusLabel={st.label}>
           <Answer markdown={turn.summary} />
         </Assistant>
       )}
@@ -339,7 +352,7 @@ function TurnView({
   );
 }
 
-function Current({ s, prevAuthor, onDraft }: { s: TaskState; prevAuthor: string | null; onDraft: (text: string, mode: DraftMode) => void }) {
+function Current({ s, owner, onDraft }: { s: TaskState; owner: AgentProfile | null; onDraft: (text: string, mode: DraftMode) => void }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     if (!s.busy) return;
@@ -348,7 +361,7 @@ function Current({ s, prevAuthor, onDraft }: { s: TaskState; prevAuthor: string 
   }, [s.busy, s.startedAt]);
   const ms = s.busy ? elapsed : (s.finishedMs ?? elapsed);
   const exec = deriveAgentExecution(s);
-  const showHeader = s.busy || exec.agentId !== prevAuthor;
+  const showHeader = s.busy || s.turns.length === 0;
 
   return (
     <div data-chat-current data-chat-run={s.runId ?? ""} className="flex flex-col gap-3">
@@ -358,21 +371,20 @@ function Current({ s, prevAuthor, onDraft }: { s: TaskState; prevAuthor: string 
       />
       <MessageDraftActions text={s.task} disabled={s.busy} onDraft={onDraft} />
       <Assistant
-        agentId={exec.agentId}
+        owner={owner}
         showHeader={showHeader}
         statusState={exec.state}
         statusLabel={exec.label}
         statusAnimate={exec.animate}
-        delegatedFrom={exec.delegatedFrom}
         liveStatus
       >
         <div className="flex flex-col gap-3">
           <PhaseStepper index={phaseIndex(s)} busy={s.busy} msg={s.phaseMsg} dryRun={s.dryRun} />
           {s.review && <ReviewCard review={s.review} />}
           {s.plan.length > 0 && s.steps.length === 0 && <PlanCard plan={s.plan} />}
-          {s.steps.length > 0 && <StepList steps={s.steps} />}
+          {s.steps.length > 0 && <StepList steps={s.steps} said={s.status === "running" ? "" : s.errorMsg} />}
           {s.replies.map((r, i) => (
-            <p key={i} className="whitespace-pre-wrap text-fg">
+            <p key={i} data-chat-said className="whitespace-pre-wrap text-fg">
               {r}
             </p>
           ))}
@@ -423,7 +435,6 @@ function PlanCard({ plan }: { plan: TaskState["plan"] }) {
           <li key={i} className="flex gap-2.5 text-md">
             <span className="w-5 shrink-0 text-right tabular-nums text-fg-subtle">{i + 1}.</span>
             <span className="text-fg">
-              {p.agent && <span className="mr-1.5 text-xs font-medium text-accent-ink">{agentLabel(p.agent)}</span>}
               {p.text}
             </span>
           </li>
@@ -435,12 +446,11 @@ function PlanCard({ plan }: { plan: TaskState["plan"] }) {
 
 const STEP_ICON: Record<Step["state"], Status | null> = { running: null, ok: "ok", fail: "failed", warn: "warn" };
 
-function StepList({ steps }: { steps: Step[] }) {
+/** `said` é o motivo já mostrado no quadro do resultado: o passo que falhou não o repete. */
+function StepList({ steps, said = "" }: { steps: Step[]; said?: string }) {
   return (
-    <ol className="flex flex-col gap-1">
+    <ol className="chat-selectable flex flex-col gap-1">
       {steps.map((st, i) => {
-        const prevAgent = i > 0 ? steps[i - 1]?.agent : "";
-        const agentChanged = Boolean(st.agent && st.agent !== prevAgent);
         return (
           <li key={i} className="animate-enter flex items-start gap-3 rounded-r2 px-2 py-1.5">
             <span className="mt-0.5 grid w-[15px] place-items-center">
@@ -448,11 +458,9 @@ function StepList({ steps }: { steps: Step[] }) {
             </span>
             <div className="min-w-0 flex-1">
               <p className="flex flex-wrap items-center gap-1.5 text-md text-fg">
-                {agentChanged && <AgentAvatar agent={st.agent} size="xs" decorative />}
-                {st.agent && <span className="text-xs font-medium text-accent-ink">{agentLabel(st.agent)}</span>}
                 <span>{st.desc}</span>
               </p>
-              {st.result && st.state !== "running" && (
+              {st.result && st.state !== "running" && !(st.state === "fail" && said.includes(st.result.slice(0, 80))) && (
                 <p className={cn("mt-0.5 line-clamp-3 break-words text-sm", st.state === "fail" ? "text-bad-ink" : "text-fg-subtle")}>{st.result}</p>
               )}
             </div>
@@ -511,12 +519,25 @@ function Outcome({ s }: { s: TaskState }) {
       </div>
     );
   }
+  const unsure = s.status === "uncertain" || s.status === "partial";
   if (s.status === "cancelled") return <p data-chat-feedback className="text-md text-fg-muted">Execução interrompida.</p>;
   const answer = s.assistantText || s.reportSummary || s.streamText;
   const files = s.artifacts.files;
-  if (s.status !== "done" && !answer && !s.artifacts.documents?.length) return null;
+  if (s.status !== "done" && !unsure && !answer && !s.artifacts.documents?.length) return null;
   return (
     <div className="flex flex-col gap-2.5">
+      {unsure && (
+        <div className="rounded-r3 border border-warn/40 bg-warn/10 p-3.5">
+          <p className="flex items-center gap-2 text-md font-medium text-warn-ink">
+            <Icon name="alert-triangle" size={15} /> {s.status === "partial" ? "Incompleto" : "Não confirmado"}
+          </p>
+          {s.errorMsg && <p data-chat-feedback className="mt-1 text-md text-fg">{s.errorMsg}</p>}
+          <p className="mt-1 text-sm text-fg-muted">
+            {s.status === "partial" ? "Parte do pedido foi feita. Confira os passos antes de pedir de novo."
+              : "Pode ter funcionado. Confira o resultado antes de pedir de novo."}
+          </p>
+        </div>
+      )}
       {s.status === "failed" && <p role="status" className="text-md text-fg-muted">Entrega parcial. {s.errorMsg}</p>}
       {answer && <Answer markdown={answer} />}
       {(files.length > 0 || s.artifacts.url) && (

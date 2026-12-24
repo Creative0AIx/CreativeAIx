@@ -117,6 +117,20 @@
   object-position: center;
 }
 
+/* Mascote 3D: a inclinação é feita no próprio 3D; o CSS só anima o corpo inteiro */
+.cx-agent-avatar__rig--3d {
+  --cx-tilt-x: 0deg !important;
+  --cx-tilt-y: 0deg !important;
+}
+
+.cx-agent-avatar__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
 .cx-agent-avatar__layer {
   position: absolute;
   inset: 0;
@@ -225,6 +239,61 @@
 .cx-agent-avatar[data-motion-mode="playful"] .cx-agent-avatar__rig,
 .cx-agent-avatar[data-motion-mode="playful"] .cx-agent-avatar__img {
   animation: cx-agent-playful-bob 2.5s cubic-bezier(0.36, 0, 0.24, 1) infinite;
+}
+
+@keyframes cx-agent-surf {
+  0%, 100% {
+    translate: -2.5% 0;
+    rotate: -5deg;
+  }
+  50% {
+    translate: 2.5% -3%;
+    rotate: 5deg;
+  }
+}
+
+@keyframes cx-agent-bounce {
+  0%, 55%, 100% {
+    translate: 0 0;
+    scale: 1 1;
+  }
+  65% {
+    translate: 0 1.5%;
+    scale: 1.05 0.95;
+  }
+  80% {
+    translate: 0 -8%;
+    scale: 0.97 1.03;
+  }
+}
+
+.cx-agent-avatar[data-motion-mode="surf"] .cx-agent-avatar__rig,
+.cx-agent-avatar[data-motion-mode="surf"] .cx-agent-avatar__img {
+  animation: cx-agent-surf 2.8s ease-in-out infinite;
+}
+
+.cx-agent-avatar[data-motion-mode="bounce"] .cx-agent-avatar__rig,
+.cx-agent-avatar[data-motion-mode="bounce"] .cx-agent-avatar__img {
+  animation: cx-agent-bounce 1.9s ease-in-out infinite;
+}
+
+/* detalhes do mascote montável (vapor, balão, onda): só em tamanhos grandes e com movimento ligado */
+@keyframes cx-mascot-float {
+  0%, 100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -3px;
+  }
+}
+
+.cx-agent-avatar--frameless:not([data-motion-mode="still"]) .cx-mascot-float {
+  animation: cx-mascot-float 3.2s ease-in-out infinite;
+}
+
+:root[data-page-hidden="true"] .cx-mascot-float,
+[data-motion="off"] .cx-mascot-float {
+  animation: none !important;
 }
 
 .cx-agent-avatar[data-reacting="true"] .cx-agent-avatar__rig,
@@ -456,6 +525,10 @@
   transition: transform 150ms ease, box-shadow 150ms ease;
 }
 
+.cx-grok-swatch[data-swatch="auto"] {
+  background-image: linear-gradient(140deg, #f1f3f8 8%, #9aa2b3 55%, #d4d9e3 92%);
+}
+
 .cx-grok-swatch:hover {
   transform: scale(1.08);
 }
@@ -527,7 +600,11 @@
   max-width: 100%;
 }
 
-/* Pausa total quando a janela está oculta */
+/* Pausa total quando a janela está oculta; sem foco, param os enfeites (cada quadro redesenha a janela inteira) */
+:root[data-window-focus="false"] .cx-mascot-float,
+:root[data-window-focus="false"] .cx-agent-avatar__rig,
+:root[data-window-focus="false"] .cx-agent-avatar__img,
+:root[data-window-focus="false"] .cx-agent-status[data-animate="true"] .cx-agent-status__dot,
 :root[data-page-hidden="true"] .cx-agent-status[data-animate="true"] .cx-agent-status__dot,
 :root[data-page-hidden="true"] .cx-agent-avatar__rig,
 :root[data-page-hidden="true"] .cx-agent-avatar__img {
@@ -564,5 +641,126 @@
   .cx-agent-avatar__rig,
   .cx-agent-avatar__img {
     animation: none !important;
+  }
+}
+
+/* Cartões de personagem: o 3D em cima, depois nome, função, estado real e a ação. Textos e controles ficam no DOM. */
+.cx-char-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 760px;
+  margin-inline: auto;
+}
+@media (max-width: 640px) {
+  .cx-char-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cx-char-card {
+  --card-bg: var(--bg-surface);
+  --card-fg: var(--text-primary);
+  --card-muted: var(--text-secondary);
+  --card-edge: var(--edge);
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--card-edge);
+  border-radius: 18px;
+  background: var(--card-bg);
+  color: var(--card-fg);
+  box-shadow: 0 18px 34px -24px rgb(0 0 0 / 0.55);
+  transition: transform 220ms var(--ease-out), border-color 160ms var(--ease-out), box-shadow 220ms var(--ease-out);
+}
+
+:is([data-theme="claro"], [data-theme="light"]) .cx-char-card {
+  --card-bg: #fbf7ee;
+  --card-fg: #1b2337;
+  --card-muted: #4b556c;
+  --card-edge: #e5dcc8;
+}
+
+.cx-char-card:hover,
+.cx-char-card:focus-within {
+  transform: perspective(900px) rotateX(2deg) translateY(-3px);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--card-edge));
+  box-shadow: 0 24px 40px -26px rgb(0 0 0 / 0.6);
+}
+
+.cx-char-card[data-selected] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.cx-char-card__stage {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 5 / 4;
+  cursor: pointer;
+  background: radial-gradient(
+    58% 62% at 50% 52%,
+    color-mix(in srgb, var(--cx-stage-tint, #2455d6) 20%, transparent),
+    transparent 76%
+  );
+}
+
+.cx-char-card__stage .cx-agent-avatar--frameless {
+  background: none;
+}
+
+.cx-char-card--compact .cx-char-card__stage {
+  aspect-ratio: 16 / 10;
+}
+
+.cx-char-card__info {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 2px 16px 16px;
+}
+
+.cx-char-card__name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.cx-char-card__selected {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-ink, var(--accent));
+}
+
+.cx-char-card__role {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--card-muted);
+}
+
+.cx-char-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+[data-motion="off"] .cx-char-card {
+  transform: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cx-char-card {
+    transform: none !important;
+    transition: none;
   }
 }

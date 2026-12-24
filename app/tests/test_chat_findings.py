@@ -184,6 +184,17 @@ class ChatPowerTests(unittest.TestCase):
         agent.system_prompt = lambda: "S"
         return agent, calls
 
+    def test_note_search_uses_the_understood_request(self):
+        import core.brain
+        from core.knowledge_context import KnowledgePacket
+        agent, _ = self.agent(SimpleNamespace(content=[SimpleNamespace(type="text", text="ok")], stop_reason="end_turn"))
+        asked = []
+        brain = core.brain.get_brain()
+        brain.find_references = lambda query, **k: asked.append(query) or []
+        brain.knowledge_packet = lambda name, query: asked.append(query) or KnowledgePacket((), ())
+        agent.respond("e sobre isso?", None, task="como organizar a pasta Downloads por tipo")
+        self.assertEqual(asked, ["como organizar a pasta Downloads por tipo"] * 2)
+
     def test_web_search_is_offered_and_pause_turn_continues(self):
         text = lambda t: SimpleNamespace(type="text", text=t)
         agent, calls = self.agent(SimpleNamespace(content=[text("Buscando...")], stop_reason="pause_turn"),
@@ -285,6 +296,12 @@ class ControllerFindingsTests(unittest.TestCase):
         c.agents = {"DATA": Mock(plan=Mock(return_value={"error": "Formula contem recurso nao permitido."}))}
         c._emit = lambda *a, **k: None
         c._after_turn, c._metrics_delta, c._emit_usage = Mock(), (lambda b, a: {}), (lambda: None)
+        # A fonte da conversa vem das configurações salvas: sem fixar, o teste muda com a escolha de quem o roda
+        from core import user_settings
+        saved = patch("core.user_settings.load",
+                      return_value={**user_settings.load(), "chat_response": {"mode": "platform"}})
+        saved.start()
+        self.addCleanup(saved.stop)
         return c
 
     def run_task(self, c, said):

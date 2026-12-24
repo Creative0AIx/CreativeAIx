@@ -82,9 +82,13 @@ class Turn:
     # "manda a mesma mensagem" depende disto: antes o contexto cortava o pedido em 160 letras.
     content: str = ""
     artifacts: dict = field(default_factory=dict)
+    state: str = ""               # core/action_result.status_of: "falhou" é diferente de "não confirmado"
     session_id: Optional[str] = None  # proprietário atribuído pelo host; legado usa o contêiner Session
     valid_until: Optional[str] = None
     superseded_by: Optional[str] = None
+    # Só para a tela desta máquina: o que foi dito e respondido quando o texto não pode ir a um modelo
+    # (consulta local ao Diário). Nunca entra em prompt_turns nem em respostas para clientes externos.
+    shown: dict = field(default_factory=dict)
 
 
 class Session:
@@ -94,8 +98,10 @@ class Session:
     def reset(self) -> None:
         self.id = uuid.uuid4().hex[:8]
         self.started_at = time.time()
+        self.agent_id = ""                # agente do Lab dono desta conversa ("" = conversa comum)
         self.turns: list[Turn] = []
         self.web: Optional[dict] = None
+        self.browser: str = ""          # navegador que a pessoa escolheu nesta conversa (core/user_browser)
         self.apps: dict[str, dict] = {}
         self.code: Optional[dict] = None
         self.folder: Optional[str] = None
@@ -207,6 +213,7 @@ class Session:
         out = []
         for index, turn in enumerate(self.turns):
             row = asdict(turn)
+            row.pop('shown', None)
             owner = row.pop('session_id')
             if record_eligible(row, kind='episodica', source=f'session:{self.id}/turn:{index}',
                                origin_session=owner if owner is not None else self.id, session_fallback=self.id):
@@ -243,6 +250,15 @@ class Session:
         return "\n".join([head] + lines)
 
     def context_block(self, max_chars: int = 3200) -> str:
+        """O agente dono da conversa (se houver) e o resumo dela. O bloco do agente não é cortado pelo histórico."""
+        if not self.agent_id:
+            return self._conversation_block(max_chars)
+        from core.agent_profiles import prompt_block
+        agent = prompt_block(self.agent_id, budget=1400)
+        body = self._conversation_block(max(1200, max_chars - len(agent)))
+        return "\n".join(part for part in (agent, body) if part)
+
+    def _conversation_block(self, max_chars: int) -> str:
         """Resumo da conversa + o que esta aberto (para resolver, voz e Maestro).
         Os pedidos recentes vao inteiros (com o conteudo literal); se passar do limite,
         saem os pedidos MAIS ANTIGOS — nunca o ultimo, o que esta aberto ou a pergunta pendente."""
@@ -286,6 +302,7 @@ class Session:
                     lines.append(f"- code: projeto {v['folder']} ({files}){mark}")
                 elif v["type"] == "folder":
                     lines.append(f"- folder: {v['path']}{mark}")
+        lines.extend(self._past_references(tg))
         if self.pending:
             pending = prompt_value(self.pending)
             lines.append(f"PERGUNTA PENDENTE: \"{pending['question']}\" "
@@ -299,6 +316,24 @@ class Session:
                 return text[:max_chars] if len(turns) > 1 else text[-max_chars:]
             turns.pop(0)                         # sai o pedido mais antigo
         return prompt_text(tail)[:max_chars]
+
+    def _past_references(self, open_targets: dict) -> list[str]:
+        """Referências exatas que não são alvos abertos: o site cuja janela fechou (ou o app reiniciou) e os
+        arquivos desta conversa. Sem elas "continue naquele site" chegava sem endereço, e o endereço que o
+        resolvedor devolvia era descartado por não estar no contexto."""
+        from core.memory_retrieval import prompt_value
+        lines = []
+        if "web" not in open_targets:
+            site = self.web or next(({"url": t.artifacts["url"]} for t in reversed(self.prompt_turns())
+                                     if isinstance(t.artifacts, dict) and t.artifacts.get("url")), None)
+            if site and site.get("url"):
+                site = prompt_value(site)
+                lines.append("SITE VISITADO ANTES (não está aberto; para voltar, abrir o endereço): "
+                             f"\"{str(site.get('title') or '')[:80]}\" {str(site['url'])[:200]}")
+        files = prompt_value([f for f in self.files if os.path.isfile(f)][-5:])
+        if files:
+            lines.append("ARQUIVOS DESTA CONVERSA (caminho exato): " + "; ".join(files))
+        return lines
 
     def set_last_reply(self, reply: str) -> None:
         if self.turns:
@@ -316,14 +351,14 @@ class Session:
     def title(self) -> str:
         if self.custom_title:
             return self.custom_title
-        first = next((t.said for t in self.turns if t.said), "")
+        first = next((t.shown.get("said") or t.said for t in self.turns if t.said), "")
         return first[:80] or "Conversa"
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "title": self.title, "started_at": self.started_at,
+        return {"id": self.id, "title": self.title, "started_at": self.started_at, "agent_id": self.agent_id,
                 "updated_at": time.time(), "focus": self.focus,
                 "turns": [asdict(t) for t in self.turns],
-                "web": self.web, "apps": self.apps, "code": self.code, "folder": self.folder,
+                "web": self.web, "browser": self.browser, "apps": self.apps, "code": self.code, "folder": self.folder,
                 "files": self.files, "pending": self.pending, "custom_title": self.custom_title,
                 "local_file_sources": self.local_file_sources, 'legacy_file_history': self.legacy_file_history,
                 "web_sources": self.web_sources, "diary_reference": self.diary_reference}
@@ -366,9 +401,16 @@ class Session:
         self.reset()
         self.id = data.get("id") or self.id
         self.started_at = data.get("started_at") or self.started_at
+        # Valor estranho é mantido (curto): o agente não é achado e a conversa fica sem ferramentas, nunca liberada
+        self.agent_id = str(data.get("agent_id") or "")[:40]
         fields = Turn.__dataclass_fields__
         self.turns = [Turn(**{k: v for k, v in t.items() if k in fields}) for t in data.get("turns", [])]
+        for turn in self.turns:
+            if not isinstance(turn.shown, dict):
+                turn.shown = {}
         self.web, self.apps = data.get("web"), data.get("apps") or {}
+        from core.user_browser import BROWSERS
+        self.browser = data.get("browser") if data.get("browser") in BROWSERS else ""
         self.code, self.folder = data.get("code"), data.get("folder")
         self.focus, self.pending = data.get("focus"), data.get("pending")
         self.files = list(data.get("files") or [])
@@ -410,7 +452,7 @@ class Session:
             title = d.get("title")
             out.append({"id": f.stem, "title": title[:80] if isinstance(title, str) else "Conversa",
                         "updated_at": updated,
-                        "turns": len(d.get("turns", []))})
+                        "turns": len(d.get("turns", [])), "agent_id": str(d.get("agent_id") or "")[:40]})
         out.sort(key=lambda x: x["updated_at"], reverse=True)
         return out[:limit]
 

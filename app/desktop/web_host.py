@@ -44,6 +44,7 @@ SCHEME = b"app"
 UI_ORIGIN = "app://ui"
 MINI_SIZE = (380, 520)
 FONT_TYPES = {".woff2": "font/woff2", ".woff": "font/woff"}     # fonte da interface (Inter), empacotada em ui/dist
+IMAGE_TYPES = {".webp": "image/webp"}                          # o mimetypes do Windows nao conhece WebP
 BASE_BG = "#08090a"          # base da paleta padrao (app/design/theme.json): sem flash branco ao abrir
 
 
@@ -66,7 +67,7 @@ def resolve_ui_file(dist: Path, rel: str) -> Optional[Path]:
 class SchemeHandler(QWebEngineUrlSchemeHandler):
     """app://ui/<arquivo> (ui/dist) e app://wallpaper/<id> (core/wallpapers.py)."""
 
-    def __init__(self, dist: Path, wallpaper: Callable[[str], Optional[Path]], parent=None) -> None:
+    def __init__(self, dist: Path, wallpaper: Callable[..., Optional[Path]], parent=None) -> None:
         super().__init__(parent)
         self.dist = dist.resolve()
         self.wallpaper = wallpaper
@@ -78,11 +79,13 @@ class SchemeHandler(QWebEngineUrlSchemeHandler):
         if host == "ui":
             path = resolve_ui_file(self.dist, rel)
         elif host == "wallpaper":
-            path = self.wallpaper(rel)
+            # ?thumb = a miniatura (cartoes da Aparencia): sem decodificar a foto inteira para um quadro de 150 px
+            path = self.wallpaper(rel, url.query() == "thumb")
         if path is None or not path.is_file():
             job.fail(QWebEngineUrlRequestJob.Error.UrlNotFound)
             return
-        mime = FONT_TYPES.get(path.suffix) or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        mime = ({**FONT_TYPES, **IMAGE_TYPES}.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0]
+                or "application/octet-stream")
         if path.suffix == ".js":
             mime = "text/javascript"
         buf = QBuffer(parent=job)
@@ -412,16 +415,17 @@ class WebBridge(Bridge):
         return bool(self._on_gui(save_document, wait=True, timeout=300))
 
 
-def _wallpaper_file() -> Callable[[str], Optional[Path]]:
+def _wallpaper_file() -> Callable[..., Optional[Path]]:
     """Papel de parede pelo id. Nao depende do Bridge: a abertura ja mostra o fundo escolhido enquanto o nucleo
     carrega (a pagina guarda o ultimo id visto)."""
-    def resolve(wid: str) -> Optional[Path]:
+    def resolve(wid: str, thumb: bool = False) -> Optional[Path]:
         try:
             from urllib.parse import unquote
             from core import wallpapers
             from core.brain import get_brain
             item = wallpapers.resolve(unquote(wid), get_brain().store.personal)
-            return Path(item["path"]) if item and item.get("path") else None
+            found = item and (item.get("thumb") if thumb else None) or item and item.get("path")
+            return Path(found) if found else None
         except Exception:
             return None
     return resolve
@@ -529,6 +533,7 @@ def run() -> int:
     instance = InstanceServer(show_existing, parent=app)
     if not instance.listening:
         print("[desktop] sem controle de instancia unica")
+    background: dict = {}                          # fechar para a bandeja (opcional, desktop/background.py)
     # Nome antigo (AI Farm Agent): só a instância principal renomeia as pastas, antes de o Cérebro carregar.
     # Pasta em uso fica como está e o app segue lendo a antiga (core/product_paths.py).
     try:
@@ -568,6 +573,8 @@ def run() -> int:
         main.setGeometry(area.x() + 40, area.y() + 40, min(1440, area.width() - 80), min(900, area.height() - 80))
     main.showMaximized()
     windows["main"] = main
+    from desktop.background import Background
+    background["mode"] = Background(app, main, _brand_icon(), show_existing)
     print(f"[desktop] janela em {time.perf_counter() - started:.2f} s")
 
     mini = _make_view(profile, "mini.html", info, QColor(0, 0, 0, 0))
@@ -597,6 +604,7 @@ def run() -> int:
             except Exception:
                 pass
         QMessageBox.critical(main, "Creative AIx", core_failure_text(exc))
+        background["mode"].leaving = True          # sem núcleo não há o que manter em segundo plano
         app.quit()
 
     def mount_core() -> None:
@@ -616,6 +624,9 @@ def run() -> int:
             if bridge._mcp_relay is not None:
                 app.aboutToQuit.connect(bridge._mcp_relay.close)
         app.aboutToQuit.connect(lambda: _shutdown(bridge))
+        # Servidores MCP que a pessoa pediu para lembrar voltam sozinhos, sem atrasar a janela
+        from core.mcp_client import get_mcp_clients
+        threading.Thread(target=get_mcp_clients().restore, daemon=True, name="mcp-restore").start()
         print(f"[desktop] nucleo pronto em {time.perf_counter() - started:.2f} s")
 
     loader = _CoreLoader()

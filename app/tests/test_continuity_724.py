@@ -23,7 +23,9 @@ class Continuity724(unittest.TestCase):
             self.assertTrue(j.local_result("Leia a mesma nota novamente", refs)[0])
             j.set_private(refs[0]["id"], True)
             self.assertFalse(j.local_result("Leia a mesma nota", refs)[0])
-            self.assertFalse(j.local_result("Leia a nota Roteiro lunar")[0])
+            _, answer, proof = j.local_result("Leia a nota Roteiro lunar")
+            self.assertNotIn("Safira", answer)          # privada: diz que não achou, sem texto nem prova
+            self.assertEqual(proof, ())
 
     def test_nested_preservation_and_preflight(self):
         with tempfile.TemporaryDirectory() as tmp:

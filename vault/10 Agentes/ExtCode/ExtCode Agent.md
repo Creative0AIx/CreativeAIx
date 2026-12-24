@@ -5,7 +5,7 @@ tags: [agente, extcode]
 cssclasses: [agent-code]
 missao: "Chamar o Claude Code ou o Codex para trabalhar numa pasta de projeto escolhida pela pessoa."
 cor: "#A78BFA"
-playbooks: 0
+playbooks: 1
 skills: 0
 ---
 # ExtCode Agent
@@ -30,3 +30,13 @@ skills: 0
 ## Como funciona
 - A CLI roda isolada na pasta (Claude Code com `--restricted` e `acceptEdits`; Codex com sandbox `workspace-write`) e morre com o app, no Parar e no tempo limite.
 - Progresso e arquivos alterados vêm dos eventos da CLI; o resumo final lista o que mudou.
+
+## Playbooks
+- [[Playbook - Delegar para Claude Code ou Codex]]
+
+## Conhecimento
+- [[Noções de revisão de código delegado]]
+- [[Engenharia agêntica - Claude Code e Codex]]
+- [[Noções de delegação de código]]
+- [[Cenários de teste - ExtCode]]
+- [[Aprendizados - ExtCode]]

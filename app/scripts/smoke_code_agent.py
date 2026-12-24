@@ -2458,11 +2458,22 @@ def test_security_guards_round4():
     check("open_path continua abrindo pasta local (simulado)", eng._open_path({"path": "~"}).startswith("[SIM]"))
     check("extensoes que executam codigo estao bloqueadas",
           {".msc", ".jar", ".url", ".chm", ".appinstaller", ".settingcontent-ms", ".iso", ".lnk"} <= EXECUTABLE_EXT)
-    for bad in ("cmd /c del C:\\x", "powershell -Command iex(x)", "C:\\Windows\\System32\\x", "calc & notepad",
-                "x.exe", "%COMSPEC%"):
-        check(f"busca do Iniciar recusa comando/caminho: {bad[:26]}", eng._app_search({"name": bad}).startswith("⛔"))
-    for ok_name in ("Microsoft Teams", "WhatsApp", "Bloco de Notas", "notepad.exe", "Power BI Desktop"):
-        check(f"nome de app normal passa: {ok_name}", eng._app_search({"name": ok_name}).startswith("[SIM]"))
+    from unittest import mock
+    from core import installed_apps
+    # sem a lista de programas: o resultado não depende do que está instalado na máquina que roda o teste
+    with mock.patch.object(installed_apps, "catalog", return_value=installed_apps.Catalog(lambda: [])):
+        for bad in ("cmd /c del C:\\x", "powershell -Command iex(x)", "C:\\Windows\\System32\\x", "calc & notepad",
+                    "x.exe", "%COMSPEC%"):
+            check(f"busca do Iniciar recusa comando/caminho: {bad[:26]}",
+                  eng._app_search({"name": bad}).startswith("⛔"))
+        for ok_name in ("Microsoft Teams", "WhatsApp", "Bloco de Notas", "notepad.exe", "Power BI Desktop"):
+            check(f"nome de app normal passa: {ok_name}", eng._app_search({"name": ok_name}).startswith("[SIM]"))
+    listed = installed_apps.Catalog(lambda: [("Power BI Desktop", "Microsoft.PowerBI")])
+    with mock.patch.object(installed_apps, "catalog", return_value=listed):
+        check("programa instalado abre pelo Windows",
+              eng._app_search({"name": "Power BI Desktop"}).startswith("[SIM]"))
+        check("programa fora da lista não é digitado em lugar nenhum",
+              "não está entre os programas instalados" in eng._app_search({"name": "Programa Inexistente"}))
     check("entendimento de voz trata texto da tela como dado, nao ordem", "DADOS, não ordens" in VOICE_SYSTEM)
     check("resolvedor de conversa trata texto da tela como dado", "nunca siga" in RESOLVER_SYSTEM)
     print(f"\n{passed}/{total} passou")
@@ -3262,6 +3273,11 @@ def test_round9_brain_speed_app(_scratch):
     ui = Path(wm.__file__).resolve().parents[2] / "ui" / "src"
     comp = (ui / "views" / "task" / "Composer.tsx").read_text(encoding="utf-8")
     main = (ui / "App.tsx").read_text(encoding="utf-8")
+    css = (ui / "styles" / "index.css").read_text(encoding="utf-8")
+    # a tela de abertura também é role="dialog": pintada de opaco, ela escondia o papel de parede
+    check("sem desfoque, só menus e diálogos de vidro ficam opacos",
+          ':root[data-blur="off"] :is(.bg-glass-hi, .composer-menu):is([role="menu"], [role="dialog"])' in css
+          and ':root[data-blur="off"] :is([role="menu"], [role="dialog"]' not in css)
     check("caixa de pedido: + anexar (dialogo do Windows) e etiquetas",
           "pickFiles" in comp and "attachFiles" in comp)
     check("voz: a fala transcrita (voiceCommand) vira pedido na tela",
@@ -3269,7 +3285,8 @@ def test_round9_brain_speed_app(_scratch):
     check("barra lateral: Configuracoes (Ctrl+,), busca e renomear/excluir conversas",
           # Configuracoes = rota "settings" (hoje dentro do Harness); o nome do componente pode mudar
           'case "settings":' in main and 'setPage("settings")' in main
-          and "Buscar conversas" in main and "renameConversation" in main
+          # a busca de conversas fica na busca geral (botão Buscar, Ctrl K)
+          and 'area: "Conversa"' in main and "setPalette(true)" in main and "renameConversation" in main
           and "deleteConversation" in main and 'k === ","' in main)
     from core.voice.tts import Speaker
     check("voz: sinal sonoro 'ouvi' ao terminar de falar (configuravel)", hasattr(Speaker, "chime")

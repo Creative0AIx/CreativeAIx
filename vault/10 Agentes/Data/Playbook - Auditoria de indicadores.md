@@ -42,3 +42,13 @@ Inclua ambas as contagens e descreva a população.
 
 O método confere consistência interna. A validade da amostra depende
 da coleta. Em caso de conflito de fontes, peça esclarecimento.
+
+## Uso, parada e prova
+- Usar: conferir se uma taxa ou total está bem definido e bate.
+- Evitar: coletar dados novos ou julgar a amostra.
+- Precisa de: a planilha ou os números e a definição da população.
+- Parar e perguntar: duas fontes discordam ou o denominador não está definido.
+- Se falhar: entregar os dois cálculos lado a lado, sem escolher sozinho.
+- Prova final: planilha reaberta com numerador, denominador e taxa visíveis.
+- Exemplo: “essa taxa de 80% está certa?” → recontar população.
+- Contraexemplo: “arredonde para ficar bonito” → não alterar o valor observado.

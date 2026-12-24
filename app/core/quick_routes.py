@@ -44,6 +44,24 @@ def _replace_in_notepad(said: str, session) -> Optional[dict]:
             "question": "Qual aba do Bloco de Notas devo editar? Não tenho identidade confirmada do documento."}
 
 
+def _browser_site(said: str, session) -> Optional[dict]:
+    """"Abra o X no Opera", ou "entre no YouTube" numa conversa que já escolheu navegador: sem modelo."""
+    from core import user_browser
+    asked = user_browser.open_site_request(said)
+    if not asked:
+        return None
+    key = asked["browser"] or getattr(session, "browser", "")
+    if not key:
+        return None                       # nenhum navegador escolhido: os atalhos de sempre
+    name = user_browser.name_of(key)
+    if not user_browser.find(key):
+        return {"needs_clarification": True,
+                "question": f"Não encontrei o {name} neste computador. Abro no navegador padrão?"}
+    return {"analysis": f"Abrir o site no {name}", "fast_path": "navegador_do_usuario", "skills": [],
+            "subtasks": [{"agent": "WEB", "task": said, "original_task": said,
+                          "params": {"action_type": "open", "url": asked["url"], "browser": key}}]}
+
+
 def direct_plan(said: str, session, selection=None) -> tuple[Optional[dict], Optional[dict]]:
     """(plano pronto, plano da fonte citada). O segundo é o que autoriza o agente Web a abrir o endereço
     citado numa resposta anterior. Plano None: o pedido passa pelo resolvedor."""
@@ -55,7 +73,7 @@ def direct_plan(said: str, session, selection=None) -> tuple[Optional[dict], Opt
     replace = _replace_in_notepad(said, session)
     citation = cited_source_request(said, session)
     plan = (replace or citation or (fast_file_plan(said) if selection else None) or desktop_plan(said)
-            or literal_read_plan(said) or literal_research_plan(said))
+            or _browser_site(said, session) or literal_read_plan(said) or literal_research_plan(said))
     if not plan and _PROJECT_SITE.fullmatch(said.strip()):
         from core.existing_targets import existing_plan
         plan = existing_plan(said, session)

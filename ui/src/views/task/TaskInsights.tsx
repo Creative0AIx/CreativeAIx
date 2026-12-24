@@ -2,7 +2,6 @@
 // por onde o pedido passou, tempo, chamadas, tokens e custo, passos, agentes, arquivos e o histórico recente.
 import { useEffect, useState } from "react";
 import { Icon, StatusDot, type IconName } from "../../components/ui";
-import { agentLabel } from "../../lib/agents";
 import { core } from "../../lib/host";
 import { useCoreEvent } from "../../lib/useCore";
 import { fmtCost, fmtDuration, fmtTokens, type TaskState } from "../../lib/taskStore";
@@ -51,7 +50,6 @@ export function TaskInsights({ s, now }: { s: TaskState; now: number }) {
   const steps = s.steps.filter((x) => x.kind === "step");
   const ok = steps.filter((x) => x.state === "ok").length;
   const failed = steps.filter((x) => x.state === "fail").length;
-  const agents = [...new Set([...s.plan.map((p) => p.agent), ...steps.map((x) => x.agent)].filter(Boolean))];
   const files = s.artifacts?.files ?? [];
 
   return (
@@ -82,11 +80,10 @@ export function TaskInsights({ s, now }: { s: TaskState; now: number }) {
         )}
       </section>
 
-      {(steps.length > 0 || agents.length > 0) && (
+      {(steps.length > 0 || s.plan.length > 0) && (
         <section>
           <h3 className="text-xs font-medium uppercase tracking-[0.1em] text-fg-muted">Execução</h3>
           <p className="mt-1 text-sm text-fg">{steps.length} passos · {ok} ok{failed ? ` · ${failed} com falha` : ""}</p>
-          {agents.length > 0 && <p className="mt-1 text-sm text-fg-muted">Agentes: {agents.map(agentLabel).join(", ")}</p>}
           <ul className="mt-2 space-y-1">
             {steps.slice(-8).map((x) => (
               <li key={`${x.n}-${x.desc}`} className="flex items-start gap-2 text-sm text-fg-muted">

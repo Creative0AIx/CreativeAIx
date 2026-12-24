@@ -7,7 +7,10 @@
  * - Login OAuth 2.1 simples: registro dinâmico de cliente, PKCE S256, sem senha. A página de login mostra um
  *   código; a pessoa confere o mesmo código numa janela do app e aprova lá. Sem app aberto, não há login.
  * - Destinos de retorno (redirect_uri) só em hosts permitidos (ALLOWED_REDIRECT_HOSTS).
- * - Tokens guardados só como hash SHA-256; acesso 1 h, renovação 30 dias com rotação.
+ * - Tokens guardados só como hash SHA-256; acesso 1 h, renovação 30 dias com rotação (o anterior ainda vale 60 s,
+ *   para uma resposta perdida na rede não exigir login de novo).
+ * - App fechado não desfaz a conexão: o relé responde o aperto de mão com o último catálogo de ferramentas, e
+ *   cada chamada diz que o app precisa estar aberto.
  * - O relé não interpreta as ferramentas: repassa JSON-RPC ao app, que aplica as mesmas regras e aprovações locais.
  */
 
@@ -19,6 +22,11 @@ const RPC_TIMEOUT_MS = 280_000;
 const MAX_BODY = 60_000;
 const MAX_CLIENTS = 50;
 const MAX_PENDING_PAIRS = 3;
+const REFRESH_GRACE_S = 60;
+const STALE_APP_MS = 90_000;          // o app manda "ping" a cada 25 s
+const PROTOCOLS = ["2024-11-05", "2025-03-26", "2025-06-18"];
+const OFFLINE = "O Creative AIx está fechado ou sem internet neste momento. A conexão continua autorizada: "
+  + "abra o app no computador e repita o pedido.";
 const DEFAULT_REDIRECT_HOSTS = "claude.ai,claude.com,chatgpt.com,localhost,127.0.0.1";
 
 export default {
@@ -40,13 +48,14 @@ function contact(env) {
 }
 
 function privacyHtml(origin, env) {
-  return `<p>Última atualização: 15/12/2026.</p>
+  return `<p>Última atualização: 22/12/2026.</p>
   <h2>O que é</h2><p>O Creative AIx é um assistente que roda no computador da própria pessoa. Este conector
   (${escapeHtml(origin)}) é só um relé: repassa as chamadas de ferramentas do seu cliente de IA (Claude, ChatGPT e
   outros) para o app aberto no seu computador e devolve a resposta.</p>
   <h2>O que o relé guarda</h2><ul>
   <li>Registro do cliente OAuth (nome do cliente e endereços de retorno).</li>
   <li>Somente o hash SHA-256 dos tokens de acesso (1 hora) e de renovação (30 dias). Os tokens em si não ficam guardados.</li>
+  <li>A lista de ferramentas que o app oferece (nomes e descrições, sem dados seus), para responder com o app fechado.</li>
   </ul><p>O relé não guarda o conteúdo das chamadas, dos arquivos nem das respostas, e não usa cookies, rastreadores ou
   análise de uso. O conteúdo passa pela infraestrutura da Cloudflare só durante a chamada.</p>
   <h2>O que fica no seu computador</h2><p>O app executa as ações localmente e registra o histórico das tarefas no
@@ -156,7 +165,17 @@ export class Relay {
 
   appSocket() {
     const sockets = this.ctx.getWebSockets("app");
-    return sockets.length ? sockets[sockets.length - 1] : null;
+    const socket = sockets.length ? sockets[sockets.length - 1] : null;
+    if (!socket) return null;
+    // Conexão meio aberta (PC suspenso, rede trocada): sem "ping" recente, o app não está lá
+    const last = this.ctx.getWebSocketAutoResponseTimestamp?.(socket);
+    if (last && Date.now() - last.getTime() > STALE_APP_MS) {
+      try {
+        socket.close(4001, "sem sinal do app");
+      } catch {}
+      return null;
+    }
+    return socket;
   }
 
   async fetch(request) {
@@ -246,8 +265,21 @@ export class Relay {
       if (pair.status === "waiting") pair.status = msg.ok === true ? "approved" : "denied";
     } else if (msg.type === "revoke_all") {
       await this.revokeAll();
-      ws.send(JSON.stringify({ type: "revoked" }));
+      ws.send(JSON.stringify({ type: "revoked", id: "revoke" }));
+    } else if (msg.type === "status") {
+      ws.send(JSON.stringify({ type: "status", id: "status", clients: await this.authorizedClients() }));
     }
+  }
+
+  /** Nomes dos clientes com renovação válida, para o app mostrar quem continua autorizado. */
+  async authorizedClients() {
+    const tokens = (await this.ctx.storage.get("tokens")) || {};
+    const clients = (await this.ctx.storage.get("clients")) || {};
+    const now = Date.now();
+    const ids = new Set(Object.entries(tokens)
+      .filter(([key, value]) => key.startsWith("r:") && !value.rotated && value.expires > now)
+      .map(([, value]) => value.client_id));
+    return [...ids].slice(0, 20).map((id) => clients[id]?.client_name || "Cliente MCP");
   }
 
   webSocketClose(ws, code) {
@@ -394,11 +426,13 @@ export class Relay {
     } else if (grant === "refresh_token") {
       const key = "r:" + (await sha256(form.get("refresh_token") || ""));
       const entry = tokens[key];
-      delete tokens[key];
       if (!entry || entry.client_id !== form.get("client_id")) {
+        delete tokens[key];
         await this.ctx.storage.put("tokens", tokens);
         return oauthError("invalid_grant", "Renovação inválida ou expirada.");
       }
+      // A resposta pode se perder na rede: o token trocado ainda vale por um instante, sem estender o prazo
+      if (!entry.rotated) tokens[key] = { client_id: entry.client_id, expires: now + REFRESH_GRACE_S * 1000, rotated: true };
       client_id = entry.client_id;
     } else {
       return oauthError("unsupported_grant_type", "Use authorization_code ou refresh_token.");
@@ -457,10 +491,7 @@ export class Relay {
     }
     if (message.id === undefined || message.id === null) return new Response(null, { status: 202 });
     const app = this.appSocket();
-    if (!app) {
-      return json({ jsonrpc: "2.0", id: message.id, error: { code: -32000,
-        message: "O Creative AIx não está conectado ao relé; abra o app no computador." } });
-    }
+    if (!app) return json(await this.offline(message));
     const id = randomToken(12);
     const reply = await new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -477,8 +508,35 @@ export class Relay {
       }
     });
     if (!reply) {
-      return json({ jsonrpc: "2.0", id: message.id, error: { code: -32001, message: "O app não respondeu a tempo." } });
+      if (message.method !== "tools/call") return json(await this.offline(message));
+      return json({ jsonrpc: "2.0", id: message.id, error: { code: -32001, message: "O app não respondeu a tempo; a "
+        + "ação pode ou não ter sido feita. Confira com task_result antes de repetir." } });
     }
+    await this.remember(message.method, reply);
     return json(reply);
+  }
+
+  /** App fechado: o aperto de mão continua valendo (o cliente não descarta a autorização) e a chamada explica. */
+  async offline(message) {
+    const ok = (result) => ({ jsonrpc: "2.0", id: message.id, result });
+    const catalog = (await this.ctx.storage.get("catalog")) || {};
+    if (message.method === "initialize") {
+      const base = catalog.initialize || { protocolVersion: PROTOCOLS.at(-1),
+        capabilities: { tools: { listChanged: false } }, serverInfo: { name: "Creative AIx", version: "0" } };
+      const asked = message.params?.protocolVersion;
+      return ok({ ...base, protocolVersion: PROTOCOLS.includes(asked) ? asked : base.protocolVersion });
+    }
+    if (message.method === "ping") return ok({});
+    if (message.method === "tools/list") return ok(catalog["tools/list"] || { tools: [] });
+    if (message.method === "tools/call") return ok({ content: [{ type: "text", text: OFFLINE }], isError: true });
+    return { jsonrpc: "2.0", id: message.id, error: { code: -32000, message: OFFLINE } };
+  }
+
+  async remember(method, reply) {
+    if ((method !== "initialize" && method !== "tools/list") || !reply.result) return;
+    const catalog = (await this.ctx.storage.get("catalog")) || {};
+    if (JSON.stringify(catalog[method]) === JSON.stringify(reply.result)) return;
+    catalog[method] = reply.result;
+    await this.ctx.storage.put("catalog", catalog);
   }
 }

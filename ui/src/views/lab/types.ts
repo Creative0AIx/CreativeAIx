@@ -46,6 +46,8 @@ export const call = (p: Promise<unknown>): Promise<Reply> =>
 
 export const AGENTS = ["MAESTRO", "WEB", "DESKTOP", "CODE", "DATA", "FILE", "EXTCODE"] as const;
 export type Agent = (typeof AGENTS)[number];
+/** Especialistas: trabalham na infraestrutura; so aparecem na Visao geral de quem os usa. */
+export const SPECIALISTS: readonly string[] = AGENTS.filter((id) => id !== "MAESTRO");
 
 export const AGENT_LOOK: Record<string, { icon: IconName; color: string; name: string }> = {
   MAESTRO: { icon: "route", color: "#8b5cf6", name: "Maestro" },

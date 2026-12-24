@@ -60,6 +60,19 @@ def _crypt(data: bytes, protect: bool) -> bytes:
         kernel32.LocalFree(out.pbData)
 
 
+def protect(data: bytes) -> bytes:
+    """Cifra com o DPAPI do usuário: outro usuário ou máquina não lê, e um arquivo forjado não decifra."""
+    if not available():
+        raise SecretStoreError("Guardar dados protegidos pelo app exige Windows.")
+    return _crypt(data, True)
+
+
+def unprotect(data: bytes) -> bytes:
+    if not available():
+        raise SecretStoreError("Ler dados protegidos pelo app exige Windows.")
+    return _crypt(data, False)
+
+
 def _read(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))

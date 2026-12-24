@@ -33,6 +33,16 @@ class ParseTests(unittest.TestCase):
             bp.parse_output("claude", ["não é json"])
 
 
+    def test_declared_cli_error_is_the_reason_not_a_bad_plan(self):
+        """Login vencido vem como subtype "success" com is_error; antes virava "não veio no formato de plano"."""
+        why = "Failed to authenticate: this login reached its time limit and cannot be renewed."
+        line = json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": why})
+        for lines in ([line], ["[" + line + "]"]):
+            with self.assertRaises(bp.BrainError) as caught:
+                bp.parse_output("claude", lines)
+            self.assertEqual(str(caught.exception), why)
+
+
 class CommandTests(unittest.TestCase):
     def test_claude_runs_without_tools_or_mcp(self):
         cmd = bp.command("claude", ["claude.exe"], "C:/w")
@@ -68,6 +78,16 @@ class PlanTests(unittest.TestCase):
         with mock.patch("core.coding_agents.executable", return_value=["claude.exe"]), \
                 mock.patch("core.coding_agents.session_status", return_value=(True, "")):
             return bp.plan("claude", "abra o bloco de notas", runner=fake)
+
+    def test_expired_login_says_how_to_sign_in(self):
+        line = json.dumps({"type": "result", "subtype": "success", "is_error": True,
+                           "result": "Failed to authenticate: this login reached its time limit and cannot be renewed."})
+        with self.assertRaises(bp.BrainError) as caught:
+            self._plan([line], status="failed")
+        message = str(caught.exception)
+        self.assertIn("venceu", message)
+        self.assertIn("auth login", message)
+        self.assertNotIn("formato de plano", message)
 
     def test_plan_returns_subtasks(self):
         out = self._plan(claude_result({"reply": "Abrindo.", "summary": "Abre.", "subtasks": [

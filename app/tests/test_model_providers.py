@@ -181,6 +181,32 @@ class OpenAICompatContract(unittest.TestCase):
         generate(server, schema=schema)
         self.assertEqual(server.payload["response_format"]["json_schema"]["schema"], schema)
 
+    def test_provider_fields_return_on_the_next_tool_step(self):
+        """DeepSeek (raciocínio) e Gemini (assinatura) recusam o segundo passo se o campo não voltar."""
+        server = Server(sse(
+            {"choices": [{"delta": {"reasoning_content": "preciso "}}]},
+            {"choices": [{"delta": {"reasoning_content": "ler"}}]},
+            {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "extra_content": {"google": {"thought_signature": "S1"}},
+                                                    "function": {"name": "ler", "arguments": "{}"}}]},
+                          "finish_reason": "tool_calls"}]}))
+        tools = [{"name": "ler", "input_schema": {"type": "object"}}]
+        first = generate(server, tools=tools)
+        messages = [{"role": "user", "content": "lê"}, {"role": "assistant", "content": first.content},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "c1", "content": "ok"}]}]
+        server = Server(sse({"choices": [{"delta": {"content": "Pronto."}, "finish_reason": "stop"}]}))
+        generate(server, messages=messages, tools=tools)
+        sent = server.payload["messages"][2]
+        self.assertEqual("preciso ler", sent["reasoning_content"])
+        self.assertEqual({"google": {"thought_signature": "S1"}}, sent["tool_calls"][0]["extra_content"])
+
+    def test_refusal_message_from_the_provider_is_shown_without_the_key(self):
+        server = Server('{"error": {"message": "modelo x não existe para a chave ' + FAKE_KEY + '"}}', status=400)
+        with self.assertRaises(ProviderError) as ctx:
+            generate(server)
+        self.assertIn("não aceitou o pedido", str(ctx.exception))
+        self.assertIn("modelo x não existe", str(ctx.exception))
+        self.assertNotIn(FAKE_KEY, str(ctx.exception))
+
     def test_friendly_errors_never_carry_the_key(self):
         for status, words in ((401, "Chave recusada"), (402, "créditos"), (429, "Limite"), (404, "não encontrado")):
             with self.assertRaises(ProviderError) as ctx:
@@ -347,7 +373,7 @@ class BrainForEveryProvider(unittest.TestCase):
         agent.system_prompt = lambda: "S"
         with patch.object(secret_store, "load", return_value=""), patch.dict(os.environ, {"DEEPSEEK_API_KEY": FAKE_KEY}),                 patch("mcp_server.call_tool", return_value="Regra: planilhas sempre em R$.") as brain:
             result = agent.respond("como formato a planilha?", None)
-        brain.assert_called_once_with("brain_search", {"query": "formato de planilha"})
+        brain.assert_called_once_with("brain_search", {"query": "formato de planilha", "colecao": "pessoais"})
         self.assertIn("R$", result.text)
         offered = [t["function"]["name"] for t in sent[0]["tools"]]
         self.assertIn("buscar_no_cerebro", offered)

@@ -1,0 +1,31 @@
+id,area,caso_sintetico,validado_em,resultado
+C01,resultado,pergunta sobre quantas tarefas falharam com periodo e denominador,teste (test_task_stats),passou
+C02,resultado,pedido aguardando ou cancelado nao conta como erro,teste (test_task_stats; taskStore.test),passou
+C03,editor,abrir aba nova e escrever no turno seguinte,teste com Bloco de Notas simulado (test_editor_continuity),passou
+C04,editor,pessoa troca de aba entre os turnos,teste simulado,recusado com motivo
+C05,navegador,abrir Opera e depois pedir um site,teste com navegador simulado (test_user_browser),passou
+C06,navegador,navegador escolhido ausente,teste simulado,pergunta antes de trocar
+C07,memoria,voce lembra do meu assunto (dados ficticios),teste (test_diary_recall),passou
+C08,memoria,nota privada ou permissao recusada,teste (test_diary_recall),texto nao enviado
+C09,interacao,colar com Ctrl+V na caixa,sonda Qt,passou
+C10,interacao,barra de selecao com copiar e citar,sonda Qt,passou
+C11,voz,ditado vira rascunho sem executar (audio sintetico),teste (test_dictation) e Whisper local,passou
+C12,aprendizado,pessoa recusa uma acao,teste no controlador real (test_learning_gate),nao ensina falha
+C13,aprendizado,pessoa para a tarefa,teste no controlador real,nao ensina falha
+C14,aprendizado,falha real de execucao,teste no controlador real,chega ao aprendizado como falha
+C15,busca,22 pedidos rotulados com fonte esperada e proibida,scripts/eval_knowledge_retrieval.py,ver relatorio
+C16,aparencia,Foto escolher duas paisagens e restaurar,app real em perfil isolado,passou
+C17,aparencia,modos Arte e Luz,app real em perfil isolado,passou
+C18,memoria,lista de 119 notas no Lab,app real em perfil isolado,passou apos correcao de carregamento
+C19,ajuda,abrir e fechar a Ajuda,app real em perfil isolado,passou
+C20,fonte,Atkinson Hyperlegible carregada no app,app real em perfil isolado,passou
+C21,conversa,tres frases depois so JSON depois exemplo numerico,modelo real no app,passou
+C22,conversa,perguntar quantas tarefas falharam hoje e lembrar um assunto,modelo real no app (resposta local),passou
+C23,dados,planilha de fluxo de caixa com formulas e grafico,modelo real no app,passou (resposta corrigida depois)
+C24,codigo,programa CSV pela linha de comando e mudanca de requisito,modelo real no app,falhou e passou apos duas correcoes
+C25,codigo,execucao do programa gerado,sem isolamento disponivel,nao executado
+C26,dados,planilha com tres itens ditados,modelo real no app,falhou e passou apos correcao
+C27,navegador,abrir um site no Opera em instalacao gerenciada,modelo real no app e sonda,falhou e passou apos correcao
+C28,navegador,segunda pagina na mesma conversa,modelo real no app,executado sem conferencia
+C29,navegador,endereco com parametros no Opera,sonda no app,nao confirmado
+C30,editor,Bloco de Notas no desktop,nao executado (abas salvas da pessoa),pendente

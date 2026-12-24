@@ -33,7 +33,7 @@ class IntegrationBridge(TypedRsiBridge):
         def register():
             from core.mcp_client import get_mcp_clients, ToolPermission
             data = json.loads(payload)
-            fields = {'id', 'script', 'approved', 'permissions', 'timeout', 'max_calls', 'expires_in'}
+            fields = {'id', 'script', 'approved', 'permissions', 'timeout', 'max_calls', 'expires_in', 'remember'}
             if not isinstance(data, dict) or set(data) - fields or len(payload) > 32000:
                 raise ValueError('Cadastro inválido.')
             rows = data.get('permissions', [])
@@ -53,7 +53,7 @@ class IntegrationBridge(TypedRsiBridge):
                                                   resources={k: tuple(v) for k, v in resources.items()}))
             servers = get_mcp_clients().register(data['id'], data['script'], approved=data.get('approved') is True,
                 permissions=tuple(permissions), timeout=data.get('timeout', 5), max_calls=data.get('max_calls', 100),
-                expires_in=data.get('expires_in', 3600))
+                expires_in=data.get('expires_in', 3600), remember=data.get('remember', False))
             return {'servers': servers}
         return self._integration_call(register)
 

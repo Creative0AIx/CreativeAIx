@@ -6,6 +6,10 @@ O app abre a conexão (nenhuma porta do PC fica aberta) com o segredo gravado po
 local do usuário. Cada mensagem JSON-RPC do relé passa pelo mesmo `mcp_server.handle` do gateway: as mesmas
 ferramentas, classes de método e aprovações na janela do app. Um login novo (OAuth) no relé só termina depois
 que a pessoa confere o código e aprova na janela do app.
+
+A autorização dos clientes mora no relé (só hashes); fechar o app não a apaga. Aqui ficam o transporte e o seu
+estado: "conectando", "conectado", "reconectando" ou "recusado" (o segredo deste PC não vale no relé). Conexão
+meio aberta (PC suspenso, rede trocada) não avisa ninguém: sem resposta por STALE_PINGS pings, ela é refeita.
 """
 from __future__ import annotations
 
@@ -13,9 +17,11 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import threading
+import time
 from typing import Callable, Optional
 
 PING_S = 25
+STALE_PINGS = 3
 MAX_BACKOFF_S = 60
 MAX_MESSAGE = 1 << 20
 
@@ -51,7 +57,10 @@ class Relay:
         self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="mcp-relay")
         self._send_lock = threading.Lock()
         self._socket = None
+        self._last_rx = 0.0
         self.connected = False
+        self.state = "conectando"
+        self.clients: Optional[list] = None       # quem o relé diz estar autorizado; None = ainda não informou
         self._thread: Optional[threading.Thread] = None
 
     def _apply(self, settings: dict) -> None:
@@ -91,28 +100,37 @@ class Relay:
                         self._apply(fresh)
                 self._socket = self._open()
             except Exception as error:
+                refused = getattr(getattr(error, "response", None), "status_code", None) == 401
+                self.state = "recusado" if refused else "reconectando"
                 print(f"[mcp-relay] sem conexão com o relé: {type(error).__name__}")
                 self._stop.wait(backoff)
                 backoff = min(backoff * 2, MAX_BACKOFF_S)
                 continue
-            backoff, self.connected = 1, True
+            backoff, self.connected, self.state = 1, True, "conectado"
+            self._last_rx = time.monotonic()
             print("[mcp-relay] conectado")
             pinger = threading.Thread(target=self._ping, args=(self._socket,), daemon=True, name="mcp-relay-ping")
             pinger.start()
             try:
                 for raw in self._socket:
+                    self._last_rx = time.monotonic()
                     self.dispatch(raw)
             except Exception as error:
                 print(f"[mcp-relay] conexão caiu: {type(error).__name__}")
             finally:
                 self.connected = False
                 self._socket = None
+                self.state = "reconectando"
             self._stop.wait(1)
 
     def _ping(self, socket) -> None:
         # O relé responde "pong" sem acordar o Durable Object; a conexão não fica ociosa nos proxies.
         while not self._stop.is_set() and self._socket is socket:
             try:
+                if time.monotonic() - self._last_rx > PING_S * STALE_PINGS:
+                    print("[mcp-relay] sem resposta do relé; reconectando")
+                    socket.close()
+                    return
                 self._send_raw("ping")
             except Exception:
                 return
@@ -140,7 +158,11 @@ class Relay:
             return
         if not isinstance(msg, dict) or not isinstance(msg.get("id"), str):
             return
-        if msg.get("type") == "rpc" and isinstance(msg.get("message"), dict):
+        if msg.get("type") == "status" and isinstance(msg.get("clients"), list):
+            self.clients = [str(name)[:80] for name in msg["clients"][:20]]     # nomes vêm do cliente: são dados
+        elif msg.get("type") == "revoked":
+            self.clients = []
+        elif msg.get("type") == "rpc" and isinstance(msg.get("message"), dict):
             self._pool.submit(self._rpc, msg["id"], msg["message"])
         elif msg.get("type") == "pair":
             self._pool.submit(self._pair, msg)
@@ -165,8 +187,16 @@ class Relay:
             ok = False
         self._send({"type": "pair_result", "id": msg["id"], "ok": ok is True})
 
-    def revoke_all(self) -> None:
+    def request_status(self) -> None:
+        if self.connected:
+            self._send({"type": "status", "id": "status"})
+
+    def revoke_all(self) -> bool:
+        """Pede ao relé para apagar todos os tokens. False sem conexão (nada foi pedido)."""
+        if not self.connected:
+            return False
         self._send({"type": "revoke_all", "id": "revoke"})
+        return True
 
 
 def start(running_gateway) -> Optional[Relay]:

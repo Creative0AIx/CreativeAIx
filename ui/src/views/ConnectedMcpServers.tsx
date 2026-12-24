@@ -17,6 +17,7 @@ interface McpServer {
   permissions?: string[];
   expires_in?: number;
   timeout?: number;
+  remembered?: boolean;
 }
 interface McpTool {
   name: string;
@@ -39,6 +40,7 @@ interface Registration {
   readOnly: boolean;
   resourceArgument: string;
   root: string;
+  remember?: boolean;
 }
 interface McpPermission {
   name: string;
@@ -90,6 +92,7 @@ export function registrationPayload(draft: Registration, savedPermissions: McpPe
     id, script: draft.script, approved: true,
     permissions,
     timeout: 5, max_calls: 100, expires_in: 3600,
+    remember: draft.remember === true,
   };
 }
 
@@ -147,7 +150,7 @@ export function checkedIntegrationReply<T>(result: unknown): T {
 
 const checked = checkedIntegrationReply;
 
-const initial: Registration = { id: "", script: "", sourceApproved: false, tool: "", readOnly: true, resourceArgument: "", root: "" };
+const initial: Registration = { id: "", script: "", sourceApproved: false, tool: "", readOnly: true, resourceArgument: "", root: "", remember: true };
 
 export function ConnectedMcpServers() {
   const [servers, setServers] = useState<McpServer[]>([]);
@@ -251,11 +254,13 @@ export function ConnectedMcpServers() {
         </div>
         {templates && <ExternalConnectionTemplates templates={templates} />}
         {!serversLoaded && !error && <p role="status" className="text-sm text-fg-muted">Consultando conexões MCP…</p>}
-        {serversLoaded && !servers.length && <p className="text-sm text-fg-muted">Nenhum servidor cadastrado nesta execução. Cadastrar não inicia o script; conectar é uma ação separada.</p>}
+        {serversLoaded && !servers.length && <p className="text-sm text-fg-muted">Nenhum servidor cadastrado. Cadastrar não inicia o script; conectar é uma ação separada.</p>}
         {servers.map((server) => <div key={server.id} className="rounded-r2 border border-hairline p-3">
           <p className="break-words text-sm text-fg"><strong>{server.id}</strong> · {server.status || server.state || "Estado não informado"} · {server.transport || "stdio"}</p>
           <p className="mt-1 break-words text-xs text-fg-muted">{server.script} · Chamadas: {server.calls ?? "—"} / {server.max_calls ?? "—"} · Permissões: {server.permissions?.join(", ") || "nenhuma"}</p>
-          {typeof server.expires_in === "number" && <p className="mt-1 text-xs text-fg-muted">Permissão restante: {Math.max(0, Math.ceil(server.expires_in))} s · Prazo por chamada: {server.timeout ?? "—"} s</p>}
+          {typeof server.expires_in === "number" && <p className="mt-1 text-xs text-fg-muted">{server.remembered
+            ? "Lembrado neste computador (reconecta ao abrir o app, até você revogar)"
+            : `Permissão restante: ${Math.max(0, Math.ceil(server.expires_in))} s (some ao fechar o app)`} · Prazo por chamada: {server.timeout ?? "—"} s</p>}
           {server.last_error && <p className="mt-1 text-sm text-bad-ink">{server.last_error}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
             <Button variant="secondary" disabled={busy} onClick={() => void perform(async () => {
@@ -292,6 +297,7 @@ export function ConnectedMcpServers() {
               if (paths[0]) { if (!paths[0].toLowerCase().endsWith(".py")) throw new Error("Selecione um arquivo .py."); patch({ script: paths[0], sourceApproved: false }); }
             })}>Selecionar script Python</Button><p className="mt-1 break-all text-xs text-fg-muted">{draft.script || "Nenhum arquivo selecionado"}</p></div>
             <label className="flex items-start gap-2 text-sm text-fg"><input type="checkbox" checked={draft.sourceApproved} onChange={(event) => patch({ sourceApproved: event.target.checked })} />Confio na origem deste script e autorizo executá-lo localmente quando conectar.</label>
+            <label className="flex items-start gap-2 text-sm text-fg"><input type="checkbox" checked={draft.remember === true} onChange={(event) => patch({ remember: event.target.checked })} />Lembrar este servidor e reconectar ao abrir o app. Se o script mudar, peço nova aprovação.</label>
             <label className="block text-sm text-fg">Nome exato da ferramenta permitida<input required={!permissions.length} className={inputClass} value={draft.tool} maxLength={100} onChange={(event) => patch({ tool: event.target.value })} /></label>
             <p className="text-sm text-fg-muted">Permissão somente de leitura. Escrita e delegação operacional não estão disponíveis nesta conexão.</p>
             <label className="block text-sm text-fg">Argumento de arquivo ou pasta, quando houver<input className={inputClass} placeholder="Ex.: path" value={draft.resourceArgument} maxLength={64} onChange={(event) => patch({ resourceArgument: event.target.value })} /></label>

@@ -49,7 +49,7 @@ def _last_result(task: dict) -> str:
 
 
 def describe(ledger=None, running: Optional[str] = None, queued: Optional[list] = None,
-             exclude: Optional[str] = None) -> str:
+             exclude: Optional[str] = None, skip_current: bool = False) -> str:
     """Frase curta com o que esta rodando, o que esta na fila e o ultimo resultado.
     exclude: a propria pergunta de andamento, quando ela ja virou um registro."""
     from core.task_ledger import owner_active
@@ -74,6 +74,9 @@ def describe(ledger=None, running: Optional[str] = None, queued: Optional[list] 
                 t = {**t, "state": "unknown"}
         tasks.append(t)
     active = next((t for t in reversed(tasks) if t.get("state") == "running"), None)
+    if skip_current and active is not None:
+        tasks.remove(active)
+        active = next((t for t in reversed(tasks) if t.get("state") == "running"), None)
     parts = []
     if active is not None:
         done = len(active.get("steps_done") or [])

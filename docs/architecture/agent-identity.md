@@ -2,9 +2,12 @@
 
 Este documento descreve a arquitetura visual, as camadas de PNG transparente, o sistema de personalização inspirado no Grok Bot (cores, formas e apelido) e o motor de animação de olhos e corpo dos agentes no frontend do Creative AIx (`ui/`).
 
-## 1. Preservação da Entrada do AI Research Lab (`LabHub`)
+Os personagens (forma `companion`) são mascotes 3D desenhados em WebGL2 (`ui/src/lib/m3d/`, `Mascot3D.tsx`), com peças
+definidas em `ui/src/lib/mascot.ts`. As imagens PNG descritas abaixo valem onde não há personagem 3D ou WebGL2.
 
-Conforme diretriz de produto, a tela principal de entrada do **AI Research Lab** (`ui/src/views/lab/LabHub.tsx` — cartões `Agentes`, `Experimentos` e `Memória`) mantém **100% intactas** as ilustrações originais em meio-tom pixelado (`AgentArtwork.tsx` + `halftone.ts`). Os companions interativos em PNG transparente aparecem:
+## 1. Entrada do AI Research Lab (`LabHub`)
+
+A tela de entrada do **AI Research Lab** (`ui/src/views/lab/LabHub.tsx`, cartões `Agentes`, `Experimentos` e `Memória`) mostra os mesmos mascotes 3D do resto do app; as ilustrações antigas em meio-tom foram removidas junto com o modo Arte. Os mascotes também aparecem:
 - Na subpágina interna **`AI Research Lab → Abrir agentes`** (`AgentList`), nas bancadas individuais (`LabView`) e na criação de novos agentes (`NewAgentDialog`);
 - Na tela inicial **`Nova conversa`** (`TaskView`), nos cabeçalhos de autoria e etapas da conversa;
 - No modal **`Memória dos agentes`**, em **`Histórico`**, **`Atividade`**, **`MiniChat`** e na **`#galeria`**.

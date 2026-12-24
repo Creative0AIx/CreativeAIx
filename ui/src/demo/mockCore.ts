@@ -57,6 +57,14 @@ const HISTORY = [
 ];
 
 let demoChatResponse: unknown = { mode: "platform" };
+let dictating = false;
+/** ?wallpaper=catalog:rio-de-janeiro na revisão de telas (e nas medições no Qt): só no modo demo. */
+const demoAppearance: Json = {};
+
+function demoLook(): { wallpaper?: string } {
+  const wallpaper = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("wallpaper");
+  return wallpaper ? { wallpaper } : {};
+}
 const METHODS: Record<string, (args: unknown[]) => unknown> = {
   saveSettings: (args) => {
     const data = JSON.parse(String(args[0] ?? "{}"));
@@ -100,7 +108,8 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
   }),
   renameConversation: () => true,
   deleteConversation: () => true,
-  newSession: () => null,
+  newSession: () => { demoChatAgent = ""; return null; },
+  agentProfiles: ([payload]) => demoAgents(JSON.parse(String(payload)) as Json),
   pauseFileTask: () => false,
   forceStop: () => null,
   replayExecution: ([id]) => ({ ok: true,
@@ -123,7 +132,7 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
   loadHistory: () => ({ items: HISTORY, stats: { total: 3, success_rate: 66.7, total_cost_usd: 0.0667, avg_duration_ms: 28533 },
     profiles: [{ model: "sem modelo do app", runs: 2, verified: 1, cost_per_verified: 0, median_ms: 3100, small_sample: true },
       { model: "claude-sonnet-5", runs: 1, verified: 1, cost_per_verified: 0.0667, median_ms: 79400, small_sample: true }] }),
-  getSettings: () => ({ splash: true, mini_chat: true, barge_in: true, earcon: true, live_conversation: false, coding_mcp: true, chat_brain: "app", chat_response: demoChatResponse, plan_review: false, instructions: "", authorization: "enforce", hotkeys: { voice: "ctrl+alt+v", stop: "ctrl+alt+x", quick: "alt+space" } }),
+  getSettings: () => ({ splash: true, mini_chat: true, barge_in: true, earcon: true, live_conversation: false, coding_mcp: true, chat_brain: "app", chat_response: demoChatResponse, plan_review: false, follow_through: true, keep_running: false, instructions: "", authorization: "enforce", hotkeys: { voice: "ctrl+alt+v", stop: "ctrl+alt+x", quick: "alt+space" } }),
   learnedPlans: () => ({ entries: [
     { key: "a1", template: "pesquisa ⟨consulta1⟩ no google", status: "promoted", successes: 4, failures: 0, approved_by: "",
       can_approve: false, description: "Quando você pedir \"pesquisa ⟨consulta1⟩ no google\", o app abre o navegador sem chamar o modelo do Maestro. Muda a cada pedido: consulta1. Confirmações e verificação continuam valendo." },
@@ -133,7 +142,7 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
   learnedPlanApprove: () => ({ ok: true, status: "promoted" }),
   learnedPlanForget: () => ({ ok: true }),
   connectionsStatus: () => ({
-    relay: { enabled: true, configured: false, connected: false, url: "", next: "Publique o relé: python app/scripts/deploy_relay.py (precisa de CLOUDFLARE_API_TOKEN no .env)." },
+    relay: { enabled: true, configured: false, connected: false, state: "desligado", clients: null, url: "", next: "Publique o relé: python app/scripts/deploy_relay.py (precisa de CLOUDFLARE_API_TOKEN no .env)." },
     gateway: { enabled: true, running: true },
     directory_mode: false,
     clients: [
@@ -141,6 +150,7 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
     ],
   }),
   connectLocalClient: () => ({ ok: true, message: "Configurado (reinicie o cliente)." }),
+  relayRevokeAll: () => ({ ok: true }),
   attachFiles: () => ({ files: [] }),
   activitySummary: () => ({
     running: "",
@@ -253,13 +263,19 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
     },
   }),
   labPromotionCheck: () => ({ ok: false, reasons: ["falta um teste real com o modelo"] }),
+  // Na demonstração a aparência fica só na memória desta aba
+  harnessPatch: ([patch]) => {
+    const current = METHODS.harnessGet!([]) as { harness: Json };
+    Object.assign(demoAppearance, (JSON.parse(String(patch)) as { appearance?: Json }).appearance);
+    return { ok: true, harness: { ...current.harness, appearance: { ...(current.harness.appearance as Json), ...demoAppearance } } };
+  },
   harnessGet: () => ({
     ok: true, writable: true,
     versions: [{ id: "20261113-1402", label: "Aparência", when: "20261113-1402" }],
     harness: {
       agents: { MAESTRO: { instructions: "" }, WEB: { instructions: "" }, DESKTOP: { instructions: "" }, CODE: { instructions: "" }, DATA: { instructions: "Use gráfico de pizza só até 6 categorias." }, FILE: { instructions: "" }, EXTCODE: { instructions: "" } },
       response: { tone: "natural", length: "media", extra: "" },
-      appearance: { accent: "#16897E", palette: "abismo", mode: "escuro", radius: "suave", motion: true },
+      appearance: { accent: "#16897E", palette: "abismo", mode: "escuro", radius: "suave", motion: true, ...demoLook(), ...demoAppearance },
       modules: { brain: true, you: true, harness: true, history: true },
       dev: { enabled: false, code_changes: false, greeting: "", hint: "", shortcuts: [], cards: [] },
     },
@@ -373,6 +389,45 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
   }),
 };
 
+// Agentes criados pela pessoa (demonstração, só em memória)
+const DEMO_PROFILES: Json[] = [
+  { id: "a1b2c3d4e5f6", name: "Revisor de contratos", goal: "Revisar contratos e apontar riscos", instructions: "",
+    icon: "art:FILE", color: "teal", tools: ["FILE"], memory: [{ id: "m1", text: "O prazo padrão é de 30 dias." }],
+    model: "", folders: ["C:\\Users\\voce\\Contratos"], shares: [], status: { state: "pronto", problems: [] },
+    created: 1, updated: 1 },
+];
+let demoChatAgent = "";
+
+function demoAgents(request: Json): Json {
+  const found = DEMO_PROFILES.find((a) => a.id === request.id);
+  switch (request.action) {
+    case "list": return { ok: true, agents: DEMO_PROFILES, unreadable: 0 };
+    case "current": return { ok: true, agent: DEMO_PROFILES.find((a) => a.id === demoChatAgent) ?? null, missing: false };
+    case "conversations": return { ok: true, items: [] };
+    case "tasks": return { ok: true, items: [{ id: "t1", task: "Listar os contratos da pasta", success: true,
+      started_at: "2026-11-12T10:00:00", state: "verificado" }] };
+    case "save": {
+      const sent = request.agent as Json;
+      const known = DEMO_PROFILES.findIndex((a) => a.id === sent.id);
+      const agent = { memory: [], created: 2, updated: 2, ...DEMO_PROFILES[known], ...sent,
+        id: sent.id ?? `demo${DEMO_PROFILES.length}` };
+      if (known >= 0) DEMO_PROFILES[known] = agent; else DEMO_PROFILES.push(agent);
+      return { ok: true, agent };
+    }
+    case "delete": DEMO_PROFILES.splice(DEMO_PROFILES.indexOf(found!), 1); return { ok: true };
+    case "converse": demoChatAgent = String(request.id); return { ok: true, conversation: { id: "demo-agent", turns: [] } };
+    case "memory": {
+      const memory = found!.memory as Json[];
+      const next = request.op === "add" ? [...memory, { id: `m${memory.length + 1}`, text: request.text }]
+        : request.op === "edit" ? memory.map((m) => (m.id === request.memory_id ? { ...m, text: request.text } : m))
+          : memory.filter((m) => m.id !== request.memory_id);
+      found!.memory = next;
+      return { ok: true, agent: { ...found } };
+    }
+    default: return { ok: false, error: "Ação não disponível na demonstração." };
+  }
+}
+
 /** Socket falso: autentica, responde metodos e simula uma tarefa em executeTask. */
 // Notas das pastas dos agentes no Cérebro de demonstração
 const AGENT_NOTES = [
@@ -400,6 +455,14 @@ export function mockSocket(): SocketLike {
       const method = String(msg.method);
       const args = (msg.params as unknown[]) ?? [];
       if (method === "executeTask" || method === "executeWithTool") simulate(String(args[0]), emit);
+      if (method === "voiceDictateToggle" || method === "voiceRecordCancel") {
+        // Sem microfone no modo demo: um clique "ouve", o seguinte devolve uma frase de exemplo
+        const origin = method === "voiceRecordCancel" ? "" : String(args[0]);
+        const heard = dictating && origin;
+        dictating = !dictating && !!origin;
+        emit("voiceState", { state: dictating ? "recording" : "idle", dictation: dictating ? origin : "", device: "Microfone de exemplo" });
+        if (heard) emit("voiceDictation", { origin, text: "resuma o relatório de vendas", reason: "" });
+      }
       const fn = METHODS[method];
       if ("id" in msg) void Promise.resolve(fn ? fn(args) : null).then((result) => reply({ jsonrpc: "2.0", id: msg.id, result }));
     },

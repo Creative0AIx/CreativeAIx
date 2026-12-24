@@ -7,6 +7,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -134,6 +135,52 @@ class RelayClientTests(unittest.TestCase):
         relay, sockets, opened = self.make()
         sockets[0].incoming.put(None)
         self.assertTrue(wait(lambda: len(opened) >= 2, seconds=8))
+
+    def test_half_open_connection_is_replaced(self):
+        # PC suspenso ou rede trocada: o envio "funciona", mas nada volta
+        with mock.patch.object(mcp_relay, "PING_S", 0.1):
+            relay, sockets, opened = self.make()
+            self.assertTrue(wait(lambda: len(opened) >= 2, seconds=8))
+        self.assertTrue(sockets[0].closed)
+
+    def test_answered_pings_keep_the_connection(self):
+        class Alive(FakeSocket):
+            def send(self, text):
+                super().send(text)
+                if text == "ping":
+                    self.incoming.put("pong")
+        opened = []
+        with mock.patch.object(mcp_relay, "PING_S", 0.1):
+            relay = mcp_relay.Relay(SETTINGS, lambda m: None, lambda s, st: False,
+                                    connect=lambda u, s: opened.append(u) or Alive()).start()
+            self.addCleanup(relay.close)
+            self.assertTrue(wait(lambda: relay.connected))
+            time.sleep(1.0)
+        self.assertEqual(len(opened), 1)
+
+    def test_refused_secret_is_reported_apart_from_being_offline(self):
+        class Refused(Exception):
+            response = type("R", (), {"status_code": 401})()
+        for error, expected in ((Refused(), "recusado"), (OSError(), "reconectando")):
+            def connect(url, secret, error=error):
+                raise error
+            relay = mcp_relay.Relay(SETTINGS, lambda m: None, lambda s, st: False, connect=connect).start()
+            self.addCleanup(relay.close)
+            self.assertTrue(wait(lambda: relay.state == expected), expected)
+
+    def test_authorized_clients_and_revocation(self):
+        relay, sockets, _ = self.make()
+        self.assertEqual((relay.state, relay.clients), ("conectado", None))
+        relay.request_status()
+        self.assertEqual(sockets[0].messages("status"), [{"type": "status", "id": "status"}])
+        sockets[0].incoming.put(json.dumps({"type": "status", "id": "status", "clients": ["Claude", "x" * 200]}))
+        self.assertTrue(wait(lambda: relay.clients == ["Claude", "x" * 80]))
+        self.assertTrue(relay.revoke_all())
+        sockets[0].incoming.put(json.dumps({"type": "revoked", "id": "revoke"}))
+        self.assertTrue(wait(lambda: relay.clients == []))
+        relay.close()
+        self.assertTrue(wait(lambda: not relay.connected))
+        self.assertFalse(relay.revoke_all())
 
 
 class SettingsTests(unittest.TestCase):

@@ -30,18 +30,13 @@ AGENTS = ("MAESTRO", "WEB", "DESKTOP", "CODE", "DATA", "FILE", "EXTCODE")
 TONES = ("natural", "direto", "detalhado", "amigavel", "formal")
 LENGTHS = ("curta", "media", "longa")
 RADII = ("suave", "reto", "redondo")
-# Papeis gerativos: "gen:<estilo>" (formato antigo, cena synthwave) ou "gen:<estilo>:<cena>" (ui/src/lib/scenes.ts)
-GEN_STYLES = ("dither", "halftone")
-GEN_SCENES = ("retro", "aquario", "gatinhos", "frutas", "rio", "texas", "noite", "jardim", "bosque", "lago", "praia")
-# Opcoes avancadas do papel de parede gerativo (ui/src/lib/wallpaper/art.ts): "auto" = a direcao de arte da cena
-# e o perfil escolhido pelo hardware. Lista fechada: o resto e descartado na validacao.
-GEN_ART = {
-    "dither": ("auto", "bayer", "blue", "atkinson"),
-    "quality": ("auto", "eco", "equilibrado", "alto"),
-    "motion": ("auto", "parado", "sutil", "animado"),
+# O modo "Arte" (cenas desenhadas pelo app) saiu: quem o usava cai na foto do mesmo assunto.
+RETIRED_ART = {
+    "retro": "horizonte-neon", "aquario": "aquario-de-recife", "gatinhos": "gatos-no-telhado", "frutas": "mesa-de-frutas",
+    "rio": "rio-de-janeiro", "texas": "vale-dos-monumentos", "noite": "noite-na-montanha", "jardim": "jardim-florido",
+    "bosque": "bosque-na-nevoa", "lago": "lago-das-montanhas", "praia": "praia-dos-coqueiros", "machu": "machu-picchu",
 }
-GENERATIVE = tuple(f"gen:{style}" for style in GEN_STYLES) + tuple(
-    f"gen:{style}:{scene}" for style in GEN_STYLES for scene in GEN_SCENES)
+_RETIRED_WALLPAPER = re.compile(r"gen:(?:dither|halftone|ascii)(?::([a-z]+))?")
 PALETTES = ("abismo", "ameixa", "nevoa", "matcha", "seda", "aurora", "brisa", "coral", "menta", "lavanda", "areia", "oceano",
             "aurora-boreal", "grafite", "crepusculo", "floresta", "neon", "sepia", "fosforo", "gelo")
 MODES = ("escuro", "claro")
@@ -126,8 +121,9 @@ DEFAULT = {
     "response": {"tone": "natural", "length": "media", "extra": ""},
     "appearance": {"accent": "#16897E", "ambient": 0.55, "motion": True, "radius": "suave", "palette": "abismo",
                    "mode": "escuro", "blur": True, "wallpaper": "", "dim": 0.35,
-                   "mesh": True, "flow": "sutil", "fluted": False, "style": STYLE,
-                   "art": {k: "auto" for k in GEN_ART}},
+                   # Ponto da foto que fica visivel quando ela e cortada para caber na janela (0..1)
+                   "focus": {"x": 0.5, "y": 0.5},
+                   "mesh": True, "flow": "sutil", "fluted": False, "style": STYLE},
     "modules": {m: True for m in MODULES},
     # Modo Desenvolvedor, niveis 1 e 2: textos da tela inicial, atalhos de tarefa e cartoes (JSON validado)
     "dev": {"enabled": False, "code_changes": False, "greeting": "", "hint": "", "shortcuts": [], "cards": []},
@@ -229,24 +225,25 @@ def validate(data) -> dict:
         out["appearance"]["mode"] = app["mode"]
     if isinstance(app.get("blur"), bool):
         out["appearance"]["blur"] = app["blur"]
-    # Papel de parede: "" (so as luzes), "catalog:<id>", "personal:<id>" ou um gerativo desenhado pelo app com as
-    # cores da paleta ("gen:<estilo>[:<cena>]", lista fechada em GENERATIVE); escurecimento 0..1
+    # Papel de parede: "" (so as luzes), "catalog:<id>" ou "personal:<id>"; escurecimento 0..1
     wp = app.get("wallpaper")
-    if isinstance(wp, str) and (wp == "gen:ascii" or wp.startswith("gen:ascii:")):
-        wp = "gen:dither" + wp[len("gen:ascii"):]
-    if isinstance(wp, str) and (re.fullmatch(r"(?:catalog|personal):[a-z0-9][a-z0-9-]{1,60}", wp)
-                                or wp in GENERATIVE):
+    retired = _RETIRED_WALLPAPER.fullmatch(wp) if isinstance(wp, str) else None
+    if retired and (retired[1] or "retro") in RETIRED_ART:
+        wp = "catalog:" + RETIRED_ART[retired[1] or "retro"]
+    if isinstance(wp, str) and re.fullmatch(r"(?:catalog|personal):[a-z0-9][a-z0-9-]{1,60}", wp):
         out["appearance"]["wallpaper"] = wp
     if isinstance(app.get("dim"), (int, float)) and not isinstance(app.get("dim"), bool):
         out["appearance"]["dim"] = round(min(1.0, max(0.0, float(app["dim"]))), 2)
+    focus = app.get("focus") if isinstance(app.get("focus"), dict) else {}
+    out["appearance"]["focus"] = {axis: round(min(1.0, max(0.0, float(value))), 3)
+                                  if isinstance(value := focus.get(axis), (int, float)) and not isinstance(value, bool) else 0.5
+                                  for axis in ("x", "y")}
     if isinstance(app.get("mesh"), bool):
         out["appearance"]["mesh"] = app["mesh"]
     if app.get("flow") in FLOWS:
         out["appearance"]["flow"] = app["flow"]
     if isinstance(app.get("fluted"), bool):
         out["appearance"]["fluted"] = app["fluted"]
-    art = app.get("art") if isinstance(app.get("art"), dict) else {}
-    out["appearance"]["art"] = {k: art.get(k) if art.get(k) in allowed else "auto" for k, allowed in GEN_ART.items()}
     mods = data.get("modules") if isinstance(data.get("modules"), dict) else {}
     for m in MODULES:
         if isinstance(mods.get(m), bool):

@@ -23,6 +23,8 @@ import pygetwindow as gw
 # Arquivos, projetos e codigo moram em core/automation_files.py (reexportados aqui para quem ja importa daqui)
 from core.automation_files import BASE, BLOCKED_CMDS, USERNAME, FileActions, expand, safe  # noqa: F401
 from core.automation_web import BrowserController, WebActions  # noqa: F401
+from core import installed_apps
+from core.runtime_paths import open_as_person, person_popen
 
 pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0.1
@@ -394,7 +396,7 @@ def _title_hints(name: str) -> tuple:
         known = set()
     hints |= known
     last = n.split()[-1]
-    if not known and len(last) > 3:
+    if not known and len(last) > 3 and last not in ("desktop", "windows", "studio", "player", "center", "manager"):
         hints.add(last)              # "Microsoft Teams" -> "teams" (app fora da tabela)
     return tuple(sorted(hints))
 
@@ -559,6 +561,7 @@ class AutomationEngine(FileActions, WebActions):
         if not isinstance(params, dict):
             return {"success":False,"status":"rejected","verified":False,"action":action,"result":"Parametros devem ser um objeto.","timestamp":ts}
         self.last_say = ""               # frase final do piloto (vira a resposta ao usuario)
+        self._user_message = ""          # recusa do host com fala pronta
         # Central invariant: simulation cannot invoke ANY handler (including reads/captures).
         if dry_run:
             rec = {"success":True,"status":"simulated","verified":False,"action":action,
@@ -629,6 +632,8 @@ class AutomationEngine(FileActions, WebActions):
                 ok = not (isinstance(result,str) and result.lstrip().startswith(FAILURE_PREFIXES))
                 rec = {"success":ok,"result":result,"verified":False}
             rec.update(action=action, params=params, timestamp=ts, dry_run=False)
+            if self._user_message and not rec["success"]:
+                rec.update(user_message=self._user_message, effect_started=False)
             rec.setdefault("status", "succeeded" if rec["success"] else "failed")
         except pyautogui.FailSafeException:
             rec = {"success":False,"action":action,"params":params,"result":"FailSafe","timestamp":ts}
@@ -722,9 +727,21 @@ class AutomationEngine(FileActions, WebActions):
         url = p.get('url', '')
         if web_url(url) is None:
             return '⛔ Apenas URLs HTTP/HTTPS sem credenciais sao permitidas.'
-        opened = webbrowser.open_new_tab(url)
-        return {'success': bool(opened), 'verified': False, 'result': 'Abertura solicitada: ' + url,
-                'artifacts': {'url': url}}
+        if getattr(self, 'dry_run', False):
+            return f'[SIM] {url}'
+        from core import user_browser
+        key = p.get('browser') or ''
+        exe = user_browser.find(key) if key else self.default_browser_executable()
+        if key and not exe:
+            return f'❌ Não encontrei o {user_browser.name_of(key)} neste computador. Nada foi aberto.'
+        name = user_browser.name_of(key or user_browser.key_of(exe or ''))
+        if exe and (user_browser.key_of(exe) or person_popen()):
+            subprocess.Popen([exe, url], **person_popen())   # aba nova no perfil da pessoa; só o endereço vai
+        elif not webbrowser.open_new_tab(url):
+            return {'success': False, 'verified': False, 'result': f'Não consegui abrir {url}.'}
+        shown = bool(exe) and user_browser.wait_for_page(url, exe, getattr(self, 'should_stop', None))
+        said = f'{name}: {url} aberto.' if shown else f'Pedi ao {name} para abrir {url}, mas não confirmei a página.'
+        return {'success': True, 'verified': False, 'result': said, 'artifacts': {'url': url}}
 
 
     @staticmethod
@@ -760,7 +777,7 @@ class AutomationEngine(FileActions, WebActions):
         if not exe:
             return "❌ Não consegui identificar o navegador padrão do Windows."
         existing = self.default_browser_windows(exe)
-        subprocess.Popen([exe])
+        subprocess.Popen([exe], **person_popen())
         for _ in range(60):
             hwnd, title = _fg_state()
             current = self.default_browser_windows(exe)
@@ -784,6 +801,10 @@ class AutomationEngine(FileActions, WebActions):
             return "[SIM] navegador" if self.dry_run else self._default_browser()
         # Apps conhecidos abrem pelo programa (rapido e sem depender do menu Iniciar)
         exe = _KNOWN_EXE.get(_norm_name(name)) or _KNOWN_EXE.get(_norm_name(name).removesuffix(".exe"))
+        if p.get("app_id") or (not exe and not _UNSAFE_APP_NAME.search(name)):
+            done = self._open_installed(name, p.get("app_id"))
+            if done is not None:
+                return done
         if not exe and _UNSAFE_APP_NAME.search(name):
             # a busca do Iniciar + Enter EXECUTA o que for digitado: so nome de app, nunca comando/caminho
             return f"⛔ '{name[:40]}' não parece nome de aplicativo (tem caminho, argumento ou símbolo de comando)."
@@ -793,7 +814,7 @@ class AutomationEngine(FileActions, WebActions):
         if exe:
             try:
                 known = _app_windows(name)
-                subprocess.Popen(["cmd", "/c", "start", "", exe], creationflags=0x08000000)
+                subprocess.Popen(["cmd", "/c", "start", "", exe], creationflags=0x08000000, **person_popen())
                 self._await_ready(before, 12.0, early=_opened_without_focus(name, known, time.time()))
                 hwnd, title = _fg_state()
                 if (not any(hint in title.lower() for hint in self._expect)
@@ -821,10 +842,60 @@ class AutomationEngine(FileActions, WebActions):
         self._target_hwnd = hwnd
         return f"✅ {name}"
 
+    def _open_installed(self, name, app_id=None):
+        """Abre um programa instalado pelo identificador do menu Iniciar. None = a lista não está disponível
+        (segue a busca do Iniciar); programa fora da lista não é digitado em lugar nenhum."""
+        source = installed_apps.catalog()
+        found = [source.by_id(app_id)] if app_id else source.find(name)
+        found = [entry for entry in found if entry]
+        if not found:
+            if source.apps() is None:
+                return None
+            return self._refuse(f"❌ '{name[:40]}' não está entre os programas instalados neste PC.",
+                                f"Não encontrei {name[:40]} entre os programas instalados neste PC.")
+        if len(found) > 1:
+            names = ", ".join(entry[0] for entry in found[:4])
+            return self._refuse(f"❌ Mais de um programa chamado '{name[:40]}': {names}.",
+                                f"Há mais de um programa com esse nome: {names}. Qual deles?")
+        title, app_id = found[0]
+        if self.dry_run:
+            return f"[SIM] {title}"
+        before = _fg_state()
+        self._expect = _title_hints(title)
+        known = _app_windows(title)
+        if not installed_apps.launch(app_id, source=source):
+            return f"❌ Não consegui abrir {title}."
+        self._await_ready(before, 12.0, early=_opened_without_focus(title, known, time.time()))
+        hwnd, seen = _fg_state()
+        if not any(hint in seen.lower() for hint in self._expect) or is_our_browser(seen):
+            hwnd = _resolve_app_window(title, known)
+            if not hwnd:
+                return f"❌ Pedi ao Windows para abrir {title}, mas a janela não apareceu ainda."
+            _activate_hwnd(hwnd)
+        self._target_hwnd = hwnd
+        return f"✅ {title}"
+
+    def _refuse(self, result: str, user_message: str) -> str:
+        """Recusa antes de qualquer efeito. `user_message` é a fala pronta para a pessoa: o motivo é do host e o
+        modelo não o reescreve (ele já trocou "aba diferente" por "a janela ficou indisponível")."""
+        self._user_message = user_message
+        return result
+
     def _note_written(self, hwnd):
         """Onde o texto entrou, lido antes de colar: depois o usuário já pode ter trocado de aba ou janela."""
         from core.desktop_identity import selected_tab
         self.written = {"hwnd": hwnd, "tab": selected_tab(hwnd)}
+
+    def _rebind_tab(self, hwnd, tab) -> None:
+        """A aba mudou por uma ação do próprio app (documento novo, clique do piloto): o pedido seguinte mira a
+        nova. Sem isto a conversa guardava a aba anterior e recusava escrever no documento que ela mesma abriu.
+        Troca feita pela pessoa fora de uma ação do app não passa por aqui e continua sendo recusada."""
+        if not hwnd or not tab:
+            return
+        self.written = {"hwnd": hwnd, "tab": tab}
+        bound = getattr(self, "document_tabs", None)
+        if isinstance(bound, dict):
+            bound[hwnd] = tab
 
     def _replace_document_literal(self, p):
         from core.desktop_identity import selected_tab, select_document
@@ -856,14 +927,21 @@ class AutomationEngine(FileActions, WebActions):
             expect = p.get("expect_title")
             identity = getattr(self, "document_tabs", {}).get(p.get("hwnd")) if p.get("expect_title") else None
             if p.get("tab_identity") and p["tab_identity"] != identity:
-                return "⛔ A referência à aba não foi confirmada pelo contexto da conversa."
+                return self._refuse("⛔ A referência à aba não foi confirmada pelo contexto da conversa.",
+                                "Não escrevi nada: não consegui confirmar qual documento esta conversa usa. "
+                                "Deixe na frente o documento certo e peça de novo.")
             if identity:
                 from core.desktop_identity import selected_tab
                 if selected_tab(p["hwnd"]) != identity:
-                    return "⛔ A identidade da aba ativa mudou ou está indisponível. Confirme o documento."
+                    return self._refuse("⛔ A identidade da aba ativa mudou ou está indisponível. Confirme o documento.",
+                                    "A janela continua aberta, mas a aba ativa não é a que esta conversa usava. "
+                                    "Não escrevi nada para não mexer em outro documento. Volte à aba certa e peça "
+                                    "de novo, ou peça um documento em branco.")
             elif expect and not _same_doc(got, expect):
-                return (f"⛔ A aba ativa mudou para '{got[:40]}' (a conversa usava '{expect[:40]}'). "
-                        "Não vou escrever no documento errado.")
+                return self._refuse(f"⛔ A aba ativa mudou para '{got[:40]}' (a conversa usava '{expect[:40]}'). "
+                                "Não vou escrever no documento errado.",
+                                f"A aba ativa agora é “{got[:40]}” e a conversa usava “{expect[:40]}”. "
+                                "Não escrevi nada. Volte à aba certa e peça de novo.")
             self._note_written(p["hwnd"])
             if not _paste_front(p.get("hwnd"), text):
                 return _NO_FOCUS.format(t=got[:40])
@@ -972,6 +1050,9 @@ class AutomationEngine(FileActions, WebActions):
             return (f"⛔ Não consegui um documento em branco (ativo: '{title[:40]}'). "
                     "Não vou digitar em documento existente.")
         self._doc_hwnd = hwnd
+        if key == "notepad":
+            from core.desktop_identity import selected_tab
+            self._rebind_tab(hwnd, selected_tab(hwnd))
         return f"✅ Documento em branco: {title[:40]}"
 
     # === FOCUS ===
@@ -1327,8 +1408,18 @@ class AutomationEngine(FileActions, WebActions):
                          on_progress=getattr(self, "on_progress", None),
                          authorize_ui=self._authorize_ui,
                          persist=persistence.configured(MAX_TURNS, MAX_SECONDS))
+        bound = getattr(self, "document_tabs", {}).get(hwnd) if hwnd else None
+        before_tab = None
+        if bound:
+            from core.desktop_identity import selected_tab
+            before_tab = selected_tab(hwnd)
         r = pilot.run(goal, hwnd, title, hints=_brain_hints("DESKTOP", goal))
         self.last_say = r.get("say", "")
+        if bound and r.get("status") == "done" and r.get("trail"):
+            from core.desktop_identity import selected_tab
+            after_tab = selected_tab(hwnd)
+            if after_tab and before_tab and after_tab != before_tab:
+                self._rebind_tab(hwnd, after_tab)
         if r["status"] in ("needs_confirmation", "uncertain"):
             return {"success": False, "status": r["status"],
                     "result": r["result"] if r["status"] == "uncertain" else format_result(r)}
@@ -1376,16 +1467,23 @@ class AutomationEngine(FileActions, WebActions):
         if re.match(r"^ms-settings:[\w-]*$", raw.strip()):
             # Paginas das Configuracoes do Windows (esquema fixo e seguro)
             if self.dry_run: return f"[SIM] Abrir {raw}"
-            os.startfile(raw.strip()); time.sleep(1.2)
+            if not open_as_person(raw.strip()):
+                os.startfile(raw.strip())
+            time.sleep(1.2)
             return f"⚙️ Configurações do Windows abertas ({raw.strip()})"
         from core.obsidian_vaults import URI_PATTERN
         if re.match(URI_PATTERN, raw.strip()):
             if self.dry_run: return f"[SIM] Abrir {raw}"
-            os.startfile(raw.strip())
+            if not open_as_person(raw.strip()):
+                os.startfile(raw.strip())
             return "📓 Cofre do Obsidian solicitado"
         if re.match(r"^https?://", raw.strip()):
             if self.dry_run: return f"[SIM] Abrir {raw}"
-            import webbrowser; webbrowser.open(raw.strip()); return f"🌐 {raw.strip()}"
+            import webbrowser
+            exe = self.default_browser_executable()
+            if not (exe and open_as_person(raw.strip(), exe)):
+                webbrowser.open(raw.strip())
+            return f"🌐 {raw.strip()}"
         path = resolve_path(raw)
         if not path: return "❌ Caminho vazio"
         if is_network_path(raw) or is_network_path(path):
@@ -1396,7 +1494,8 @@ class AutomationEngine(FileActions, WebActions):
         if os.path.isfile(path) and launch_extension(path) in OPEN_REFUSED_EXT:
             return f"⛔ Não abro executáveis/scripts por aqui: {os.path.basename(path)}"
         if self.dry_run: return f"[SIM] Abrir {path}"
-        os.startfile(path)
+        if not open_as_person(path):
+            os.startfile(path)
         if path.lower().endswith((".htm", ".html")):
             from core import browser_uia
             from urllib.request import url2pathname
@@ -1433,7 +1532,7 @@ class AutomationEngine(FileActions, WebActions):
         exe = vscode_exe()
         if not exe: return "❌ VS Code não encontrado neste computador"
         if self.dry_run: return f"[SIM] Abrir {path} no VS Code"
-        subprocess.Popen([exe, path], close_fds=True)
+        subprocess.Popen([exe, path], close_fds=True, **person_popen())
         time.sleep(1.5)
         return f"🧩 {os.path.basename(path.rstrip(os.sep)) or path} aberto no VS Code"
 

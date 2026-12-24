@@ -5,7 +5,7 @@ tags: [agente, desktop]
 cssclasses: [agent-desktop]
 missao: "Operar aplicativos do Windows: Bloco de Notas, Word, Excel, Teams, WhatsApp, Outlook, Paint, Calculadora, Spotify."
 cor: "#FBBF24"
-playbooks: 11
+playbooks: 15
 skills: 3
 ---
 # Desktop Agent
@@ -46,6 +46,10 @@ skills: 3
 - [[Playbook - Configuracoes do Windows]]
 - [[Playbook - Paint]]
 - [[Playbook - Gerenciador de Tarefas]]
+- [[Playbook - Abrir aplicativo instalado]]
+- [[Playbook - Captura de tela]]
+- [[Playbook - Organizar janelas]]
+- [[Playbook - Navegador do usuario com abas]]
 
 ## Skills
 Aplicadas pelo agente só quando o pedido toca no assunto (até 3 por vez; ver [[Skills]]):
@@ -77,3 +81,20 @@ Três ajudantes executam junto com o agente — entender, montar, conferir:
 Procedimentos consolidados em [[Tarefas de referencia]]:
 
 [[Tarefas de referencia]]
+
+## Conhecimento
+- [[Noções de automação de interface]]
+- [[Noções de rede e internet no Windows]]
+- [[Noções de áudio, vídeo e periféricos]]
+- [[Noções de energia, desempenho e armazenamento]]
+- [[Noções de instalação e atualização de apps]]
+- [[Solução de problemas do Windows]]
+- [[Noções de segurança no computador]]
+- [[Engenharia agêntica - Desktop]]
+- [[Atalhos do Windows 11]]
+- [[Ferramentas e configurações do Windows]]
+- [[Comandos PowerShell - Windows]]
+- [[Cenários de decisão - Desktop]]
+- [[Noções de Windows 11]]
+- [[Cenários de teste - Desktop]]
+- [[Aprendizados - Desktop]]

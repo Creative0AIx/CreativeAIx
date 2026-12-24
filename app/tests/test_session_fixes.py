@@ -218,8 +218,8 @@ class FriendlyErrors(unittest.TestCase):
 class DryRunLeavesNoTrace(unittest.TestCase):
     def test_simulation_does_not_write_a_plan_to_the_vault(self):
         source = (Path(__file__).resolve().parents[1] / "desktop" / "controller.py").read_text(encoding="utf-8")
-        self.assertIn("brain_plan = None if dry_run else self._brain.write_plan(task, plan)", source)
-        self.assertIn('if plan.get("rejected_plan") and not dry_run:', source)
+        self.assertIn("brain_plan = None if dry_run or self.session.agent_id else self._brain.write_plan(task, plan)", source)
+        self.assertIn('if plan.get("rejected_plan") and not dry_run and not self.session.agent_id:', source)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,35 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
+import subprocess
+
+
+# Perfil da pessoa antes do redirecionamento da instalação gerenciada ({} quando não há redirecionamento)
+_PERSON_ENV: dict = {}
+
+
+def person_popen() -> dict:
+    """Argumentos extras para abrir um programa que a pessoa usa (navegador, editor, aplicativo).
+    Na instalação gerenciada o processo do app tem o perfil redirecionado, e o programa aberto subiria com um
+    perfil vazio, sem logins nem preferências. Fora dela não muda nada."""
+    if not _PERSON_ENV:
+        return {}
+    env = {k: v for k, v in os.environ.items() if not k.startswith('CREATIVE_AIX_')}
+    for name, value in _PERSON_ENV.items():
+        env.pop(name, None)
+        if value is not None:
+            env[name] = value
+    return {'env': env}
+
+
+def open_as_person(target: str, program: str = 'explorer.exe') -> bool:
+    """Na instalação gerenciada abre no perfil da pessoa e devolve True; fora dela devolve False e quem chamou
+    segue com os.startfile/webbrowser. Endereços pedem o executável do navegador: o Explorer lê mal '&' e ','."""
+    if not _PERSON_ENV:
+        return False
+    # os.startfile não aceita ambiente; o Explorer repassa arquivos ao shell, que já roda com o da pessoa
+    subprocess.Popen([program, target], **person_popen())
+    return True
 
 
 def managed_root():
@@ -54,8 +83,11 @@ def configure_managed_environment():
     root = managed_root()
     if root is None:
         return False
-    for name, relative in (('APPDATA', 'profile/roaming'), ('LOCALAPPDATA', 'profile/local'),
-                           ('USERPROFILE', 'profile/home'), ('HOME', 'profile/home')):
+    redirects = (('APPDATA', 'profile/roaming'), ('LOCALAPPDATA', 'profile/local'),
+                 ('USERPROFILE', 'profile/home'), ('HOME', 'profile/home'))
+    if not _PERSON_ENV:
+        _PERSON_ENV.update({name: os.environ.get(name) for name, _ in redirects})
+    for name, relative in redirects:
         folder = state_path(relative, root)
         folder.mkdir(parents=True, exist_ok=True)
         os.environ[name] = str(folder)
