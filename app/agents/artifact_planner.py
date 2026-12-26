@@ -2,7 +2,7 @@
 import json
 import re
 from agents.base_agent import brain_guide
-from agents.project_planner import generate, is_large, truncated
+from agents.project_planner import finish, generate, is_large, truncated
 from core.artifact_builder import TEXT_EXT, validate_project, validate_workbook
 from core.external_plan import _named
 from core.document_artifact import requested_format, validate_document
@@ -277,8 +277,10 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             return {'agent': kind, 'attempts': 0, 'attempt_errors': [],
                     'steps': [{'step': 1, 'agent': kind, 'action': action, 'params': {'manifest': manifest},
                                'description': 'Criar e conferir ' + manifest['name']}]}
-    # No modelo local, planilha sem teto de saída ficou 3 minutos gerando até ser cortada
-    limit = lab['max_tokens'] if lab is not None else 3000 if local and action == 'create_workbook' else 16000
+    # No modelo local, saída sem teto já ficou 3 a 5 minutos gerando até ser cortada
+    limit = lab['max_tokens'] if lab is not None else 16000
+    if local:
+        limit = {'create_workbook': 3000, 'create_project': 8000}.get(action, limit)
     project = action == 'create_project' and lab is None
     if project and is_large(request, skills):
         return _staged(agent, kind, request, guide, effort, errors)
@@ -313,7 +315,13 @@ def plan_artifact(agent, task, context=None, *, lab=None):
                           'description': f'Criar e conferir {manifest["name"]}.{fmt}'}
                          for n, fmt in enumerate(formats_of(document_format) or ['pdf'], 1)]
             else:
-                steps = [{'step': 1, 'agent': kind, 'action': action, 'params': {'manifest': manifest},
+                params = {'manifest': manifest}
+                if project:
+                    pending = finish(agent, request, manifest, guide, effort, _say(agent))
+                    validator(manifest)
+                    if pending:
+                        params['pending'] = pending[:20]
+                steps = [{'step': 1, 'agent': kind, 'action': action, 'params': params,
                           'description': 'Criar e conferir ' + manifest['name']}]
             return {'agent': kind, 'effort_used': effort, 'attempts': attempt + 1, 'attempt_errors': errors,
                     'steps': steps}
@@ -341,16 +349,21 @@ def plan_artifact(agent, task, context=None, *, lab=None):
     return {'agent': kind, 'steps': [], 'attempt_errors': errors, 'error': feedback.strip()}
 
 
-def _staged(agent, kind, request, guide, effort, errors):
-    """Projeto em etapas (agents/project_planner.py): um passo só de gravação, com o que ficou pendente declarado."""
-
+def _say(agent):
+    """Avisa na tela o que está sendo escrito, quando o agente tem como."""
     def say(message):
         progress = getattr(agent, 'progress', None)
         if callable(progress):
             progress(message)
 
+    return say
+
+
+def _staged(agent, kind, request, guide, effort, errors):
+    """Projeto em etapas (agents/project_planner.py): um passo só de gravação, com o que ficou pendente declarado."""
+
     try:
-        result = generate(agent, request, guide, effort, say)
+        result = generate(agent, request, guide, effort, _say(agent))
     except (ValueError, TypeError, KeyError, SyntaxError) as error:
         errors.append({'type': type(error).__name__, 'reason': str(error)[:300]})
         return {'agent': kind, 'steps': [], 'attempt_errors': errors,

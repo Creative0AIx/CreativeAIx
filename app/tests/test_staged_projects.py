@@ -105,7 +105,7 @@ class StagedGeneration(unittest.TestCase):
         client = Client(sources=wrong)
         params = plan(client)['steps'][0]['params']
         self.assertIn("'sair' não existe", ' '.join(params['pending']))
-        self.assertIn('CORRIJA os imports', client.calls[-1]['user_content'])
+        self.assertIn('CORRIJA: main.py', client.calls[-1]['user_content'])
 
     def test_local_import_check(self):
         self.assertEqual(project_planner.import_problems(SOURCES), {})
@@ -120,6 +120,98 @@ class StagedGeneration(unittest.TestCase):
                                                                        'project_type': 'python_gui'}))
         self.assertFalse(project_planner.is_large('site profissional', {'complexity': 'professional',
                                                                         'project_type': 'static_site'}))
+
+
+class ForgetfulClient:
+    """Resposta única que abre uma tela e não a escreve (o projeto de estacionamento do modelo local, 26/12/2026)."""
+    APP = ("from flask import Flask, render_template\n\napp = Flask(__name__)\n\n\n"
+           "@app.route('/vaga/<int:id>')\ndef vaga(id):\n    return render_template('vaga.html', vaga=id)\n")
+
+    def __init__(self, screen='<h1>Vaga {{ vaga }}</h1>\n', first=None, path='templates/vaga.html'):
+        self.screen, self.path, self.metrics, self.calls = screen, path, {'truncated': 0}, []
+        self.first = first or {'app.py': self.APP}
+
+    def message(self, **kwargs):
+        self.calls.append(kwargs)
+        if kwargs['system'] != project_planner.FILES:
+            return json.dumps({'name': 'estacionamento',
+                               'files': [{'path': p, 'content': c} for p, c in self.first.items()]})
+        return json.dumps({'files': [{'path': self.path, 'content': self.screen}]})
+
+
+class ReferencedFiles(unittest.TestCase):
+    ASK = 'crie um sistema em python para o estacionamento'
+
+    def test_a_screen_the_code_opens_but_nobody_wrote_is_written_once(self):
+        client = ForgetfulClient()
+        params = plan(client, self.ASK)['steps'][0]['params']
+        self.assertEqual([f['path'] for f in params['manifest']['files']], ['app.py', 'templates/vaga.html'])
+        self.assertNotIn('pending', params)
+        self.assertEqual(len(client.calls), 2)
+        self.assertIn("render_template('vaga.html', vaga=id)", client.calls[-1]['user_content'])
+
+    def test_screens_left_out_by_a_small_model_are_asked_one_at_a_time(self):
+        app = "render_template('a.html')\nrender_template('b.html')\nrender_template('c.html')\nrender_template('d.html')\n"
+
+        class OneAtATime(ForgetfulClient):
+            def message(self, **kwargs):
+                if kwargs['system'] != project_planner.FILES:
+                    return super().message(**kwargs)
+                self.calls.append(kwargs)
+                first = kwargs['user_content'].split('ESCREVA AGORA: ')[1].split('\n')[0].split(', ')[0]
+                return json.dumps({'files': [{'path': first, 'content': '<h1>ok</h1>\n'}]})
+
+        client = OneAtATime(first={'app.py': 'from flask import render_template\n' + app})
+        params = plan(client, self.ASK)['steps'][0]['params']
+        self.assertEqual(sorted(f['path'] for f in params['manifest']['files']),
+                         ['app.py'] + [f'templates/{n}.html' for n in 'abcd'])
+        self.assertNotIn('pending', params)
+        self.assertIn('CITADOS PELO CÓDIGO', client.calls[-2]['user_content'])
+
+    def test_what_still_does_not_come_is_declared_incomplete(self):
+        params = plan(ForgetfulClient(screen=''), self.ASK)['steps'][0]['params']
+        self.assertEqual(params['pending'], ['templates/vaga.html: citado em app.py e não foi entregue'])
+
+    def test_a_name_used_without_import_is_found_and_the_file_is_rewritten(self):
+        code = ('import os\nfrom sqlite3 import connect\n\nTOTAL = 0\n\n\ndef registrar(placa):\n    global ULTIMA\n'
+                '    ULTIMA = [c for c in placa if c.isalnum()]\n    with connect(os.devnull) as banco:\n'
+                '        return datetime.now(), banco, ULTIMA, TOTAL, __file__\n')
+        self.assertEqual(project_planner.undefined_names(code), ['datetime'])
+        self.assertEqual(project_planner.undefined_names('from datetime import datetime\n' + code), [])
+        self.assertEqual(project_planner.undefined_names('from tkinter import *\nTk()\n'), [])
+        client = ForgetfulClient(first={'app.py': 'def agora():\n    return datetime.now()\n'})
+        params = plan(client, self.ASK)['steps'][0]['params']
+        self.assertIn('usa sem importar nem definir: datetime', ' '.join(params['pending']))
+        self.assertIn('CORRIJA: app.py', client.calls[-1]['user_content'])
+
+    def test_a_readme_that_runs_a_program_which_did_not_come_gets_the_program(self):
+        readme = {'README.md': '# Estacionamento\n\n```bash\npython app.py\n```\n'}
+        client = ForgetfulClient(screen='print("vagas")\n', first=readme, path='app.py')
+        params = plan(client, self.ASK)['steps'][0]['params']
+        self.assertEqual([f['path'] for f in params['manifest']['files']], ['README.md', 'app.py'])
+        self.assertNotIn('pending', params)
+
+    def test_only_text_is_not_a_finished_program_but_is_a_finished_documentation(self):
+        text = {'README.md': '# Estacionamento\n'}
+        params = plan(ForgetfulClient(first=text), self.ASK)['steps'][0]['params']
+        self.assertEqual(params['pending'], ['o projeto veio só com texto, sem nenhum arquivo de código'])
+        params = plan(ForgetfulClient(first=text), 'crie o README do estacionamento')['steps'][0]['params']
+        self.assertNotIn('pending', params)
+
+    def test_only_local_files_that_are_really_absent_are_reported(self):
+        files = {
+            'web/index.html': ('<link rel="stylesheet" href="style.css"><script src="/src/main.js"></script>\n'
+                               '<script src="https://cdn.exemplo/x.js"></script><link href="//cdn.exemplo/y.css">\n'
+                               '<script src="dist/bundle.js"></script><img src="foto.png">\n'),
+            'web/style.css': '', 'src/main.js': '',
+            'app.py': "render_template('inicio.html')\nurl_for('static', filename='app.js')\n",
+            'templates/inicio.html': ('{% extends "base.html" %}<a href="/sair">Sair</a>\n'
+                                      '<link href="{{ url_for(\'static\', filename=\'site.css\') }}">\n'),
+        }
+        self.assertEqual(sorted(project_planner.missing_files(files)),
+                         ['static/app.js', 'static/site.css', 'templates/base.html'])
+        self.assertEqual(sorted(project_planner.missing_files({'site/index.html': '<script src="app.js"></script>'})),
+                         ['site/app.js'])
 
 
 class Delivery(unittest.TestCase):

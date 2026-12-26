@@ -159,6 +159,7 @@ export function Composer({
   function onText(value: string) {
     if (sendingRef.current) return;
     setSendError("");
+    if (!text.trim() && value.trim()) void core().call("warmModel");     // o modelo local carrega enquanto se escreve
     const parsed = compact ? null : parseSlash(value);
     if (parsed && /\s/.test(value.slice(parsed.tool.length + 1, parsed.tool.length + 2))) {
       setTool(parsed.tool);

@@ -28,6 +28,14 @@ describe("taskReducer", () => {
     expect([s.status, s.busy, s.reportSummary]).toEqual(["done", false, "Abri no bloco de notas."]);
   });
 
+  it("a pergunta lateral aparece na hora e a resposta entra no lugar do aviso", () => {
+    const running = run([{ type: "start", text: "gera o projeto", dryRun: false, now: 1 }]);
+    const waiting = run([ev("sideReply", { said: "e o clima?", text: "Já respondo.", pending: true })], running);
+    expect(waiting.asides).toEqual([{ said: "e o clima?", text: "Já respondo.", pending: true }]);
+    const answered = run([ev("sideReply", { said: "e o clima?", text: "Sol." })], waiting);
+    expect(answered.asides).toEqual([{ said: "e o clima?", text: "Sol." }]);
+  });
+
   it("encerra a aprovação expirada sem deixar a tarefa falha esperando aprovação", () => {
     const waiting = run([
       { type: "start", text: "leia o link", dryRun: false, now: 1 },

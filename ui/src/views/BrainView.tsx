@@ -648,7 +648,9 @@ function BrainMap({ graph, current, onOpen, onFocus }: { graph: Graph | null; cu
         <span>Clique numa nota para centralizar · clique no centro para ler</span>
       </div>
       {out.length + inn.length === 0 ? (
-        <EmptyState icon="network" title="Esta nota ainda não se liga a nenhuma">Use [[Nome da nota]] no texto para criar ligações.</EmptyState>
+        <EmptyState icon="network" title="Esta nota ainda não se liga a nenhuma" action={<Button icon="file-text" onClick={() => onOpen(current)}>Ler a nota</Button>}>
+          Use [[Nome da nota]] no texto para criar ligações.
+        </EmptyState>
       ) : (
         <>
         <div className="brain-map-compact">

@@ -1206,6 +1206,9 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
             inventory = inventory_request(said) if external_plan is None and handed is None else None
             undo_plan = None
             undo_step = None
+            if kind == "undo" and self.session.undo:           # arquivos do último pedido; projeto volta abaixo
+                self._undo_files(entry, turn, dry_run)
+                return
             if kind == "undo":
                 folder = (self.session.code or {}).get("folder")
                 if not folder:
@@ -1276,10 +1279,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
                     and (not artifact_format or artifact_waits_for_web) and kind in ("new", "question")):
                 lap("resolve")
                 # So pedido novo pode virar acao; pergunta/comentario a conversa apenas responde
-                from core.local_helper import asks_only
-                acts = kind == "new" and not (local_brain() and asks_only(said))   # pergunta só recebe resposta
                 chat = handed if handed is not None else \
-                    self._run_chat(said, task, entry, spoken=from_voice, allow_actions=acts)
+                    self._run_chat(said, task, entry, spoken=from_voice, allow_actions=kind == "new")
                 lap("maestro")
                 if chat is not None and chat.kind == "diary":
                     from core.brain import get_brain
@@ -1988,6 +1989,10 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
                 self._emit("report_ready", {"report": report})
 
             entry["success"] = all_success
+            from core.conventional_resume import READ_ONLY
+            if not dry_run and any(r.get("success") and r.get("action") not in READ_ONLY for r in all_records):
+                from core import undo_files
+                self.session.undo = undo_files.collect(all_records)   # "desfaz" vale para o último pedido que mudou
             if not all_success:
                 # Falhou depois de um efeito ja confirmado (envio, pagamento): a resposta avisa, senao a pessoa
                 # repete o pedido e o efeito sai duas vezes

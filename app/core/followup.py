@@ -6,7 +6,7 @@ Resolver de continuacao — transforma a fala solta em pedido completo.
 
 Ordem (barato primeiro):
   1. cancelar ("para", "cancela")             -> sem LLM
-  2. desfazer ("desfaz", "volta como estava") -> sem LLM, se ha projeto de codigo
+  2. desfazer ("desfaz", "volta como estava") -> sem LLM, se ha arquivos do ultimo pedido ou projeto de codigo
   3. resposta a pergunta pendente             -> sem LLM (pedido original + detalhe)
   4. sessao vazia ou frase autossuficiente    -> sem LLM (pedido novo)
   5. referencia ao contexto                   -> 1 chamada curta ao modelo
@@ -397,7 +397,7 @@ def resolve(said: str, session: Session,
         mood = "hello" if greeting and not re.search(r"valeu|obrigad|brigad|tmj|era isso|so isso", n) else "thanks"
         return {**base, "kind": "question", "answer": get_persona().pick(mood), "via": "papo"}
 
-    if _UNDO.search(n) and session.code and len(n.split()) <= 8:
+    if _UNDO.search(n) and (session.code or session.undo) and len(n.split()) <= 8:
         return {**base, "kind": "undo", "target": "code"}
 
     answering, ask_model = bool(session.pending), False
@@ -531,7 +531,7 @@ def resolve(said: str, session: Session,
     if out["kind"] == "new":
         # Pedido novo nao carrega alvo: "abre OUTRO bloco de notas" continuava no aberto
         out["target"] = None
-    if kind == "undo" and not session.code:
+    if kind == "undo" and not (session.code or session.undo):
         out["kind"], out["task"] = "new", said
     if kind == "chat" or (kind == "question" and (not out["answer"] or not _QUESTION.search(n))
                           and not _asks_action(n)):

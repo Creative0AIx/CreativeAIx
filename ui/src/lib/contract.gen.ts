@@ -137,6 +137,7 @@ export interface Methods {
   wallpaperInfo: [args: [wallpaper: string], result: unknown];
   wallpaperRemove: [args: [wallpaper: string], result: unknown];
   wallpapersList: [args: [], result: unknown];
+  warmModel: [args: [], result: null];
   youProfile: [args: [], result: unknown];
   youSave: [args: [section: string, text: string], result: unknown];
   /** So no host Qt (desktop/web_host.py). */

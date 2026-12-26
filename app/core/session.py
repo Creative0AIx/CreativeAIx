@@ -106,6 +106,7 @@ class Session:
         self.code: Optional[dict] = None
         self.folder: Optional[str] = None
         self.files: list[str] = []      # arquivos que o assistente criou nesta conversa (mais recente por ultimo)
+        self.undo: list = []            # como desfazer os arquivos do último pedido (core/undo_files)
         self.local_file_sources: dict[str, list[str]] = {}
         self.web_sources: list[dict] = []
         self.diary_reference: list[dict] = []
@@ -366,7 +367,7 @@ class Session:
                 "web": self.web, "browser": self.browser, "apps": self.apps, "code": self.code, "folder": self.folder,
                 "files": self.files, "pending": self.pending, "custom_title": self.custom_title,
                 "local_file_sources": self.local_file_sources, 'legacy_file_history': self.legacy_file_history,
-                "web_sources": self.web_sources, "diary_reference": self.diary_reference}
+                "web_sources": self.web_sources, "diary_reference": self.diary_reference, "undo": self.undo}
 
     # ── conversas salvas (barra lateral) ──────────────────────────
     @staticmethod
@@ -419,6 +420,7 @@ class Session:
         self.code, self.folder = data.get("code"), data.get("folder")
         self.focus, self.pending = data.get("focus"), data.get("pending")
         self.files = list(data.get("files") or [])
+        self.undo = [op for op in data.get("undo") or [] if isinstance(op, dict)][:60]
         from core.web_research import remember_sources
         remember_sources(self, data.get("web_sources", []) if isinstance(data.get("web_sources"), list) else [])
         refs = data.get("diary_reference", [])

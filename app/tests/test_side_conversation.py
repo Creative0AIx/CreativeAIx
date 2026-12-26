@@ -3,7 +3,14 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-from desktop.controller_aside import AsideMixin
+from desktop.controller_aside import _NOT_NOW, _SOON, AsideMixin
+
+
+class _Now:
+    """Thread que roda na hora, para a resposta entrar na lista do teste."""
+
+    def __init__(self, target, args=(), **_):
+        self.start = lambda: target(*args)
 
 
 class _Controller(AsideMixin):
@@ -38,6 +45,14 @@ class Aside(unittest.TestCase):
         self.assertTrue(handled)
         self.assertIn("quando ela terminar", replies[0])
         c.force_stop.assert_not_called()
+
+    def test_an_order_during_a_task_is_answered_by_the_app_not_improvised(self):
+        with patch("core.ai_client.local_brain", return_value="ollama:x"), \
+                patch("core.local_helper.orders", return_value=True), \
+                patch("core.user_settings.load", return_value={}), \
+                patch("desktop.controller_aside.threading.Thread", _Now):
+            handled, replies = self.say(_Controller(), "abra a calculadora")
+        self.assertEqual((handled, replies), (True, [_SOON, _NOT_NOW]))
 
     def test_connector_requests_keep_the_refusal(self):
         self.assertEqual(self.say(_Controller(), "para", "mcp"), (False, []))

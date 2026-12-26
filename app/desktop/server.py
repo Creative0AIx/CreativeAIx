@@ -67,7 +67,7 @@ RPC_METHODS = frozenset({
     "openBrainFolder", "openConversation", "providerCustomRemove", "providerCustomSave", "providerKeyRemove", "providerKeySave", "providerModels", "providerStatus", "renameConversation", "restoreMain",
     "saveSettings", "setIntroSeen", "setLiveConversation", "setTitleBarColor", "studioAgent", "studioSave", "studioSource", "suggestionApprove",
     "suggestionDismiss", "suggestionsList", "uiSettings", "voiceDictateToggle", "voiceRecordCancel", "voiceRecordToggle",
-    "wallpaperImport", "wallpaperInfo", "wallpaperRemove", "wallpapersList", "youProfile", "youSave",
+    "wallpaperImport", "wallpaperInfo", "warmModel", "wallpaperRemove", "wallpapersList", "youProfile", "youSave",
 })
 
 # Metodos que so o host Qt (desktop/web_host.py) implementa, alem do contrato do Bridge: nome -> (args, retorno)

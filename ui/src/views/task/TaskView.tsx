@@ -144,7 +144,7 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
   // Acompanha a resposta enquanto ela e escrita (streamText cresce a cada trecho)
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end", behavior: s.streamText ? "auto" : "smooth" });
-  }, [s.turns.length, s.steps.length, s.plan.length, s.status, s.assistantText, s.reportSummary, s.streamText, s.review, s.asides.length]);
+  }, [s.turns.length, s.steps.length, s.plan.length, s.status, s.assistantText, s.reportSummary, s.streamText, s.review, s.asides.at(-1)?.text]);
 
   if (idle && !hasConversation) {
     const devOn = !!dev?.enabled;
@@ -398,7 +398,7 @@ function Current({ s, owner, onDraft }: { s: TaskState; owner: AgentProfile | nu
       {s.asides.map((a, i) => (
         <div key={i} className="flex flex-col gap-2">
           <UserBubble text={a.said} />
-          <p data-chat-said className="select-text whitespace-pre-wrap text-fg">{a.text}</p>
+          <p data-chat-said className={`select-text whitespace-pre-wrap ${a.pending ? "text-fg-muted" : "text-fg"}`}>{a.text}</p>
         </div>
       ))}
     </div>

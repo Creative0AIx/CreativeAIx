@@ -1,7 +1,9 @@
 """Contrato dos blocos que agentes consomem e transporte local do Ollama."""
 from dataclasses import dataclass, field, replace
 import json
+import queue
 import re
+import threading
 from uuid import uuid4
 
 import httpx
@@ -20,6 +22,36 @@ def anthropic_models(api_key: str, timeout: float = 10) -> list[str]:
 
 class ProviderError(RuntimeError):
     """Falha no transporte ou no protocolo, sem conteúdo do pedido."""
+
+
+def _lines(client, url, payload, cancelled):
+    """As linhas da resposta, atendendo o "para" mesmo com o Ollama mudo (carga, fila, leitura do pedido). A rede vai
+    para outra thread e a conferência fica nesta: ela depende do estado da thread da tarefa."""
+    rows = queue.Queue()
+
+    def read():
+        try:
+            with client.stream("POST", url, json=payload) as response:
+                response.raise_for_status()
+                for line in response.iter_lines():
+                    rows.put(line)
+            rows.put(None)
+        except Exception as error:                    # entregue a quem consome
+            rows.put(error)
+
+    threading.Thread(target=read, daemon=True, name="ollama-read").start()
+    while True:
+        try:
+            row = rows.get(timeout=0.5)
+        except queue.Empty:
+            if cancelled():
+                return                                # quem chamou fecha o cliente e o Ollama para de gerar
+            continue
+        if isinstance(row, Exception):
+            raise row
+        if row is None:
+            return
+        yield row
 
 
 @dataclass(frozen=True)
@@ -148,43 +180,45 @@ class OllamaProvider:
         text, calls = [], {}
         if cancelled():
             return None
+        # o limite é o da chamada inteira: com 60 s, carga fria, fila ou placa ocupada viravam tarefa falha
+        limit = httpx.Timeout(timeout, connect=min(10.0, timeout))
         try:
-            with httpx.Client(transport=self.transport, timeout=timeout, trust_env=False,
+            with httpx.Client(transport=self.transport, timeout=limit, trust_env=False,
                               follow_redirects=False) as client:
-                with client.stream("POST", self.url, json=payload) as response:
-                    response.raise_for_status()
-                    for line in response.iter_lines():
-                        if cancelled():
-                            return None
-                        if not line:
-                            continue
-                        chunk = json.loads(line)
-                        if chunk.get("error"):
-                            raise ProviderError("O modelo local recusou a chamada.")
-                        message = chunk.get("message", {})
-                        piece = message.get("content", "")
-                        if piece:
-                            text.append(piece)
-                            if on_text is not None:
-                                on_text(piece)
-                        for i, tool in enumerate(message.get("tool_calls", ())):
-                            fn = tool["function"]
-                            if fn["name"] not in names or not isinstance(fn["arguments"], dict):
-                                raise ProviderError("Chamada de ferramenta local incompatível com o contrato.")
-                            index = fn.get("index")
-                            key = index if type(index) is int else len(calls) + i
-                            calls[key] = ModelBlock("tool_use", id=uuid4().hex,
-                                                    name=fn["name"], input=fn["arguments"])
-                        if chunk.get("done") is True:
-                            if chunk.get("done_reason") == "length":
-                                calls.clear()
-                            reason = ("max_tokens" if chunk.get("done_reason") == "length"
-                                      else "tool_use" if calls else "end_turn")
-                            blocks = ([ModelBlock("text", text="".join(text))] if text else []) + list(calls.values())
-                            usage = ModelUsage(int(chunk["prompt_eval_count"]), int(chunk["eval_count"]))
-                            return ModelResponse(model, blocks, usage, reason)
+                for line in _lines(client, self.url, payload, cancelled):
+                    if cancelled():
+                        return None
+                    if not line:
+                        continue
+                    chunk = json.loads(line)
+                    if chunk.get("error"):
+                        raise ProviderError("O modelo local recusou a chamada.")
+                    message = chunk.get("message", {})
+                    piece = message.get("content", "")
+                    if piece:
+                        text.append(piece)
+                        if on_text is not None:
+                            on_text(piece)
+                    for i, tool in enumerate(message.get("tool_calls", ())):
+                        fn = tool["function"]
+                        if fn["name"] not in names or not isinstance(fn["arguments"], dict):
+                            raise ProviderError("Chamada de ferramenta local incompatível com o contrato.")
+                        index = fn.get("index")
+                        key = index if type(index) is int else len(calls) + i
+                        calls[key] = ModelBlock("tool_use", id=uuid4().hex,
+                                                name=fn["name"], input=fn["arguments"])
+                    if chunk.get("done") is True:
+                        if chunk.get("done_reason") == "length":
+                            calls.clear()
+                        reason = ("max_tokens" if chunk.get("done_reason") == "length"
+                                  else "tool_use" if calls else "end_turn")
+                        blocks = ([ModelBlock("text", text="".join(text))] if text else []) + list(calls.values())
+                        usage = ModelUsage(int(chunk["prompt_eval_count"]), int(chunk["eval_count"]))
+                        return ModelResponse(model, blocks, usage, reason)
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as error:
             raise ProviderError(f"Falha no provedor local ({type(error).__name__}).") from error
+        if cancelled():
+            return None
         raise ProviderError("Fluxo local encerrado sem resultado final.")
 
 

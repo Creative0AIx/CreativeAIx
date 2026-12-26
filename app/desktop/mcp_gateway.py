@@ -63,7 +63,7 @@ UI_ONLY = frozenset({
     "appearance", "closeMini", "introSeen", "mainActivated", "openBrainFolder", "restoreMain", "setIntroSeen",
     "setLiveConversation", "setTitleBarColor", "voiceDictateToggle", "voiceRecordCancel", "voiceRecordToggle",
     "wallpaperImport",
-    "wallpaperRemove",
+    "wallpaperRemove", "warmModel",
 })
 EXPOSED = READ | SENSITIVE | WRITE
 

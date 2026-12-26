@@ -2,7 +2,9 @@
 
 Nenhuma API paga entra nesse caminho, em nenhuma thread; o modelo de API só responde quando é o marcado."""
 import json
+import socket
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -121,6 +123,81 @@ class OllamaContext(unittest.TestCase):
                               schema={"type": "object"})
         self.assertEqual([row["options"]["temperature"] for row in sent], [0, 0.3])
         self.assertEqual({row["options"]["presence_penalty"] for row in sent}, {0})
+
+
+class SlowLocalModel(unittest.TestCase):
+    """Carga, fila ou placa ocupada deixam o Ollama mudo por mais de um minuto: isso não é falha, mas o "para" vale."""
+
+    def test_the_call_waits_as_long_as_the_whole_call_may_take(self):
+        provider = mock.Mock(generate=mock.Mock(return_value=None))
+        client = ai_client.AIClient(transport=mock.Mock(), local_provider=provider)
+        with self.assertRaises(ai_client.LLMCancelled):
+            client.message(model=LOCAL, system="s", user_content="u", max_tokens=64, agent="CODE")
+        self.assertEqual(provider.generate.call_args.kwargs["timeout"], ai_client.call_limit_s())
+
+    def test_cancel_is_heard_while_the_server_says_nothing(self):
+        silent = socket.create_server(("127.0.0.1", 0))          # aceita a conexão e nunca responde
+        self.addCleanup(silent.close)
+        provider = OllamaProvider()
+        provider.url = f"http://127.0.0.1:{silent.getsockname()[1]}/api/chat"
+        stop = threading.Event()
+        threading.Timer(0.7, stop.set).start()
+        started = time.monotonic()
+        reply = provider.generate(LOCAL, "s", [{"role": "user", "content": "u"}], max_tokens=64, timeout=30,
+                                  cancelled=stop.is_set)
+        self.assertIsNone(reply)
+        self.assertLess(time.monotonic() - started, 8)
+
+    def test_cancel_is_only_asked_on_the_task_thread(self):
+        """A conferência do app usa estado da thread da tarefa: fora dela respondia "cancelado" e derrubava a geração."""
+        slow = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(slow.close)
+        body = (json.dumps({"message": {"content": "pronto"}, "done": True, "prompt_eval_count": 1,
+                            "eval_count": 1}) + "\n").encode()
+
+        def serve():
+            connection, _ = slow.accept()
+            with connection:
+                time.sleep(1.2)                                   # mais que o intervalo da conferência
+                connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body)
+                                   + body)
+                connection.shutdown(socket.SHUT_WR)
+                while connection.recv(65536):                     # fechar com pedido por ler derruba no Windows
+                    pass
+
+        threading.Thread(target=serve, daemon=True).start()
+        provider = OllamaProvider()
+        provider.url = f"http://127.0.0.1:{slow.getsockname()[1]}/api/chat"
+        task = threading.current_thread()
+        reply = provider.generate(LOCAL, "s", [{"role": "user", "content": "u"}], max_tokens=64, timeout=30,
+                                  cancelled=lambda: threading.current_thread() is not task)
+        self.assertEqual(reply.content[0].text, "pronto")
+
+
+class ModelLoadsWhileTyping(unittest.TestCase):
+    def warm(self, model):
+        from core.config import get_config
+        from desktop.bridge_core import BridgeCore
+        with mock.patch("core.chat_response.local_model", return_value=model), \
+                mock.patch("desktop.bridge_core.threading.Thread") as thread:
+            BridgeCore.warmModel(None)
+        return thread
+
+    def test_only_the_local_model_is_loaded_and_never_on_an_api_choice(self):
+        self.assertEqual(self.warm(LOCAL).call_args.kwargs["args"], (LOCAL,))
+        self.assertFalse(self.warm("").called)
+
+    def test_the_load_uses_the_context_the_agents_use(self):
+        from core import ollama_server
+        sent = []
+        client = mock.MagicMock()
+        client.__enter__.return_value.post = lambda url, json: sent.append((url, json))
+        with mock.patch.object(ollama_server, "ensure", return_value=True), \
+                mock.patch.object(ollama_server.httpx, "Client", return_value=client):
+            ollama_server.load(LOCAL)
+            ollama_server.load("claude-opus-5-5")
+        self.assertEqual([(url.rsplit("/", 1)[-1], body["model"], body["options"]["num_ctx"]) for url, body in sent],
+                         [("generate", "qwen3.5:2b-q4_K_M", OllamaProvider.CONTEXT_TOKENS)])
 
 
 class RequestsWithoutACommandVerb(unittest.TestCase):

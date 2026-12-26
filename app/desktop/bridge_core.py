@@ -1380,11 +1380,21 @@ class BridgeCore(IntegrationBridge):
 
     def voiceDictateToggle(self, origin: str) -> None:
         """Ditado: 1o clique ouve, 2o conclui; o texto volta como rascunho (voiceDictation)."""
+        self.warmModel()
         self._voice_ctl().dictate_toggle("mini" if origin == "mini" else "principal")
 
     def setLiveConversation(self, on: bool) -> None:
         """Conversa ao vivo: microfone aberto, cada fala vira pedido e executa em fila."""
         self._voice_ctl().set_live(on)
+
+    def warmModel(self) -> None:
+        """A pessoa começou a escrever ou a ditar: o modelo local já vai carregando."""
+        from core.chat_response import local_model
+        from core.config import get_config
+        from core.ollama_server import load
+        model = local_model(get_config())
+        if model:
+            threading.Thread(target=load, args=(model,), name="ollama-load", daemon=True).start()
 
     def newSession(self) -> None:
         self._controller.new_session()

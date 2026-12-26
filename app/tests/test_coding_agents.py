@@ -339,7 +339,14 @@ class NativeChat(unittest.TestCase):
         self.assertEqual(self.page.read_text(), content)
         self.assertEqual(list(self.root.iterdir()), [self.site])
         self.assertEqual(resolve_native(text, Session(), [])["kind"], "clarify")
-        self.site.rename(self.root / "old")
+        for attempt in range(40):                    # o OneDrive segura a pasta recém-criada por um instante
+            try:
+                self.site.rename(self.root / "old")
+                break
+            except PermissionError:
+                if attempt == 39:
+                    raise
+                time.sleep(0.25)
         self.site.mkdir()
         self.page.touch()
         self.assertEqual(self.resolve(text)["kind"], "clarify")

@@ -400,6 +400,24 @@ class ReplyMixin:
         entry["subtasks"] = [{"agent": "CHAT", "task": "conversa" + (f" ({', '.join(used)})" if used else "")}]
         return result
 
+    def _undo_files(self, entry: dict, turn: dict, dry_run: bool) -> None:
+        """Desfaz os arquivos do último pedido: só o que o app fez e continua igual (core/undo_files)."""
+        from core import undo_files
+        denied = self._agent_refusal(["FILE"])
+        if denied:
+            entry["error"] = denied
+            self._emit("error", {"msg": denied})
+            return
+        if dry_run:
+            message, entry["success"] = "[SIM] Desfaria o que o último pedido fez.", True
+        else:
+            done, kept = undo_files.apply(self.session.undo)
+            self.session.undo = []
+            message, entry["success"] = undo_files.describe(done, kept), bool(done)
+        entry["subtasks"] = [{"agent": "FILE", "task": "desfazer o último pedido"}]
+        turn["kind"], turn["summary"] = "question", message
+        self._emit("answer", {"msg": message, "run_id": self._tls.run_id})
+
     def _answer_without_running(self, res: dict, said: str, task: str, target, entry: dict, turn: dict,
                                 ledger, task_id: str, dry_run: bool, from_voice: bool, chat_on: bool) -> bool:
         """Pedidos que se resolvem sem executar nada no computador: olhar a tela, cancelar sem tarefa, pergunta

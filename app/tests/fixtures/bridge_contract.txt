@@ -168,6 +168,7 @@ slot uiSettings() -> QString
 slot voiceDictateToggle(QString) -> void
 slot voiceRecordCancel() -> void
 slot voiceRecordToggle() -> void
+slot warmModel() -> void
 slot wallpaperImport(QString) -> QString
 slot wallpaperInfo(QString) -> QString
 slot wallpaperRemove(QString) -> QString

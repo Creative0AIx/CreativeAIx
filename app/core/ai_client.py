@@ -723,7 +723,7 @@ class AIClient:
         try:
             if target.kind == "ollama":
                 response = provider.generate(model, system, messages, max_tokens=max_tokens, tools=tools,
-                                             schema=schema, timeout=min(60, timeout),
+                                             schema=schema, timeout=timeout,
                                              on_text=relay, cancelled=cancelled, **options)
             else:
                 response = provider.generate(name, system, messages, base_url=target.base_url, api_key=key,

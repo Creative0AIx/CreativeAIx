@@ -15,6 +15,7 @@ import time
 import getpass
 from datetime import datetime
 
+from core import undo_files
 from core.runtime_paths import open_as_person
 
 
@@ -56,11 +57,10 @@ class FileActions:
 
     def _create_document(self, p):
         from core.document_artifact import build_document
-        return build_document(p.get('manifest'), session=getattr(self, 'effect_session', ''),
-                              run=getattr(self, 'effect_scope', ''),
-                              should_stop=getattr(self, 'should_stop', lambda: False),
-                              fmt=p.get('format') or 'pdf',
-                              parent=getattr(self, 'document_parent', None))   # revisão: só o Controller define
+        return undo_files.created(build_document(
+            p.get('manifest'), session=getattr(self, 'effect_session', ''), run=getattr(self, 'effect_scope', ''),
+            should_stop=getattr(self, 'should_stop', lambda: False), fmt=p.get('format') or 'pdf',
+            parent=getattr(self, 'document_parent', None)))             # revisão: só o Controller define
 
     def _create_source_report(self, p):
         from core.source_report import build_source_report
@@ -73,11 +73,11 @@ class FileActions:
     def _create_workbook(self, p):
         from core.document_artifact import build_managed_workbook
         if getattr(self, 'effect_session', '') and getattr(self, 'effect_scope', ''):
-            return build_managed_workbook(p.get('manifest'), session=getattr(self, 'effect_session', ''),
-                                          run=getattr(self, 'effect_scope', ''),
-                                          should_stop=getattr(self, 'should_stop', lambda: False))
+            return undo_files.created(build_managed_workbook(
+                p.get('manifest'), session=getattr(self, 'effect_session', ''),
+                run=getattr(self, 'effect_scope', ''), should_stop=getattr(self, 'should_stop', lambda: False)))
         from core.artifact_builder import build_workbook
-        return build_workbook(p.get('manifest'))
+        return undo_files.created(build_workbook(p.get('manifest')))
 
     def _run_python(self, p):
         """Same-user managed worker; no code executes in the desktop process."""
@@ -160,7 +160,7 @@ class FileActions:
         if os.path.dirname(d): os.makedirs(os.path.dirname(d),exist_ok=True)
         shutil.move(s,d)
         ok = os.path.exists(d) and not os.path.exists(s)
-        return {"success": ok, "verified": ok, "result": f"→ {d}",
+        return {"success": ok, "verified": ok, "result": f"→ {d}", "undo": undo_files.move(s, d),
                 "evidence": {"verifier": "filesystem", "source_absent": not os.path.exists(s), "destination": d}}
 
     def _copy_file(self, p):
@@ -199,6 +199,7 @@ class FileActions:
                     "result": "A cópia falhou durante a operação. Confira o destino antes de tentar novamente."}
         verified = not directory and file_copy(s, d, original)
         return {"success": os.path.exists(d), "verified": verified, "result": f"→ {d}",
+                "undo": [] if directory else undo_files.trash([d]),   # pasta copiada não se remove às cegas
                 "evidence": {"verifier": "filesystem", "destination": d}}
 
     def _create_folder(self, p):
@@ -207,11 +208,13 @@ class FileActions:
         if not target:
             return {"success": False, "effect_started": False, "result": "Informe um caminho local absoluto seguro."}
         expected = target.resolve()
+        existed = target.exists()
         target.mkdir(parents=True, exist_ok=True)
         if local_path(str(target)) != target or not target.is_dir() or target.resolve(strict=True) != expected:
             return {"success": False, "status": "uncertain", "effect_started": True,
                     "result": "Criação solicitada, destino não confirmado. Não repeti a operação."}
         return {"success": True, "verified": True, "result": f"Pasta confirmada em {target}",
+                "undo": [] if existed else undo_files.folder(str(target)),
                 "evidence": {"verifier": "filesystem", "directory": str(target)}}
 
 
@@ -272,7 +275,7 @@ class FileActions:
         except FileExistsError:
             return {"success": False, "effect_started": False,
                     "result": f"Já existe um arquivo {target.name}; ele foi preservado."}
-        return {"success": True, "result": f"Arquivo criado: {target}",
+        return {"success": True, "result": f"Arquivo criado: {target}", "undo": undo_files.trash([target]),
                 "artifacts": {"folder": str(target.parent), "files": [str(target)]}}
 
     def _write_file(self, p):

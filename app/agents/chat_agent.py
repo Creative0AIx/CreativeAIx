@@ -72,6 +72,8 @@ LOCAL_READS = frozenset({"listar_pasta", "ler_arquivo", "ver_imagem", "buscar_ar
 DIARY = "consultar_diario"
 DIARY_READ = "ler_do_diario"
 DIARY_WRITE = "anotar_no_diario"
+# Texto do app, não do modelo: depois de uma ação recusada ele já respondeu "a planilha foi salva"
+NOTHING_RAN = "_Nada foi executado no computador por esta mensagem._"
 _ASKS_NOTE = re.compile(r"\b(anot|registr|di[áa]rio|guard[ae] (isso|essa|este|esta))", re.I)
 
 def _mcp_tool():
@@ -700,6 +702,7 @@ class ChatAgent:
         from core.context_engine import session_allowed, session_turns
         from core.agent_profiles import allowed_tools
         from core.ai_client import local_brain
+        from core.local_helper import orders
         local = local_brain()
         self.model = local or self.model        # ferramentas e contexto são os do modelo que vai responder
         scope_of_agent = allowed_tools(getattr(session, "agent_id", ""))
@@ -819,6 +822,7 @@ class ChatAgent:
         rounds = 0
         grounded_retry = False                     # já corrigiu uma falsa incapacidade nesta mensagem
         resumed = False                            # volta que continua a anterior (pause_turn): mesmo paragrafo
+        refused = False                            # o modelo pediu uma ação que o app não deixou passar
         while rounds < self.max_rounds:
             rounds += 1
             checkpoint = len(shown)
@@ -924,6 +928,11 @@ class ChatAgent:
                     continue
                 if resp.stop_reason == "max_tokens":
                     text += "\n\n_(a resposta ficou longa demais e foi cortada; peça para eu continuar)_"
+                # Nada rodou: se o modelo tentou agir, ou a pessoa mandou e ele só falou, o app diz isso
+                if local and not followup and DIARY_WRITE not in tools_used and \
+                        (refused or (allow_actions and orders(said, local))):
+                    emit("\n\n" + NOTHING_RAN)
+                    text = f"{text}\n\n{NOTHING_RAN}".strip()
                 return ChatResult("answer", text, tools_used=tools_used, stop_reason=resp.stop_reason or "")
             if resp.stop_reason == "max_tokens":
                 # Entrada de ferramenta cortada vira objeto parcial valido: nao executa.
@@ -936,7 +945,8 @@ class ChatAgent:
             act_errors: dict = {}
             writing = any(b.name == DIARY_WRITE for b in uses)
             for act in (b for b in uses if b.name in (ACT, OPEN)):
-                err = None if allow_actions else "nesta mensagem não há pedido de ação; só responda"
+                err = None if allow_actions and (not local or orders(said, local)) else \
+                    "nada foi executado: nesta mensagem você só responde. Responda em texto, sem dizer que fez algo"
                 if not err and writing:        # a ação encerraria o turno antes de a anotação ser salva
                     err = "a anotação é salva primeiro; peça esta ação na volta seguinte"
                 if not err and outside_agent(act.name, scope_of_agent):
@@ -961,6 +971,7 @@ class ChatAgent:
                                           follow=act.input.get("acompanhar") is True,
                                           tools_used=tools_used + [ACT], stop_reason="tool_use")
                 act_errors[act.id] = err
+                refused = True
 
             results = []
             for block in uses:

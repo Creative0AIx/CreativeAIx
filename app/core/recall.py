@@ -39,6 +39,7 @@ _CONTENT = {"create_workbook", "create_document", "create_project"}
 _STOP = set("o a os as um uma uns umas de do da dos das no na nos nas em e ou pra pro para mim meu minha meus minhas "
             "me ai aí por favor agora que pode quero preciso voce você rapidinho ne la lá aqui isso este esta esse essa "
             "com ao aos à às pelo pela se lhe".split())
+_ARTICLES = {"o", "a", "os", "as", "um", "uma", "uns", "umas"}
 _SYNONYMS = {
     "abrir": "abre abra abrir inicia inicie iniciar roda rode rodar executa execute executar liga ligue ligar lanca "
              "lance entra entre entrar acessa acesse acessar",
@@ -186,7 +187,15 @@ _lock = threading.Lock()
 
 
 def _key(said: str) -> str:
-    return hashlib.sha256(" ".join(tokens(said)).encode("utf-8")).hexdigest()[:20]
+    """Mesmo pedido, para repetir sem modelo: mais estrita que a busca, que descarta "a" e "e" (nomes de pasta).
+    Só ignora cortesia, o artigo antes de uma palavra e a forma do primeiro verbo."""
+    words = re.sub(r"\b(?:por favor|pra mim|para mim)\b", " ", _norm(said)).split()
+    words = [word.strip(".-+/") for word in words]
+    kept = [word for word, after in zip(words, [*words[1:], ""])
+            if not (word in _ARTICLES and after and after not in _STOP)]
+    if kept:
+        kept[0] = _CANON.get(kept[0], kept[0])
+    return hashlib.sha256(" ".join(kept).encode("utf-8")).hexdigest()[:20]
 
 
 def _short(value) -> str:

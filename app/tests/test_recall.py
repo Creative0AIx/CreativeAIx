@@ -48,6 +48,15 @@ class RecallTests(unittest.TestCase):
         self.assertEqual([s["action"] for s in recall.replay("abre o paint")["subtasks"][0]["steps"]],
                          ["open_app", "wait", "focus_window"])
 
+    def test_folders_named_by_one_letter_are_different_requests(self):
+        """"cria a pasta A" e "cria a pasta E" tinham a mesma chave: as letras saíam como palavra vazia."""
+        recall.record("abre a pasta A", STEPS, True)
+        self.assertIsNone(recall.replay("abre a pasta E"))
+        self.assertIsNotNone(recall.replay("por favor, abre a pasta A"))
+        for first, second in (("cria a pasta A", "cria a pasta E"), ("cria a pasta O em x", "cria a pasta E em x"),
+                              ("copia a para b", "copia e para b")):
+            self.assertNotEqual(recall._key(first), recall._key(second), first)
+
     def test_failed_attempts_are_not_shown_to_the_small_model(self):
         recall.record("abre o relatorio secreto", STEPS, False)
         with mock.patch("core.ai_client.local_brain", return_value="ollama:x"):

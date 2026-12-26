@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import threading
 import time
 from collections import OrderedDict
@@ -68,11 +67,46 @@ _AGENTS = ("DATA", "CODE", "DESKTOP", "FILE", "WEB")
 _ROUTE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["quem"],
                  "properties": {"quem": {"type": "string", "enum": ["conversa", *_AGENTS]}}}
 _chosen_agents: dict = {}
-# Pergunta ("o que...?", "como...?") nunca move o mouse nem cria arquivo: é conversa ou leitura. No app, o modelo
-# pequeno mandou uma pergunta sobre a tela para o Desktop, que abriu o Paint e tentou desenhar.
-_ASKING = re.compile(r"^\s*(?:e\s+)?(?:(?:o\s+que|qual|quais|quem)\b.*|"          # a voz transcreve sem o "?"
-                     r"(?:quando|onde|como|quantos?|quantas?|por\s*que)\b.*\?\s*)$", re.I | re.S)
-_MAKES_CHANGES = ("DATA", "CODE", "DESKTOP")
+# Pergunta nunca move o mouse nem cria arquivo. Quem separa pergunta de ordem é o modelo: a regra pela primeira
+# palavra vetava "o que eu quero é que você abra a calculadora" (e a conversa dizia que abriu) e deixava passar
+# "como se faz um bolo?" para o agente Web.
+_ORDERS = ("Diga se a frase manda o assistente FAZER algo agora no computador (criar, abrir, mudar, apagar, enviar) "
+           "ou se só quer uma resposta. Responda só o JSON.\n\n"
+           '"liga o bluetooth" -> {"fazer":true}\n"como eu ligo o bluetooth?" -> {"fazer":false}\n'
+           '"o que eu preciso é que você ligue o bluetooth" -> {"fazer":true}\n'
+           '"dá pra ligar o bluetooth por atalho?" -> {"fazer":false}')
+_ORDERS_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["fazer"],
+                  "properties": {"fazer": {"type": "boolean"}}}
+_ordered: dict = {}
+_MAKES_CHANGES = ("DATA", "CODE", "DESKTOP", "FILE")   # FILE move e apaga: "tem como organizar?" movia
+
+
+def _decide(model: str, system: str, said: str, schema: dict, max_tokens: int) -> dict:
+    """Uma escolha curta do modelo deste computador. De graça: não conta no teto do pedido pago."""
+    from core.ai_client import get_client, use_model
+    from core.lab_budget import budget_scope
+    with use_model(model), budget_scope(None):
+        raw = get_client().message(model=model, system=system, user_content=said[:2000], max_tokens=max_tokens,
+                                   json_schema=schema, agent="ROUTER")
+    return json.loads(raw)
+
+
+def orders(said: str, model: str = "") -> bool:
+    """A pessoa mandou fazer algo? Sem resposta do modelo, não: nada muda o computador por palpite."""
+    from core.ai_client import local_brain
+    key = (model or local_brain(), said)
+    if not key[0]:
+        return False
+    if key not in _ordered:
+        try:
+            answer = _decide(key[0], _ORDERS, said, _ORDERS_SCHEMA, 12)["fazer"] is True
+        except Exception as error:
+            logger.info("Sem decisão local se é ordem (%s)", type(error).__name__)
+            return False
+        if len(_ordered) > 64:
+            _ordered.clear()
+        _ordered[key] = answer
+    return _ordered[key]
 
 
 def local_agent(said: str, model: str = "") -> str:
@@ -81,7 +115,7 @@ def local_agent(said: str, model: str = "") -> str:
     O modelo pequeno não planeja o pedido inteiro: inventa etapas, abre programa que não precisa e diz que fez. Ele
     escolhe o agente, com os pedidos mais parecidos (core/recall.py) como norte; quando eles são quase iguais e
     concordam, nem precisa do modelo. O agente planeja com as palavras da pessoa."""
-    from core.ai_client import get_client, local_brain, use_model
+    from core.ai_client import local_brain
     key = (model or local_brain(), said)
     if not key[0]:
         return ""
@@ -97,11 +131,7 @@ def local_agent(said: str, model: str = "") -> str:
                 lines = "".join(f'\n"{row["said"]}" -> {row["agent"] or "conversa"}'
                                 for row in similar if row["score"] >= 0.45)
                 system = _ROUTE + ("\n\nPedidos parecidos com o de agora:" + lines if lines else "")
-                from core.lab_budget import budget_scope
-                with use_model(key[0]), budget_scope(None):       # de graça: não conta no teto do pedido pago
-                    raw = get_client().message(model=key[0], system=system, user_content=said[:2000], max_tokens=24,
-                                               json_schema=_ROUTE_SCHEMA, agent="ROUTER")
-                who = json.loads(raw)["quem"]
+                who = _decide(key[0], system, said, _ROUTE_SCHEMA, 24)["quem"]
         except Exception as error:
             logger.info("Sem decisão local sobre o pedido (%s)", type(error).__name__)
             return ""
@@ -109,12 +139,7 @@ def local_agent(said: str, model: str = "") -> str:
             _chosen_agents.clear()
         _chosen_agents[key] = who if who in _AGENTS else ""
     who = _chosen_agents[key]
-    return "" if who in _MAKES_CHANGES and asks_only(said) else who
-
-
-def asks_only(said: str) -> bool:
-    """Só uma pergunta: no modo local, nada que altere o computador parte dela."""
-    return bool(_ASKING.match(said or ""))
+    return "" if who in _MAKES_CHANGES and not orders(said, key[0]) else who
 
 
 _ORDER = {"type": "object", "additionalProperties": False, "required": ["ordem"],

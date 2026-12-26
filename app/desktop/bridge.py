@@ -638,6 +638,10 @@ class Bridge(QObject, BridgeCore):
     def voiceDictateToggle(self, origin: str) -> None:
         BridgeCore.voiceDictateToggle(self, origin)
 
+    @Slot()
+    def warmModel(self) -> None:
+        BridgeCore.warmModel(self)
+
     @Slot(bool)
     def setLiveConversation(self, on: bool) -> None:
         BridgeCore.setLiveConversation(self, on)

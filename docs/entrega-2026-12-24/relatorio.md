@@ -287,29 +287,90 @@ Na janela, com o app reaberto: a pergunta sobre a tela respondeu sem agir (21 s)
 só explicou (7 s), a pergunta sobre o arquivo leu e explicou (3 s) e a capa da apresentação saiu sem repetir o
 pedido. A trava do `claude` em caminho foi conferida só no controlador.
 
-Limites: "desfaz" só vale para código; envio de mensagem não testado. Na resposta sobre a tela o modelo local
-disse ver o Edge com a Netflix, sem haver janela do Edge aberta (havia a do Riot Client): o que ele descreve
-de uma captura precisa ser conferido.
+Limites: envio de mensagem não testado. Na resposta sobre a tela o modelo local disse ver o Edge com a
+Netflix, sem haver janela do Edge aberta (havia a do Riot Client): o que ele descreve de uma captura precisa ser
+conferido.
+
+### Pendências fechadas (2026-12-26, terceira rodada)
+
+A regra pela primeira palavra, descrita acima, saiu: quem separa pergunta de ordem é o próprio modelo local.
+
+| Defeito | Causa | Correção | Como foi conferido |
+| --- | --- | --- | --- |
+| Falso sucesso: "o que eu quero é que você abra a calculadora" respondia "Abri" sem abrir | a regra por frase vetava a ação em silêncio e o modelo narrava sucesso | o modelo decide se é ordem; se nada rodou, o app escreve "Nada foi executado no computador" | 48 frases rotuladas antes de medir; controlador real com modelo local |
+| "tem como organizar fotos por data?" planejava mover arquivos | o agente de Arquivos ficava fora da trava | entrou na trava | controlador com executor simulado |
+| Memória confundia "pasta A" com "pasta E" | a chave descartava "a" e "e" como palavras vazias | chave própria, mais estrita que a busca | teste |
+| "desfaz" só valia para código | arquivos não guardavam como voltar | criar, mover e copiar guardam; só desfaz o que não mudou, e apagar é sempre para a Lixeira | testes e controlador com executor real em pasta temporária |
+| Geração de código falhava quando o modelo demorava a começar | a chamada desistia com 60 s sem receber nada, com limite geral de 300 s | usa o limite geral; o "para" continua valendo com o modelo mudo, sem perguntar fora da thread da tarefa | registro do Ollama (três chamadas cortadas em 60,0 s), testes e "para" com o Ollama real (volta em 0,4 s) |
+| Primeiro pedido demorava a carga do modelo (perto de 30 s) | o modelo só carregava depois do envio | começa a carregar quando a pessoa começa a escrever ou a ditar | testes; **não medido na janela** |
+| Mapa: nota sem ligações não tinha como ser lida | o aviso não trazia botão | botão "Ler a nota" | código e testes da interface |
+| Pergunta durante uma tarefa ficava sem sinal por mais de um minuto, e uma ordem recebia um atalho inventado ("Win + .") | o modelo é um só e está ocupado; o aviso de que não podia agir não bastava para o modelo pequeno | aviso imediato "Já respondo", trocado pela resposta; ordem recebe recusa escrita pelo app | testes e Ollama real com o modelo ocupado |
+| Projeto gerado abria uma tela que não existia, usava `datetime` sem importar ou trazia só um README, e saía sem pendência | só a sintaxe de cada arquivo era conferida | o app confere o que o código e o README citam, os imports e os nomes sem definição; conserta e declara o que sobrar | testes; nenhum falso alarme nos 549 arquivos Python do repositório; gerações reais |
+| O conserto pedia três telas e o modelo devolvia uma ou nenhuma | o modelo pequeno entrega menos do que se pede | o que não vier é pedido um por vez (até seis arquivos) | a resposta que falhou foi reaplicada: cinco telas entregues, 105 s |
+| Uma geração ficou 4 min 50 s escrevendo até perto do limite de contexto | o projeto local não tinha teto de saída (a planilha tinha) | teto de 8.000 tokens; cortado, segue em etapas | registro do Ollama; o teto é o dobro da maior geração normal medida |
+
+O app ligou um Ollama fechado em 13 s, em porta separada.
+
+**Código gerado pelo modelo local ainda pode falhar ao rodar.** O sistema de estacionamento, pedido com as palavras da
+pessoa, foi gerado onze vezes. Apareceram tela inexistente, `datetime` sem import, projeto só com README, telas não
+entregues e uma geração sem fim; para esses há conferência ou teto. Uma versão chama `lastrowid` na conexão do SQLite,
+o que quebra o cadastro e **não é detectável sem executar**. O app não executa o que gera (a mensagem já diz isso).
+Uma frase a mais no pedido ao modelo, testada para melhorar a usabilidade, derrubou "em python" de 6 em 6 para 3 em 6
+e foi retirada.
+
+Escolha das 48 frases (24 para ajustar, 24 guardadas e medidas uma vez): a regra antiga agia sem ordem em 3 das
+24 guardadas e perdia 4 ordens (17 certas); o julgamento do modelo acertou as 24, a cerca de 0,5 s por frase. As
+frases foram escritas por quem fez a correção: não é avaliação independente.
+
+**Provas fixas do modo local** (casos e critério inalterados; controlador e modelo reais, executor simulado,
+nenhuma chamada paga):
+
+| Prova | Antes | Depois |
+| --- | --- | --- |
+| Fixa | 34/34, mediana 4,0 s, máximo 92 s, 47 chamadas locais | 33/34, mediana 4,1 s, máximo 86 s, 75 chamadas |
+| Sem verbo de comando | 15/16, mediana 4,2 s, máximo 84 s | 15/16, mediana 4,3 s, máximo 43 s |
+
+O caso que deixou de passar é "o que tem guardado na minha pasta Documentos?": agora é tratado como pergunta, a
+conversa lê a pasta de verdade e responde, em 12 s em vez de 5 s. O critério do caso espera o agente de Arquivos
+e não foi mudado. O julgamento "é ordem?" custa cerca de 0,3 s por pedido.
+
+**Casos de código repetidos na versão final** (com a conferência de arquivos e o teto de saída): 5 de 6 na primeira
+passada, entre 31 e 114 s. O sexto (`v04`, conversor de temperatura) não agiu uma vez, sem erro registrado, e passou
+nas 10 repetições seguintes; causa não identificada. **A demora tem cauda longa:** quando o modelo dispara e bate no
+teto, o projeto é refeito em etapas. Um conversor levou 203 s e um site simples, 366 s.
+
+**Onde o tempo vai** (registro do Ollama nesta placa): leitura do pedido por volta de 2.000 tokens por segundo,
+geração 50, carga fria perto de 30 s. O Qwen3.5 não reaproveita o que já leu entre pedidos diferentes; encurtar o
+que ele escreve e carregar antes é o que reduz a espera.
 
 ## Verificações
 
-- Suíte de release em 2026-12-26, depois das correções acima: as 10 verificações passaram (`CODE_READY True`).
-  Depois dela mudou só a documentação.
+- Suíte de release em 2026-12-26, depois da terceira rodada: as 10 verificações passaram (`CODE_READY True`), com
+  2.211 testes. Depois dela mudou só a documentação.
+- As duas execuções anteriores do mesmo dia reprovaram: uma linha em branco sobrando, um teste novo cujo servidor
+  falso fechava a conexão cedo demais (defeito do teste) e testes que falham sob carga na pasta do OneDrive. Um
+  deles, `test_same_project`, ganhou uma nova tentativa ao renomear a pasta.
 - `MAIN_READY False`: 3 conjuntos exigem PowerShell 7.4, ausente neste computador, e ficam como não
   provados.
 
 ## Em aberto
 
-1. Ver o app ligando o Ollama fechado numa próxima abertura.
-2. Conversas reais no app ainda não feitas: estacionamento, pergunta lateral, troca de aba e reinício.
-3. A bancada de 64 cenários com modelo pago (só o ponto da continuação foi comparado).
-4. Clique num cartão do Mapa do Cérebro que não abriu a nota uma vez. Causa desconhecida.
-5. Acabamento dos fundos no nível das referências.
+1. Na janela, com o app reaberto: o que mudou na terceira rodada (aviso de "nada foi executado", "desfaz" de
+   arquivos, carga ao digitar) e o microfone de verdade.
+2. A bancada de 64 cenários com modelo pago (só o ponto da continuação foi comparado).
+3. O clique no Mapa do Cérebro que falhou uma vez não se repetiu; achado e corrigido um caso em que a nota não
+   tinha como ser aberta (sem ligações), sem certeza de que era aquele.
+4. Acabamento dos fundos no nível das referências.
+5. No GitHub, a auditoria do Pillow segue vermelha até sair a versão 13.1.0.
+6. Decisão pendente: o app executar o projeto gerado, num ambiente isolado, antes de dizer que está pronto. Hoje
+   existe só o teste opcional de `unittest` em contêiner, sem bibliotecas como o Flask.
+7. Cauda longa na geração de projeto local: pedir uma segunda resposta única antes de dividir em etapas (não
+   testado).
 
 ## Estado do repositório
 
-- Ramo `desenvolvimento`, HEAD `ed887c7ab753264b6046f2d41b6b001d409650ce`, igual ao
-  `origin/desenvolvimento`. **Nada foi commitado, enviado ou mesclado.**
+- Ramo `desenvolvimento`. O commit `8efbd8e` guarda as duas primeiras rodadas; a terceira está no commit seguinte,
+  que inclui este relatório. Nada foi enviado nem mesclado.
 - O que mudou desde o começo do trabalho está contra `refs/backup/pre-sessao-2026-12-24`.
 - Instalado neste computador: Ollama 0.40.26 (inicia com o Windows), `qwen3.5:4b-q4_K_M` e
   `qwen3.5:2b-q4_K_M`.

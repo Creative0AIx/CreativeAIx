@@ -113,6 +113,7 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
   agentProfiles: ([payload]) => demoAgents(JSON.parse(String(payload)) as Json),
   pauseFileTask: () => false,
   forceStop: () => null,
+  warmModel: () => null,
   replayExecution: ([id]) => ({ ok: true,
     origin: id === "t3" ? { component: "execution", region: "spine", where: "core/automation.py",
       explanation: "uma ação do executor falhou", confidence: "regra e trace",

@@ -90,6 +90,20 @@ def warm() -> None:
         threading.Thread(target=ensure, name="ollama", daemon=True).start()
 
 
+def load(model: str) -> None:
+    """A pessoa começou a escrever: o modelo carrega enquanto ela termina (a carga fria leva perto de 30 s). Não
+    prende a placa de quem não vai pedir nada; já carregado, o Ollama responde na hora."""
+    tag = model.removeprefix("ollama:")
+    if tag == model or not tag or not ensure():
+        return
+    from core.model_provider import OllamaProvider          # o mesmo contexto dos agentes, senão carrega de novo
+    try:
+        with httpx.Client(timeout=START_WAIT_S, trust_env=False) as client:
+            client.post(URL + "/api/generate", json={"model": tag, "options": {"num_ctx": OllamaProvider.CONTEXT_TOKENS}})
+    except httpx.HTTPError as error:
+        logging.getLogger(__name__).info("Modelo local não carregou antes da hora (%s)", type(error).__name__)
+
+
 def problem(model: str) -> str:
     """"" = o serviço responde e o modelo está instalado; senão, o que a pessoa precisa fazer."""
     tag = model.removeprefix("ollama:")

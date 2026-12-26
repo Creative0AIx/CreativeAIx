@@ -230,16 +230,25 @@ class QuestionNeverActs(unittest.TestCase):
             self.assertTrue(is_screen_question(said), said)
 
     def test_a_question_never_goes_to_an_agent_that_changes_things(self):
+        """Quem diz se é ordem é o modelo: a regra pela primeira palavra vetava ordens ("o que eu quero é que
+        você abra a calculadora") e a conversa dizia que tinha aberto."""
         from core import local_helper
         model = "ollama:teste"
-        for said, chosen, expected in (("o que faz o app.py?", "CODE", ""), ("como abro o paint?", "DESKTOP", ""),
-                                       ("o que tá passando no pc.", "DESKTOP", ""),
-                                       ("como te falei, abre o paint", "DESKTOP", "DESKTOP"),
-                                       ("o que tem na pasta Fotos?", "FILE", "FILE"),
-                                       ("abre o paint", "DESKTOP", "DESKTOP"),
-                                       ("pode abrir o paint?", "DESKTOP", "DESKTOP")):
-            with patch.dict(local_helper._chosen_agents, {(model, said): chosen}):
+        for said, chosen, order, expected in (
+                ("como abro o paint?", "DESKTOP", False, ""),
+                ("como se faz um bolo?", "CODE", False, ""),
+                ("o que eu quero é que você abra a calculadora", "DESKTOP", True, "DESKTOP"),
+                ("o que tem na pasta Fotos?", "FILE", False, ""),          # pergunta: a conversa só lê
+                ("tem como organizar fotos por data?", "FILE", False, ""),   # o agente de arquivos movia
+                ("abre o paint", "DESKTOP", True, "DESKTOP")):
+            with patch.dict(local_helper._chosen_agents, {(model, said): chosen}), \
+                    patch.dict(local_helper._ordered, {(model, said): order}):
                 self.assertEqual(local_helper.local_agent(said, model=model), expected, said)
+
+    def test_without_an_answer_from_the_model_nothing_changes(self):
+        from core import local_helper
+        with patch.object(local_helper, "_decide", side_effect=ValueError("sem JSON")):
+            self.assertFalse(local_helper.orders("abre o paint", model="ollama:sem-resposta"))
 
 
 class ExternalToolName(unittest.TestCase):
@@ -256,14 +265,42 @@ class ExternalToolName(unittest.TestCase):
 
 
 class LocalQuestionInChat(unittest.TestCase):
-    """O modelo pequeno chamava a ação fora da lista; a chamada era descartada e o pedido caía no executor."""
+    """O modelo pequeno chamava a ação fora da lista; a chamada era descartada e o pedido caía no executor. E,
+    recusada a ação, ele respondia "a planilha foi salva"."""
 
-    def test_the_refusal_goes_back_to_the_model_and_nothing_runs(self):
-        from agents.chat_agent import ACT, ChatAgent
-        from tests.test_chat_agent import FakeClient, config, reply, text, tool
-        client = FakeClient(reply(tool(ACT, {"pedido": "abra o paint"})), reply(text("Aperte Win e digite paint.")))
-        with patch("core.ai_client.local_brain", return_value="ollama:teste"):
-            result = ChatAgent(client=client, config=config()).respond("como abro o paint?", None,
-                                                                      allow_actions=False)
-        self.assertEqual((result.kind, result.text), ("answer", "Aperte Win e digite paint."))
+    def _ask(self, said, *replies, order=False, **kwargs):
+        from agents.chat_agent import ChatAgent
+        from tests.test_chat_agent import FakeClient, config
+        client = FakeClient(*replies)
+        with patch("core.ai_client.local_brain", return_value="ollama:teste"), \
+                patch("core.local_helper.orders", return_value=order):
+            return ChatAgent(client=client, config=config()).respond(said, None, **kwargs), client
+
+    def test_the_refusal_goes_back_to_the_model_and_the_app_says_nothing_ran(self):
+        from agents.chat_agent import ACT, NOTHING_RAN
+        from tests.test_chat_agent import reply, text, tool
+        result, client = self._ask("como abro o paint?", reply(tool(ACT, {"pedido": "abra o paint"})),
+                                   reply(text("Abri o Paint para você.")))
+        self.assertEqual(result.kind, "answer")
+        self.assertEqual(result.text, "Abri o Paint para você.\n\n" + NOTHING_RAN)
         self.assertIn(ACT, [t.get("name") for t in client.calls[0]["tools"]])
+
+    def test_an_order_that_was_only_narrated_is_marked(self):
+        from agents.chat_agent import NOTHING_RAN
+        from tests.test_chat_agent import reply, text
+        result, _ = self._ask("cria a pasta Fotos", reply(text("Criei a pasta Fotos.")), order=True)
+        self.assertTrue(result.text.endswith(NOTHING_RAN), result.text)
+
+    def test_a_plain_answer_gets_no_note(self):
+        from agents.chat_agent import NOTHING_RAN
+        from tests.test_chat_agent import reply, text
+        result, _ = self._ask("como abro o paint?", reply(text("Aperte Win e digite paint.")))
+        self.assertEqual(result.text, "Aperte Win e digite paint.")
+        self.assertNotIn(NOTHING_RAN, result.text)
+
+    def test_an_order_reaches_the_executor(self):
+        from agents.chat_agent import ACT
+        from tests.test_chat_agent import reply, tool
+        result, _ = self._ask("o que eu quero é que abra o paint", reply(tool(ACT, {"pedido": "abra o paint"})),
+                              order=True)
+        self.assertEqual((result.kind, result.task), ("act", "abra o paint"))

@@ -83,7 +83,7 @@ export interface TaskState {
   stepBase: number;
   replies: string[];
   /** Falas trocadas enquanto a tarefa rodava (andamento, "para", uma pergunta à parte). */
-  asides: { said: string; text: string }[];
+  asides: { said: string; text: string; pending?: boolean }[];
   turns: Turn[];
   review: Review | null;
   /** Execucao do nucleo dona desta tela (chega no 1o phaseChanged). Eventos de outra execucao sao ignorados. */
@@ -421,8 +421,13 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
       const t = str(p.text);
       return t && s.status !== "idle" ? { ...s, replies: [...s.replies, t] } : s;
     }
-    case "sideReply":
-      return s.status === "idle" ? s : { ...s, asides: [...s.asides, { said: str(p.said), text: str(p.text) }] };
+    case "sideReply": {
+      // o aviso "ja respondo" chega primeiro; a resposta entra no lugar dele
+      if (s.status === "idle") return s;
+      const aside = { said: str(p.said), text: str(p.text), ...(p.pending ? { pending: true } : {}) };
+      const waiting = s.asides.findIndex((a) => a.pending && a.said === aside.said);
+      return { ...s, asides: waiting < 0 ? [...s.asides, aside] : s.asides.map((a, i) => (i === waiting ? aside : a)) };
+    }
     case "assistantMessage":
       // A resposta sai em segundo plano depois do fim: pedir o mesmo texto de novo nao pode receber a anterior
       return sameRun(s, p.run_id, p.said) ? { ...s, assistantText: str(p.text) } : s;

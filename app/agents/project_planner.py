@@ -8,8 +8,11 @@ construtor determinístico (core/artifact_builder.py), com o que ficou pendente 
 from __future__ import annotations
 
 import ast
+import builtins
 import json
+import posixpath
 import re
+import symtable
 from pathlib import PurePosixPath
 
 from core.artifact_builder import TEXT_EXT, validate_project
@@ -224,6 +227,114 @@ def import_problems(files: dict) -> dict:
     return problems
 
 
+_IMPLICIT = {'__file__', '__cached__', '__path__', '__module__', '__qualname__', '__class__', '__annotations__'}
+
+
+def undefined_names(content: str) -> list:
+    """Nomes que o arquivo usa e ninguém define: um datetime sem import passava na conferência de sintaxe."""
+    if re.search(r'^\s*from\s+\S+\s+import\s+\*|\b(?:globals|exec)\s*\(', content, re.M):
+        return []                               # nomes criados em tempo de execução: não dá para afirmar que faltam
+    try:
+        tables = [symtable.symtable(content, '<arquivo>', 'exec')]
+    except (SyntaxError, ValueError):
+        return []
+    for table in tables:                        # a lista cresce enquanto percorre: todos os escopos
+        tables.extend(table.get_children())
+    symbols = [(table is tables[0], s) for table in tables for s in table.get_symbols()]
+    defined = {s.get_name() for top, s in symbols
+               if (top or s.is_declared_global()) and (s.is_assigned() or s.is_imported() or s.is_namespace())}
+    return sorted({s.get_name() for top, s in symbols
+                   if s.is_referenced() and (top or s.is_global()) and s.get_name() not in defined | _IMPLICIT
+                   and not hasattr(builtins, s.get_name())})
+
+
+def code_problems(files: dict) -> dict:
+    """{arquivo: [problemas]}: import que o projeto não tem e nome usado sem definição."""
+    problems = import_problems(files)
+    for path, content in files.items():
+        names = undefined_names(content) if path.endswith('.py') else []
+        if names:
+            problems.setdefault(path, []).append('usa sem importar nem definir: ' + ', '.join(names[:6]))
+    return problems
+
+
+# Arquivo local que o código manda abrir: tela do Flask/Jinja, estático, script e folha de estilo
+_CITED = re.compile(
+    r"""(?:render_template\(|\{%-?\s*(?:extends|include)\s)\s*['"](?P<template>[^'"{}]+)['"]"""
+    r"""|url_for\(\s*['"]static['"]\s*,\s*filename\s*=\s*['"](?P<static>[^'"{}]+)['"]"""
+    r"""|<(?:script\b[^>]*?\ssrc|link\b[^>]*?\shref)\s*=\s*['"](?P<asset>[^'"{}:#?]+)(?=['"#?])""")
+
+
+# Comando que o README manda rodar ("python app.py"): o README sozinho saía como projeto pronto
+_RUN = re.compile(r'^[ \t]*(?:\$[ \t]*)?(?:python3?|py|node)[ \t]+(?P<run>[\w./-]+\.(?:py|mjs|js))\b', re.M)
+
+
+def missing_files(files: dict) -> dict:
+    """{arquivo que falta: (quem cita, a linha)}: o que o código abre ou o README manda rodar e não foi entregue."""
+    missing: dict = {}
+    for source, content in files.items():
+        if not source.endswith(('.py', '.html', '.htm', '.jinja', '.j2', '.md')):
+            continue
+        parts = PurePosixPath(source).parts[:-1]
+        # pasta do programa: a que contém templates/, ou a do próprio arquivo
+        base = '/'.join(parts[:parts.index('templates')] if 'templates' in parts else parts)
+        for match in (_RUN if source.endswith('.md') else _CITED).finditer(content):
+            found = match.groupdict()
+            template, static, asset, run = (found.get(name) for name in ('template', 'static', 'asset', 'run'))
+            if asset:
+                if asset.startswith('//') or PurePosixPath(asset).suffix.lower() not in TEXT_EXT:
+                    continue
+                if asset.startswith('/'):
+                    static, asset = asset[8:] if asset.startswith('/static/') else '', asset.lstrip('/')
+                elif 'templates' in parts:          # endereço relativo à página, não ao arquivo: não dá para saber
+                    continue
+                else:
+                    asset = posixpath.normpath(posixpath.join(base, asset))
+            wanted = (f'templates/{template}' if template else f'static/{static}' if static
+                      else posixpath.normpath(run) if run else asset)
+            target = posixpath.join(base, wanted) if template or static or run else wanted
+            if (not _path_ok(target) or {'dist', 'build', 'node_modules'} & set(PurePosixPath(target).parts)
+                    or any(p == wanted or p.endswith('/' + wanted) for p in files)):
+                continue
+            line = content[content.rfind('\n', 0, match.start()) + 1:].split('\n', 1)[0].strip()
+            missing.setdefault(target, (source, line[:200]))
+    return missing
+
+
+def finish(agent, request: str, project: dict, guide: str, effort, say=lambda message: None, rows=()) -> list:
+    """Uma rodada de conserto: reescreve o que tem erro, escreve o que é citado e faltou e devolve o que restar."""
+    files = {f['path']: f['content'] for f in project['files']}
+    broken, missing = code_problems(files), missing_files(files)
+    if broken or missing:
+        new = [{'path': path, 'purpose': f'citado em {source}: {line}', 'exports': [], 'imports': [source]}
+               for path, (source, line) in missing.items()]
+        outline = [r for r in rows or [{'path': p, 'purpose': '', 'exports': [], 'imports': []} for p in files]
+                   if r['path'] not in missing]
+        wanted = (new + [r for r in outline if r['path'] in broken])[:2 * BATCH_FILES]
+        say('Conferindo os arquivos e consertando: ' + ', '.join(r['path'] for r in wanted))
+        feedback = ''
+        if broken:
+            feedback += '\nCORRIJA: ' + '; '.join(f'{p}: {", ".join(v[:3])}' for p, v in broken.items())[:1500]
+        if missing:
+            feedback += '\nCITADOS PELO CÓDIGO E NÃO ESCRITOS: ' + ', '.join(missing)
+        # o que vai ser reescrito e quem cita o que faltou: o modelo conserta vendo o que já existe
+        involved = list(dict.fromkeys([r['path'] for r in wanted if r['path'] in files]
+                                      + [source for source, _ in missing.values()]))
+        feedback += '\nVersão atual:\n' + '\n'.join(f'=== {p} ===\n{files[p][:6000]}' for p in involved[:BATCH_FILES])
+        run = _Run(agent, request, {}, outline + new, guide, effort, say)
+        run.done = dict(files)
+        for start in range(0, len(wanted), BATCH_FILES):
+            run.write(wanted[start:start + BATCH_FILES], feedback)      # o que não vier certo fica como estava
+        project['files'] = [{'path': path, 'content': content} for path, content in run.done.items()]
+        files = run.done
+    from agents.code_skills import analyze
+    only_text = (all(path.lower().endswith(('.md', '.txt')) for path in files)
+                 and analyze(request)['project_type'] != 'documentation')
+    return (['o projeto veio só com texto, sem nenhum arquivo de código'] * only_text
+            + [f'{path}: citado em {source} e não foi entregue' for path, (source, _) in missing_files(files).items()]
+            + [f'{path}: {", ".join(values[:2])}' for path, values in code_problems(files).items()])
+
+
 def truncated(client) -> int:
     """Quantas respostas o cliente já cortou no limite de tokens (sem o contador, 0)."""
     try:
@@ -255,7 +366,7 @@ class _Run:
                 if isinstance(row, dict) and isinstance(row.get('path'), str)}
 
     def write(self, batch: list, feedback: str = '', effort=None, attempt: int = 1) -> None:
-        """Escreve um lote; cortado, divide em dois; reprovado, tenta mais uma vez com o motivo."""
+        """Escreve um lote; cortado, divide em dois; o que não vier certo é pedido de novo, um por vez."""
         effort = effort or self.effort
         before = truncated(self.agent._client)
         try:
@@ -280,27 +391,15 @@ class _Run:
             path = row['path']
             problem = _file_error(path, files.get(path)) if path in files else f'{path}: não veio'
             if problem:
-                missing.append(row)
+                missing.append((row, problem))
                 failure = problem
             else:
                 self.done[path] = files[path]
         if missing and attempt == 1:
-            self.write(missing, f'\nA tentativa anterior foi reprovada: {failure}. Corrija.', effort, 2)
+            for row, problem in missing:       # o modelo pequeno devolve menos arquivos do que o pedido
+                self.write([row], f'{feedback}\nA tentativa anterior foi reprovada: {problem}. Corrija.', effort, 2)
         elif missing:
             self.errors.append(failure)
-
-    def repair_imports(self) -> dict:
-        """Uma rodada para os arquivos que importam o que não existe; devolve o que continuar errado."""
-        problems = import_problems(self.done)
-        if not problems:
-            return {}
-        rows = [r for r in self.rows if r['path'] in problems][:BATCH_FILES]
-        notes = '; '.join(f'{p}: {", ".join(v[:3])}' for p, v in problems.items())
-        previous = {row['path']: self.done[row['path']] for row in rows}
-        self.say(f'Conferindo os imports entre os arquivos ({len(problems)} para corrigir)')
-        self.write(rows, f'\nCORRIJA os imports destes arquivos ({notes[:1500]}). Versão atual:\n'
-                   + '\n'.join(f'=== {p} ===\n{c[:6000]}' for p, c in previous.items()), attempt=2)
-        return import_problems(self.done)
 
 
 def _plan(agent, request: str, guide: str):
@@ -336,11 +435,11 @@ def generate(agent, request: str, guide: str, effort, say=lambda message: None) 
         run.write(batch)
     if not run.done:
         raise ValueError('nenhum arquivo foi gerado: ' + '; '.join(run.errors[:3]))
-    broken = run.repair_imports()
     project = {'name': manifest.get('name'),
                'files': [{'path': r['path'], 'content': run.done[r['path']]} for r in rows if r['path'] in run.done]}
+    notes = finish(agent, request, project, guide, effort, say, rows)
     validate_project(project)
-    pending = [r['path'] for r in rows if r['path'] not in run.done]
-    notes = [f'{path}: {", ".join(values[:2])}' for path, values in broken.items()]
-    return {'manifest': project, 'pending': pending, 'notes': notes, 'planned': len(rows),
+    have = {f['path'] for f in project['files']}
+    pending = [r['path'] for r in rows if r['path'] not in have]
+    return {'manifest': project, 'pending': pending, 'notes': notes, 'planned': len(have | {r['path'] for r in rows}),
             'errors': run.errors[:6]}
