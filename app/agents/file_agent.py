@@ -236,7 +236,8 @@ find_duplicates(path), organize_folder(path).
 create_text_file cria um arquivo novo (.txt, .md, .csv, .json) com o texto pedido em content.
 append_text acrescenta content no fim de um .txt, .md, .csv ou .log que ja existe.
 append_rows acrescenta linhas numa planilha .xlsx ou .csv que ja existe: content com uma linha por linha e colunas
-separadas por ";". zip_files compacta um arquivo ou pasta num .zip novo; unzip_file extrai um .zip numa pasta nova.
+separadas por ";". zip_files compacta um arquivo ou pasta num .zip novo; unzip_file extrai um .zip numa pasta nova. Se o pedido não
+disser o destino, use o mesmo lugar da origem, com o mesmo nome.
 find_duplicates so lista arquivos identicos. organize_folder separa os arquivos soltos da pasta em subpastas por tipo
 (Imagens, Documentos, Planilhas...): use-o para "organize por tipo", em vez de um move_file por arquivo.
 Para CRIAR um arquivo ou uma pasta nova, planeje a criacao direto, sem listar antes.

@@ -159,6 +159,27 @@ class Organize(Folder):
             self.assertTrue(file_contracts.validate(bad, [self.ws]), bad)
 
 
+class Scope(Folder):
+    """O pedido dá escopo ao que cita; o .zip e a pasta extraída nascem ao lado, e era aí que o plano caía."""
+
+    def refusal(self, task, action, source, destination):
+        steps = [{"action": action, "params": {"source": source, "destination": destination}}]
+        return file_contracts.validate(steps, file_contracts.request_roots(task))
+
+    def test_compress_and_extract_create_next_to_the_source_or_where_the_person_said(self):
+        self.write(os.path.join("fotos", "a.txt"))
+        archive = self.write("velho.zip")
+        source, other = self.path("fotos"), self.path("outra", "fotos.zip")
+        os.mkdir(self.path("outra"))
+        zipped = self.path("fotos.zip")
+        self.assertEqual(self.refusal(f'compacte a pasta "{source}"', "zip_files", source, zipped), "")
+        self.assertEqual(self.refusal(f'compacte a pasta {source} em um zip', "zip_files", source, zipped), "")
+        self.assertEqual(self.refusal(f'compacte a pasta "{source}" em "{other}"', "zip_files", source, other), "")
+        self.assertEqual(self.refusal(f'extraia o arquivo "{archive}"', "unzip_file", archive, self.path("velho")), "")
+        for bad in (other, archive):          # lugar que ninguém citou; algo que já existe
+            self.assertTrue(self.refusal(f'compacte a pasta "{source}"', "zip_files", source, bad), bad)
+
+
 class FilePlan(Folder):
     def test_a_compress_request_answered_only_with_a_listing_is_not_done(self):
         from agents.file_agent import FileAgent, _CHANGE

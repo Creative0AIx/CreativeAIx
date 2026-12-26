@@ -103,7 +103,20 @@ def request_roots(task):
     if native:
         roots.extend(native['bindings'])
     roots.extend(CONVERSATION_ROOTS.get())
+    # Compactar ou extrair "X" para "Y": o destino que a pessoa escreveu também é do pedido
+    packed = _PACK.search(task or '')
+    if packed:
+        roots.extend(path for path in packed.groups() if _DRIVE.match(path))
     return sorted({os.path.realpath(p) for p in roots if p})
+
+
+def _beside_source(action: str, key: str, path: str, params: dict) -> bool:
+    """Compactar e extrair criam algo novo ao lado da origem: "compacte a pasta X" não cita o destino, e o pedido só
+    dá escopo à origem (conferida antes, na ordem de FIELDS). Nunca sobre algo que já existe."""
+    if action not in ('zip_files', 'unzip_file') or key != 'destination' or os.path.lexists(path):
+        return False
+    source = os.path.realpath(os.path.expanduser(os.path.expandvars(params['source'])))
+    return os.path.dirname(path) == os.path.normcase(os.path.dirname(source))
 
 
 def validate(steps, roots, allow_delete=False):
@@ -138,7 +151,7 @@ def validate(steps, roots, allow_delete=False):
             if not os.path.isabs(os.path.expanduser(os.path.expandvars(value))):
                 return 'Caminhos devem ser absolutos.'
             path = os.path.normcase(os.path.realpath(os.path.expanduser(os.path.expandvars(value))))
-            if not _within(path, roots):
+            if not _within(path, roots) and not _beside_source(action, key, path, params):
                 return f'Caminho fora do escopo do pedido: {value}'
             allowed = AGENT_ROOTS.get()
             if allowed is not None and not _within(path, [os.path.normcase(os.path.realpath(r)) for r in allowed]):
@@ -150,6 +163,8 @@ def validate(steps, roots, allow_delete=False):
 
 _QUOTED = r'"([^"\r\n]+)"'
 _DRIVE = re.compile(r'[A-Za-z]:[\\/]')
+_PACK = re.compile(r'\b(?:(?:des)?compact\w+|zip[ae]r?|extra(?:ia|i|ir))\b[^"\r\n]*' + _QUOTED
+                   + r'[^"\r\n]*?\b(?:em|para|no|na)\b[^"\r\n]*' + _QUOTED, re.I)
 _CREATE = re.compile(r'(?:crie|criar|cria)\s+(?:a\s+|uma\s+)?(?:nova\s+)?pasta\s+' + _QUOTED, re.I)
 _TRANSFER = re.compile(r'(copie|copiar|copia|mova|mover|move)\s+(?:o\s+arquivo\s+|a\s+pasta\s+)?' + _QUOTED
                        + r'\s+para\s+(a\s+pasta\s+)?' + _QUOTED, re.I)

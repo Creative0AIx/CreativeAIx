@@ -67,6 +67,9 @@ essa é a maior lacuna para corrigir pela causa.
   - a soma da linha "Total" passa a incluir as linhas novas, e texto que começa com `=` não vira fórmula;
   - organizar recusa raiz de disco, pasta de usuário, pastas do sistema e pastas de projeto;
   - limites de 5.000 arquivos e 1 GB.
+- **Correção posterior:** pelo caminho completo do app, compactar e extrair eram recusados por escopo. Os testes
+  chamavam as ferramentas direto e não viam isso. Agora o destino novo ao lado da origem, ou escrito no pedido, é
+  aceito. Conferido pelo controlador real, com o validador e o executor reais, em nove cenários.
 - **Falta:** `read_file` ainda corta em 5.000 caracteres.
 
 ### Desktop
@@ -166,6 +169,26 @@ As medidas de tempo dessa frente estão nos documentos que ela publicou, não ne
 - A conversa ganhou uma ferramenta e o catálogo de capacidades, uma linha: o prompt do modelo local ficou um pouco
   maior, e o efeito no tempo não foi medido.
 - A CI do GitHub não roda no envio deste ramo; roda quando houver um pull request.
+
+## Pendências
+
+Do pedido original:
+- O RSI continua sem ciclo automático e nenhuma rodada foi executada.
+- Nada se promove sozinho, e a memória de sucesso agora cresce mais devagar.
+- Os textos de erro escritos em cada agente não foram listados aqui.
+- EXTCODE, Visão e os subagentes não foram analisados a fundo.
+- Atalhos novos: só os de música e mais frases de volume.
+
+Pontos fracos conhecidos, sem correção:
+- Código é o agente que mais falha, e a causa não foi tratada.
+- 27 das 51 falhas do histórico não registram onde começaram.
+- Sem conferência independente: 22 de 23 ações do Desktop e 11 de 13 da Web.
+- No modo local o Maestro usa um agente só por pedido (efeito não medido).
+- `read_file` corta em 5.000 caracteres; Dados não edita células existentes; Web não baixa nem salva página.
+- O orçamento de contexto supõe 2.048 tokens para o Ollama, e são enviados 16.384.
+- Sobrou código de `run_python` nos agentes de Código e Dados.
+- A rotina do Outlook pode pôr a mensagem no assunto (não verificado).
+- As ferramentas novas não entram no modo de linha de comando (`core/headless.py`).
 
 ## Como experimentar e mesclar
 
