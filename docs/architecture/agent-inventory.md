@@ -12,7 +12,7 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | DATA | `agents/data_agent.py` | 3 | 2 | 2 |
 | DESKTOP | `agents/desktop_agent.py` | 23 | 17 | 0 |
 | EXTCODE | `agents/extcode_agent.py` | 2 | 1 | 0 |
-| FILE | `agents/file_agent.py` | 11 | 7 | 6 |
+| FILE | `agents/file_agent.py` | 17 | 12 | 11 |
 | WEB | `agents/web_agent.py` | 13 | 9 | 0 |
 
 ## Agentes sem ferramentas próprias
@@ -62,17 +62,23 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | DESKTOP | `wait_for_window` | leitura | - | sim | roda de novo |
 | EXTCODE | `ext_code_task` | efeito | condicional (host) | não | só com recibo; senão revisão |
 | EXTCODE | `wait` | leitura | - | não | roda de novo |
+| FILE | `append_rows` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
+| FILE | `append_text` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `copy_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `create_empty_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `create_folder` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `create_text_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `delete_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
+| FILE | `find_duplicates` | leitura | sim | sim (só pastas do pedido) | roda de novo |
 | FILE | `find_files` | leitura | sim | sim (só pastas do pedido) | roda de novo |
 | FILE | `list_files` | leitura | sim | sim (só pastas do pedido) | roda de novo |
 | FILE | `move_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `open_path` | efeito | condicional (host) | sim (só pastas do pedido) | só com recibo; senão revisão |
+| FILE | `organize_folder` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `read_file` | leitura | sim | sim (só pastas do pedido) | roda de novo |
+| FILE | `unzip_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `wait` | leitura | - | sim | roda de novo |
+| FILE | `zip_files` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | WEB | `browser_click` | efeito | condicional (host) | não | só com recibo; senão revisão |
 | WEB | `browser_read` | leitura | sim | sim | roda de novo |
 | WEB | `browser_task` | efeito | condicional (host) | não | só com recibo; senão revisão |

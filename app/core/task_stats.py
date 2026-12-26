@@ -65,14 +65,21 @@ def summarize(entries, *, since: str = "", until: str = "", exclude=()) -> dict:
         if state not in ("simulado", "andamento"):
             rows.append((entry, state))
     states = Counter(state for _, state in rows)
-    origins = Counter()
+    origins, joined, failed_by = Counter(), Counter(), Counter()
     for entry, state in rows:
+        agents = {str(s.get("agent") or "").upper() for s in entry.get("subtasks") or [] if isinstance(s, dict)}
+        agents.discard("")
+        joined.update(agents)
         if state == "falhou":
             origins[_origin(entry)] += 1
+            failed_by.update(agents)
     dates = sorted(str(e.get("started_at") or "")[:10] for e, _ in rows if e.get("started_at"))
     return {"total": len(rows), "states": dict(states), "failed": states["falhou"],
             "unconfirmed": states["incerto"] + states["parcial"] + states["limite"],
             "origins": dict(origins.most_common()), "legacy": sum(1 for e, _ in rows if not e.get("outcome")),
+            # agente -> (falhas, pedidos em que participou); quem mais falha primeiro
+            "agents": {name: (failed_by[name], joined[name])
+                       for name in sorted(joined, key=lambda n: (-failed_by[n], -joined[n], n))},
             "first": dates[0] if dates else "", "last": dates[-1] if dates else ""}
 
 
@@ -130,6 +137,10 @@ def describe(summary: dict, period: str = "") -> str:
     if summary["origins"]:
         lines.append("Onde as falhas começaram: " + ", ".join(
             f"{count} {_ORIGIN_WORDS.get(name, name)}" for name, count in summary["origins"].items()) + ".")
+    agents = summary.get("agents") or {}
+    if failed and agents:
+        lines.append("Por agente (falhas em pedidos dele): " + ", ".join(
+            f"{name} {bad} de {total}" for name, (bad, total) in agents.items() if bad) + ".")
     if summary["legacy"]:
         lines.append(f"{_plural(summary['legacy'], 'registro antigo só guarda', 'registros antigos só guardam')}"
                      " certo ou errado; neles a separação é menos precisa.")

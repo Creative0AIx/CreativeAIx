@@ -89,20 +89,6 @@ OPERATIONS: dict[str, dict] = {
     },
 }
 
-# Categorias para organize
-EXTENSION_CATEGORIES: dict[str, list[str]] = {
-    "Imagens":    [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg", ".heic"],
-    "Documentos": [".pdf", ".docx", ".doc", ".txt", ".rtf", ".odt", ".tex"],
-    "Planilhas":  [".xlsx", ".xls", ".csv", ".ods", ".tsv"],
-    "Apresentacoes": [".pptx", ".ppt", ".odp", ".key"],
-    "Videos":     [".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".wmv"],
-    "Audio":      [".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac"],
-    "Compactados": [".zip", ".rar", ".7z", ".tar", ".gz"],
-    "Codigo":     [".py", ".js", ".ts", ".html", ".css", ".json", ".xml",
-                   ".cpp", ".c", ".h", ".java", ".rs", ".go"],
-    "Executaveis": [".exe", ".msi", ".dmg", ".deb", ".rpm", ".apk"],
-}
-
 # Paths sensiveis onde NUNCA deveriamos deletar em massa.
 # IMPORTANTE: usar regex para distinguir "C:/Users" (raiz, sensivel) de
 # "C:/Users/eu/Documents" (subpasta do usuario, OK).
@@ -128,7 +114,8 @@ CONFIRMATION_MARKERS = [
 
 
 NO_FILE_OPERATION = ("Não há uma operação de arquivos para isso. O agente de arquivos abre, lista, procura e lê "
-                     "arquivos, cria pastas, copia, move e manda para a lixeira; diga a pasta e o que fazer nela.")
+                     "arquivos, cria pastas, copia, move, organiza por tipo, compacta, extrai, acha repetidos, "
+                     "acrescenta texto ou linhas e manda para a lixeira; diga a pasta e o que fazer nela.")
 
 
 def _detect_operation(task: str) -> Optional[str]:
@@ -143,15 +130,17 @@ def _detect_operation(task: str) -> Optional[str]:
     return best if best_score > 0 else None
 
 
-_INSPECT_ONLY = {"list_files", "find_files", "read_file"}
+_INSPECT_ONLY = {"list_files", "find_files", "read_file", "find_duplicates"}
 _ACTING_OPS = {"organize", "move", "copy", "rename"}
-_FULFILLING = {"copy_file", "move_file"}          # o que de fato move, copia ou renomeia; criar pasta não cumpre
+_FULFILLING = {"copy_file", "move_file", "organize_folder"}   # o que de fato move, copia ou renomeia; pasta não
 _OBSERVE_MAX = 3000
 # Verbos de mudança no imperativo/infinitivo: com um deles no pedido, plano que só olha não é entrega
 _CHANGE = re.compile(r"\b(?:cri[ae]r?|gere|gerar|grave|gravar|escreva|escrever|salve|salvar|apag(?:a|ar|ue)|"
                      r"exclu(?:i|a|ir)|delet(?:a|ar|e)|remov(?:a|e|er)|mud(?:a|e|ar)|alter(?:a|e|ar)|troc(?:a|ar)|troque|"
                      r"edit(?:a|e|ar)|acrescent(?:a|e|ar)|adicion(?:a|e|ar)|atualiz(?:a|e|ar)|corrij[ae]|corrige|"
-                     r"organiz(?:a|e|ar)|arrum(?:a|e|ar)|mov(?:a|e|er)|copi(?:a|e|ar)|renome(?:ia|ie|ar))\b", re.I)
+                     r"organiz(?:a|e|ar)|arrum(?:a|e|ar)|mov(?:a|e|er)|copi(?:a|e|ar)|renome(?:ia|ie|ar)|"
+                     # "extraia o texto" é leitura; extrair só muda algo quando é de um .zip
+                     r"(?:des)?compact(?:a|e|ar)|zip(?:a|e|ar)|extra(?:i|ia|ir)(?=.*zip))\b", re.I)
 _NOT_DONE = "Só consultei a pasta; o que você pediu não foi feito e nada foi alterado."
 _TEXT_NAME = re.compile(r"(?<![\w.\\/])[\w()-]+\.(?:txt|md|csv|json|log)\b", re.I)      # arquivo de texto citado
 _READ = re.compile(r"\b(?:leia|ler|mostre? o (?:conte[uú]do|texto))\b", re.I)
@@ -241,8 +230,15 @@ def _mentions_sensitive_path(task: str) -> Optional[str]:
 
 BASE_PROMPT = """Voce planeja operacoes de arquivo declarativas. Nunca gere Python ou shell.
 Ferramentas: list_files(path), find_files(path,pattern), read_file(path), create_folder(path),
-create_text_file(path,content), copy_file(source,destination), move_file(source,destination), delete_file(path).
+create_text_file(path,content), copy_file(source,destination), move_file(source,destination), delete_file(path),
+append_text(path,content), append_rows(path,content), zip_files(source,destination), unzip_file(source,destination),
+find_duplicates(path), organize_folder(path).
 create_text_file cria um arquivo novo (.txt, .md, .csv, .json) com o texto pedido em content.
+append_text acrescenta content no fim de um .txt, .md, .csv ou .log que ja existe.
+append_rows acrescenta linhas numa planilha .xlsx ou .csv que ja existe: content com uma linha por linha e colunas
+separadas por ";". zip_files compacta um arquivo ou pasta num .zip novo; unzip_file extrai um .zip numa pasta nova.
+find_duplicates so lista arquivos identicos. organize_folder separa os arquivos soltos da pasta em subpastas por tipo
+(Imagens, Documentos, Planilhas...): use-o para "organize por tipo", em vez de um move_file por arquivo.
 Para CRIAR um arquivo ou uma pasta nova, planeje a criacao direto, sem listar antes.
 Use apenas caminhos dentro das PASTAS RESOLVIDAS e do escopo do pedido.
 Nao invente nomes de arquivos: se nao conhece o conteudo da pasta, liste primeiro e pare.
@@ -407,7 +403,7 @@ class FileAgent(BaseAgent):
 
     def _call_and_validate(self, user_input: str,
                            retry_feedback: Optional[str], *, lab_root=None) -> dict:
-        from agents.base_agent import brain_guide
+        from agents.base_agent import brain_guide, with_procedure
         guide = brain_guide("FILE", user_input) if lab_root is None else ""
         message = f"TAREFA: {user_input}{guide}\nJSON puro."
         if retry_feedback:
@@ -420,7 +416,7 @@ class FileAgent(BaseAgent):
         try:
             raw = self._client.message(
                 model=self.model,
-                system=self.system_prompt,
+                system=with_procedure(self.system_prompt, "FILE") if lab_root is None else self.system_prompt,
                 user_content=message,
                 max_tokens=self.max_tokens,
                 effort=self.effort,

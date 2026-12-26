@@ -14,6 +14,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Agentes: ferramentas novas e aprendizado mais honesto
+
+- Arquivos: acrescenta texto ou linhas, compacta, extrai, acha repetidos e organiza por tipo, com conferência e desfazer.
+- Memória: um pedido só é lembrado como certo quando todos os passos foram conferidos.
+- Uma falha vira rascunho de lição, para a pessoa completar e aprovar.
+- O procedimento aprovado no RSI também guia Web, Desktop, Arquivos e a edição de código.
+- Desktop: "feche tudo" não fecha janelas às cegas, há atalhos de música e programa só é reconhecido pela palavra inteira.
+- A conversa informa disco, memória e bateria; a contagem de erros mostra também o número por agente.
+
 ### Modelo local na plataforma e projeto pronto para testar
 
 Modo local:

@@ -90,6 +90,10 @@ def catalog(model: str) -> list[Capability]:
         "" if pdf else "PDF precisa do PySide6 instalado"))
     rows.append(Capability("projetos", "criar sites, scripts e projetos de código; editar arquivos", AVAILABLE,
                            "executar_no_computador"))
+    rows.append(Capability("arquivos", "criar pastas, copiar, mover e mandar para a Lixeira; organizar uma pasta por "
+                           "tipo, compactar e extrair .zip, achar arquivos repetidos, acrescentar texto ou linhas num "
+                           "arquivo ou planilha que já existe (com desfazer)", AVAILABLE,
+                           "executar_no_computador"))
     rows.append(Capability("computador", "abrir programas e sites, operar janelas e o navegador", AVAILABLE,
                            "executar_no_computador (ações sensíveis pedem confirmação)"))
     for tool, label in (("claude", "Claude Code"), ("codex", "Codex")):

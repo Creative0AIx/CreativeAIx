@@ -278,6 +278,31 @@ class FileActions:
         return {"success": True, "result": f"Arquivo criado: {target}", "undo": undo_files.trash([target]),
                 "artifacts": {"folder": str(target.parent), "files": [str(target)]}}
 
+    # Ferramentas de core/file_tools: o caminho executado é o mesmo que o escopo validou
+    def _append_text(self, p):
+        from core import file_tools
+        return file_tools.append_text(expand(p.get("path", "")), str(p.get("content", "")))
+
+    def _append_rows(self, p):
+        from core import file_tools
+        return file_tools.append_rows(expand(p.get("path", "")), str(p.get("content", "")))
+
+    def _zip_files(self, p):
+        from core import file_tools
+        return file_tools.zip_files(expand(p.get("source", "")), expand(p.get("destination", "")))
+
+    def _unzip_file(self, p):
+        from core import file_tools
+        return file_tools.unzip_file(expand(p.get("source", "")), expand(p.get("destination", "")))
+
+    def _find_duplicates(self, p):
+        from core import file_tools
+        return file_tools.find_duplicates(expand(p.get("path", "")))
+
+    def _organize_folder(self, p):
+        from core import file_tools
+        return file_tools.organize_folder(expand(p.get("path", "")))
+
     def _write_file(self, p):
         path, content = expand(p.get("path","")), p.get("content","")
         if self.dry_run: return f"[SIM] Gravar {path} ({len(content)} chars)"

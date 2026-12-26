@@ -1,6 +1,6 @@
 """
 DesktopAgent v16 — Rotinas utilitárias + Few-shot LLM.
-- NOVAS: minimize_all, close_all, screenshot, alt_tab, lock, volume
+- Atalhos sem modelo: minimizar tudo, captura de tela, Alt+Tab, bloquear, volume e música
 - Few-shot no prompt LLM (Paint círculo, Calculadora 15+20, Spotify lofi)
 - Sem 'Ola!', Paint→LLM, Notepad sem digitar vazio
 """
@@ -9,7 +9,8 @@ import json, os, re
 from core.ai_client import get_client
 from core.config import get_config
 from core.json_validator import safe_parse
-from agents.base_agent import brain_guide
+from core.lexicon import norm
+from agents.base_agent import brain_guide, with_procedure
 
 
 def _build_steps(app, params):
@@ -332,43 +333,57 @@ def continue_steps(cont: dict, task_text: str, params: dict) -> list:
              "description": "Digitar", "agent": "DESKTOP"}]
 
 
+# Atalhos sem modelo: (falas, teclas, repetições, descrição). Falas sem acento, comparadas por palavra inteira:
+# "a reunião mudou para sexta" não é "mudo" e não tira o som do computador
+_UTILITIES = (
+    (("minimize tudo", "minimizar tudo", "minimizar todas", "minimize todas", "mostrar desktop",
+      "mostrar area de trabalho"), ["win", "d"], 1, "Minimizar tudo (Win+D)"),
+    (("volta pra tela", "trocar janela", "alt tab", "janela anterior"), ["alt", "tab"], 1, "Alt+Tab"),
+    (("bloquear tela", "bloquear pc", "bloquear o computador", "lock", "travar tela"),
+     ["win", "l"], 1, "Bloquear (Win+L)"),
+    (("aumentar volume", "aumentar o volume", "aumenta o volume", "aumente o volume", "volume mais alto"),
+     ["volumeup"], 3, "Vol+"),
+    (("diminuir volume", "diminuir o volume", "diminui o volume", "diminua o volume", "abaixar volume",
+      "abaixar o volume", "abaixa o volume", "abaixe o volume"), ["volumedown"], 3, "Vol-"),
+    (("mutar", "silenciar", "mudo"), ["volumemute"], 1, "Mutar"),
+    (("proxima musica", "proxima faixa", "pular musica", "pula a musica", "pule a musica"),
+     ["nexttrack"], 1, "Próxima faixa"),
+    (("musica anterior", "faixa anterior", "voltar a musica", "volta a musica"), ["prevtrack"], 1, "Faixa anterior"),
+    (("pausar musica", "pausar a musica", "pausa a musica", "pause a musica", "continuar a musica",
+      "continua a musica", "play pause"), ["playpause"], 1, "Tocar ou pausar"),
+)
+# "feche todas as abas" é outro pedido: só o computador inteiro é recusado
+_CLOSE_ALL = re.compile(r"\b(?:feche|fecha|fechar) (?:tudo\b|(?:todos|todas)(?: os| as)?"
+                        r"(?: (?:programas|aplicativos|apps|janelas)\b|$))")
+CLOSE_ALL_ANSWER = ("Não fecho tudo de uma vez: dá para perder trabalho não salvo. Diga quais programas fechar, "
+                    "ou peça para minimizar tudo.")
+
+
+def _said(text, phrases):
+    return re.search(r"\b(?:" + "|".join(map(re.escape, phrases)) + r")\b", text)
+
+
 def _utility_steps(task_lower):
     s = lambda n, a, p, d: {"step": n, "action": a, "params": p, "description": d, "agent": "DESKTOP"}
-    # palavra inteira: "a reunião mudou para sexta" não é "mudo" e não tira o som do computador
-    said = lambda *phrases: re.search(r"\b(?:" + "|".join(map(re.escape, phrases)) + r")\b", task_lower)
+    said = norm(task_lower)
 
-    if said("minimize tudo", "minimizar tudo", "minimizar todas", "minimize todas", "mostrar desktop", "mostrar area de trabalho"):
-        return [s(1, "hotkey", {"keys": ["win", "d"]}, "Minimizar tudo (Win+D)")]
-
-    if said("feche tudo", "fechar tudo", "feche todos", "fechar todos"):
-        return [s(1, "hotkey", {"keys": ["alt", "f4"]}, "Fechar janela"),
-                s(2, "wait", {"seconds": 1}, "Aguardar"),
-                s(3, "hotkey", {"keys": ["alt", "f4"]}, "Fechar próxima"),
-                s(4, "wait", {"seconds": 1}, "Aguardar"),
-                s(5, "hotkey", {"keys": ["alt", "f4"]}, "Fechar próxima")]
-
-    if said("print da tela", "screenshot", "captura de tela", "tire um print", "tirar print"):
+    if _said(said, ("print da tela", "screenshot", "captura de tela", "tire um print", "tirar print")):
         # Acao declarativa (destino fixo no motor): run_python e reprovado pelo validador e pelo motor
         return [s(1, "screenshot", {"reveal": True}, "Capturar a tela na Área de Trabalho")]
-
-    if said("volta pra tela", "trocar janela", "alt tab", "janela anterior"):
-        return [s(1, "hotkey", {"keys": ["alt", "tab"]}, "Alt+Tab")]
-
-    if said("bloquear tela", "bloquear pc", "lock", "travar tela"):
-        return [s(1, "hotkey", {"keys": ["win", "l"]}, "Bloquear (Win+L)")]
-
-    if said("aumentar volume", "volume mais alto"):
-        return [s(1, "hotkey", {"keys": ["volumeup"]}, "Vol+"),
-                s(2, "hotkey", {"keys": ["volumeup"]}, "Vol+"),
-                s(3, "hotkey", {"keys": ["volumeup"]}, "Vol+")]
-    if said("diminuir volume", "abaixar volume"):
-        return [s(1, "hotkey", {"keys": ["volumedown"]}, "Vol-"),
-                s(2, "hotkey", {"keys": ["volumedown"]}, "Vol-"),
-                s(3, "hotkey", {"keys": ["volumedown"]}, "Vol-")]
-    if said("mutar", "silenciar", "mudo"):
-        return [s(1, "hotkey", {"keys": ["volumemute"]}, "Mutar")]
-
+    for phrases, keys, times, description in _UTILITIES:
+        if _said(said, phrases):
+            return [s(n, "hotkey", {"keys": list(keys)}, description) for n in range(1, times + 1)]
     return None
+
+
+# Programa citado no pedido, pela palavra inteira: "excelente" não abre o Excel nem "password" o Word
+_NAMED_APPS = {
+    "teams": "teams", "whatsapp": "whatsapp", "whats": "whatsapp", "notepad": "notepad",
+    "bloco de notas": "notepad", "word": "word", "excel": "excel", "vscode": "vscode", "vs code": "vscode",
+    "paint": "paint", "calculadora": "calculadora", "spotify": "spotify", "explorer": "explorer",
+}
+# Pedido que vai além de abrir o programa (desenhar, calcular, tocar)
+_MORE_THAN_OPEN = re.compile(r"\b(?:desenh\w*|pint\w*|calcul(?:a|ar|e)\b|som\b|toc\w*|toqu\w*|play\b|ouc\w*)")
 
 
 PROMPT_FALLBACK = (
@@ -538,8 +553,7 @@ class DesktopAgent:
                                "description": f"Abrir {path}", "agent": "DESKTOP"}],
                     "agent": "DESKTOP"}
 
-        from core.lexicon import norm as _norm_text
-        if app in TEXT_EDITORS and EDITOR_ACTS.search(_norm_text(str(task_text))):
+        if app in TEXT_EDITORS and EDITOR_ACTS.search(norm(str(task_text))):
             from core.lexicon import get_lexicon
             key = get_lexicon().app_key(app) or app
             text = (params.get("text") or params.get("message") or "").strip()
@@ -563,23 +577,17 @@ class DesktopAgent:
                 print(f"  [DESKTOP] Rotina: {len(steps)} steps ($0)")
                 return {"steps": steps, "agent": "DESKTOP"}
 
+        said = norm(str(task_text))
+        if _CLOSE_ALL.search(said):
+            return {"steps": [], "agent": "DESKTOP", "error": CLOSE_ALL_ANSWER, "final": True}
         util = _utility_steps(task_lower)
         if util:
             print(f"  [DESKTOP] Utilitário: {len(util)} steps ($0)")
             return {"steps": util, "agent": "DESKTOP"}
 
-        complex_kw = ["desenh", "pint", "calcul", "som", "toc", "play", "ouç"]
-        is_complex = any(ck in task_lower for ck in complex_kw)
-
-        for kw, detected in {
-            "teams": "teams", "whatsapp": "whatsapp", "whats": "whatsapp",
-            "notepad": "notepad", "bloco de notas": "notepad", "word": "word",
-            "excel": "excel", "vscode": "vscode", "vs code": "vscode",
-            "paint": "paint", "calculadora": "calculadora",
-            "spotify": "spotify", "explorer": "explorer",
-        }.items():
-            if kw in task_lower:
-                if detected in ("paint", "calculadora", "calculator", "spotify") and is_complex:
+        for kw, detected in _NAMED_APPS.items():
+            if _said(said, (kw,)):
+                if detected in ("paint", "calculadora", "spotify") and _MORE_THAN_OPEN.search(said):
                     break
                 text = _dictated(str(task_text)) if detected == "notepad" else ""
                 steps = _build_steps(detected, {"app": detected, "action_type": "write_text" if text else "open",
@@ -591,7 +599,7 @@ class DesktopAgent:
         print("  [DESKTOP] LLM fallback ($)")
         try:
             raw = (self._client or get_client()).message(
-                model=self.model, system=PROMPT_FALLBACK,
+                model=self.model, system=with_procedure(PROMPT_FALLBACK, "DESKTOP"),
                 user_content=f"TAREFA: {task_text}{brain_guide('DESKTOP', task_text)}\nJSON puro.", max_tokens=8000,
                 effort=self.effort, agent="DESKTOP",
             )

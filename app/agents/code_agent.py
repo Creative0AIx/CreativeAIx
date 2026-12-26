@@ -157,13 +157,13 @@ class CodeAgent(BaseAgent):
             body += "\n\n(arquivos nao mostrados: " + ", ".join(proj["skipped"][:30]) + ")"
         size = sum(len(t) for t in proj["files"].values())
         max_tokens = min(32000, int(size / 3 * 1.3) + 6000 + THINKING_HEADROOM)
-        from agents.base_agent import brain_guide
+        from agents.base_agent import brain_guide, with_procedure
         # Edicao tambem consulta o cerebro (regras, skills de revisao/visual, licoes)
         user = f"PEDIDO: {task_text}\n\nPROJETO: {folder}\n\n{body}{brain_guide('CODE', task_text)}\n\nJSON puro."
         feedback = ""
         for attempt in (1, 2):
             try:
-                raw = self._client.message(model=self.model, system=EDIT_SYSTEM,
+                raw = self._client.message(model=self.model, system=with_procedure(EDIT_SYSTEM, "CODE"),
                                            user_content=user + feedback, max_tokens=max_tokens,
                                            effort="medium", agent=self.name)
                 out = safe_parse(raw, self.model)

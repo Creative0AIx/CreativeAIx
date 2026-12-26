@@ -11,6 +11,17 @@ from core.config import get_config
 from core.json_validator import safe_parse
 
 
+def with_procedure(system: str, agent: str) -> str:
+    """Prompt do planejador com o procedimento aprovado no RSI para este agente, se houver."""
+    try:
+        from core.rsi_components import procedure_guidance
+        procedure = procedure_guidance(agent)
+    except Exception as error:
+        print(f"  [RSI] {type(error).__name__}")
+        return system
+    return system + "\n\n" + procedure if procedure else system
+
+
 def brain_guide(agent: str, task: str = "", *, focused=False) -> str:
     """Direção do Cérebro para o prompt, mais os pedidos parecidos quando quem pensa é o modelo local."""
     similar = ""
@@ -118,7 +129,7 @@ class BaseAgent:
 
             raw = self._client.message(
                 model=self.model,
-                system=self.system_prompt,
+                system=with_procedure(self.system_prompt, self.name),
                 user_content=f"TAREFA: {task_text}{brain_guide(self.name, task_text)}\nJSON puro.",
                 max_tokens=max_tokens,
                 effort=self.effort,

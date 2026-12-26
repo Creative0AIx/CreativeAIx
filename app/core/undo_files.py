@@ -30,6 +30,11 @@ def folder(path: str) -> list:
     return [{"op": "rmdir", "path": path}]
 
 
+def appended(path: str, size: int, was: list | None) -> list:
+    """Texto acrescentado no fim: desfazer é voltar ao tamanho (e à data) de antes."""
+    return [{"op": "truncate", "path": path, "size": size, "was": was, "mark": mark(path)}]
+
+
 def created(result):
     """Planilha e documento novos: desfazer é mandar para a Lixeira os arquivos que a ação gravou."""
     if isinstance(result, dict) and result.get("success"):
@@ -67,6 +72,11 @@ def apply(ops: list) -> tuple[list, list]:
                     os.makedirs(os.path.dirname(back), exist_ok=True)
                     shutil.move(path, back)
                     done.append(f"devolvi {name} para {os.path.dirname(back)}")
+            elif op.get("op") == "truncate":
+                os.truncate(path, int(op["size"]))
+                if op.get("was"):                    # o acréscimo anterior do mesmo pedido ainda se reconhece
+                    os.utime(path, ns=(int(op["was"][1]), int(op["was"][1])))
+                done.append(f"tirei o que acrescentei em {name}")
             elif op.get("op") == "trash":
                 from send2trash import send2trash
                 send2trash(path)

@@ -49,7 +49,7 @@ conversa: responder em texto (explicação, opinião, conselho, ideias, contas d
 DATA: criar planilha, controle com valores, tabela do Excel ou gráfico.
 CODE: criar código, programa, site, jogo, documento, relatório, apresentação ou currículo.
 DESKTOP: abrir ou usar um programa instalado, inclusive escrever nele (bloco de notas, Word, calculadora, spotify).
-FILE: listar, organizar, renomear, mover, copiar ou apagar arquivos e pastas.
+FILE: listar, organizar, renomear, mover, copiar, apagar, compactar ou extrair zip, achar repetidos e acrescentar texto ou linhas num arquivo ou planilha que já existe.
 WEB: pesquisar, ver preço, abrir site ou vídeo na internet.
 
 Exemplos:

@@ -578,7 +578,8 @@ class WebAgent(BaseAgent):
             )
         from core.json_validator import PlanDecodeError, safe_parse
         try:
-            raw = self._client.message(model=self.model, system=self.system_prompt,
+            from agents.base_agent import with_procedure
+            raw = self._client.message(model=self.model, system=with_procedure(self.system_prompt, "WEB"),
                 user_content=f"TAREFA: {task_text}{ctx}{retry_note}\nJSON puro.", max_tokens=6000,
                 effort=self.effort, agent=self.name)
             plan = safe_parse(raw, self.model)

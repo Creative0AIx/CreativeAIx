@@ -142,9 +142,18 @@ def from_execution(entry: dict, records: list, has_reference, redact=lambda t: t
         error = _clean(redact(str(entry.get("error") or "")), 220)
         if not error:
             return None
+        # O rascunho traz o que o app viu (pedido, passo e motivo); a regra quem completa é a pessoa. Enquanto
+        # ficar igual ao rascunho, não dá para aprovar
+        failed = next((r for r in records if r.get("action") != "wait" and r.get("success") is False), None)
+        where = f"o passo {_clean(failed.get('action', ''), 40)} falhou" if failed else "o pedido falhou"
+        reason = error
+        if failed:
+            from core.action_result import plain_reason
+            reason = _clean(redact(plain_reason(failed)), 140) or error
+        draft = f'Em pedidos como "{task[:80]}", {where}: {reason.rstrip(".")}. Para não repetir, o agente deve:'
         return {"kind": "licao", "key": _key("licao", task), "title": task[:90], "agents": agents,
-                "evidence": f"Falhou: {error}", "placeholder": "", "body": "",
-                "hint": "Escreva a regra que evita essa falha (o que o agente deve fazer diferente)."}
+                "evidence": f"Falhou: {error}", "placeholder": draft, "body": draft,
+                "hint": "Complete o rascunho com o que o agente deve fazer diferente."}
     from core.step_runtime import verified_success
     if entry.get("goal_verified") is not True or entry.get("evidence_level") != 4 or not verified_success(records):
         return None

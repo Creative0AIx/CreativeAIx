@@ -67,7 +67,7 @@ _FALSE_INCAPACITY = re.compile(
     r"|(?:I\s+(?:don't|do\s+not|cannot|can't)\s+(?:have\s+)?access\s+(?:to\s+)?(?:your\s+)?(?:files|computer|file\s*system))",
     re.I)
 LOCAL_READS = frozenset({"listar_pasta", "ler_arquivo", "ver_imagem", "buscar_arquivos", "buscar_no_cerebro",
-                         "ler_nota_do_cerebro", "ler_do_diario", "tarefas_recentes", RECALL})
+                         "ler_nota_do_cerebro", "ler_do_diario", "tarefas_recentes", "info_do_computador", RECALL})
 # Diário: ver é na tela, sem enviar nada (DIARY); entender o texto pede a permissão da pessoa (DIARY_READ)
 DIARY = "consultar_diario"
 DIARY_READ = "ler_do_diario"
@@ -204,6 +204,10 @@ TOOLS = [
      "description": "Contagem de todo o histórico (quantos falharam, ficaram incompletos ou sem confirmação, com o "
                     "total e o período) e as últimas tarefas (pedido, estado, agentes, pasta criada). Para perguntas "
                     "sobre quantidade de erros, use a contagem, nunca só a lista das últimas.",
+     "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
+    {"name": "info_do_computador", "eager_input_streaming": True,
+     "description": "Estado deste computador agora: espaço livre em cada disco, memória, bateria e há quanto tempo "
+                    "está ligado. Para \"quanto espaço tenho\", \"quanta bateria\" ou \"está com pouca memória?\".",
      "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
     {"name": OPEN, "eager_input_streaming": True,
      "description": "Abre na tela da pessoa um arquivo ou pasta que já existe, pelo caminho exato (o mesmo das "
@@ -388,7 +392,7 @@ TOOL_NEEDS = {"ler_pagina_web": "WEB", "pesquisar_na_web": "WEB", "web_search": 
               "buscar_no_cerebro": "BRAIN", "ler_nota_do_cerebro": "BRAIN",
               DIARY_READ: "BRAIN", DIARY: "BRAIN", DIARY_WRITE: "BRAIN"}
 # Só a conversa comum: o histórico de tarefas de outros agentes e os servidores MCP da pessoa
-MAIN_ONLY = ("tarefas_recentes", "consultar_mcp")
+MAIN_ONLY = ("tarefas_recentes", "info_do_computador", "consultar_mcp")
 
 
 def outside_agent(name: str, scope) -> bool:
@@ -619,6 +623,8 @@ class ChatAgent:
                 slide_start=args.get('slide_inicial'), max_slides=args.get('max_slides'))
         if name == "ver_imagem":
             return chat_tools.read_image(scope, args["caminho"])
+        if name == "info_do_computador":
+            return chat_tools.computer_info()
         if name == "buscar_arquivos":
             return chat_tools.search_files(scope, args["pasta"], args.get("nome", ""), args.get("texto", ""),
                                            args.get("limite", 40))
@@ -671,6 +677,7 @@ class ChatAgent:
             DIARY_READ: f"Lendo no Diário: {a.get('assunto', '') or 'a entrada mais recente'}",
             DIARY_WRITE: f"Anotando no Diário: {a.get('titulo', '')}",
             "tarefas_recentes": "Consultando as tarefas recentes",
+            "info_do_computador": "Conferindo disco, memória e bateria",
             "ler_pagina_web": f"Lendo página e imagens: {a.get('url', '')}",
             "pesquisar_na_web": "Pesquisando e lendo páginas de origem",
             WEB_RECALL: "Conferindo fontes web já lidas",

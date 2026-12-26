@@ -6,10 +6,17 @@ import re
 FIELDS = {'open_path': ('path',), 'list_files': ('path',), 'find_files': ('path', 'pattern'), 'read_file': ('path',),
           'create_folder': ('path',), 'create_empty_file': ('path',), 'create_text_file': ('path', 'content'),
           'copy_file': ('source', 'destination'),
-          'move_file': ('source', 'destination'), 'delete_file': ('path',)}
+          'move_file': ('source', 'destination'), 'delete_file': ('path',),
+          'append_text': ('path', 'content'), 'append_rows': ('path', 'content'),
+          'zip_files': ('source', 'destination'), 'unzip_file': ('source', 'destination'),
+          'find_duplicates': ('path',), 'organize_folder': ('path',)}
 
 # Só formatos que não executam: o agente de arquivos nunca grava script
 TEXT_EXTENSIONS = ('.txt', '.md', '.csv', '.json', '.log')
+# (ação, parâmetro) -> formatos aceitos
+_FORMATS = {('create_text_file', 'path'): TEXT_EXTENSIONS, ('append_text', 'path'): ('.txt', '.md', '.csv', '.log'),
+            ('append_rows', 'path'): ('.xlsx', '.csv'), ('zip_files', 'destination'): ('.zip',),
+            ('unzip_file', 'source'): ('.zip',)}
 
 # Pastas que a conversa ja liberou (o Controller define por execucao, na thread dela). "abra o relatorio para
 # mim" nao cita caminho: sem isto o agente de Arquivos recusava ("nao vou inferir um escopo") o arquivo que o
@@ -121,8 +128,9 @@ def validate(steps, roots, allow_delete=False):
                 if len(value) > 20000:
                     return 'O plano traz um texto grande demais para um arquivo novo.'
                 continue
-            if action == 'create_text_file' and not value.lower().endswith(TEXT_EXTENSIONS):
-                return 'Formato de arquivo novo não aceito: use .txt, .md, .csv, .json ou .log.'
+            formats = _FORMATS.get((action, key))
+            if formats and not value.lower().endswith(formats):
+                return f'Formato não aceito em {action}: use ' + ', '.join(formats) + '.'
             if key == 'pattern':
                 if '/' in value or '\\' in value or '..' in value:
                     return 'Pattern deve ser apenas um nome, sem caminho.'

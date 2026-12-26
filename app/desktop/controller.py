@@ -41,7 +41,8 @@ NO_SCREENSHOT = {
     "run_command", "write_file", "create_folder", "create_text_file", "read_file", "list_files",
     "move_file", "copy_file", "delete_file", "find_files", "pip_install",
     "excel_write", "wait_for_window", "wait_for_element", "browser_read", "open_path", "browser_task", "app_task", "edit_project",
-    "revert_project", "blank_document",
+    "revert_project", "blank_document", "append_text", "append_rows", "zip_files", "unzip_file",
+    "find_duplicates", "organize_folder",
 }
 # So cliques repetem sozinhos. Digitar de novo depois de uma falha que ja digitou parte do texto duplicaria o
 # texto (a conferencia pode falhar com o texto ja no campo); vision_type ja tenta achar o campo duas vezes.
@@ -419,13 +420,15 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
             print(f"  [Registro de tarefas] falhou: {type(error).__name__}")
 
     def _learn_from_run(self, task, subtasks, run, entry, *, all_success, skipped, learn_source, records,
-                        task_id, goal_verified, workflow_steps=None, workflow=None) -> None:
+                        task_id, goal_verified, verified=False, workflow_steps=None, workflow=None) -> None:
         """O que a execução ensina, depois dos passos. Nenhuma falha daqui muda o resultado da tarefa.
 
-        Rota: agentes + tipo de ação (sem conteúdo), só com objetivo verificado. Plano aprendido: o resultado
-        ensina (ou desensina) o molde do pedido; só planos do Maestro ou já aprendidos (atalho sem IA não
-        precisa) e passo pulado na revisão não conta como sucesso do plano."""
-        if not skipped and workflow_steps:
+        Experiência: "deu certo" só com todos os passos conferidos; sem prova não ensina nada, para o app não
+        repetir sozinho (nem sugerir ao modelo) um caminho que ninguém conferiu. Rota: agentes + tipo de ação
+        (sem conteúdo), só com objetivo verificado. Plano aprendido: o resultado ensina (ou desensina) o molde do
+        pedido; só planos do Maestro ou já aprendidos (atalho sem IA não precisa) e passo pulado na revisão não
+        conta como sucesso do plano."""
+        if not skipped and workflow_steps and (verified or not all_success):
             try:
                 from core import recall
                 from core.chat_response import selection
@@ -1961,7 +1964,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
             if teaches(checked.outcome):
                 self._learn_from_run(task, subtasks, run, entry, all_success=all_success, skipped=bool(skipped_steps),
                                      learn_source=learn_source, records=all_records, task_id=task_id,
-                                     goal_verified=checked.goal_verified,
+                                     goal_verified=checked.goal_verified, verified=checked.verified,
                                      workflow_steps=workflow_steps, workflow=learned_workflow)
 
             # NB: o registro de execucoes vive em desktop/history_store.py

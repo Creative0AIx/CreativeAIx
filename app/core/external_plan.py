@@ -31,6 +31,13 @@ CATALOG: dict[str, dict[str, dict[str, str]]] = {
         "move_file": {"source": "origem", "destination": "destino"},
         "delete_file": {"path": "arquivo (vai para a lixeira; pede confirmação)"},
         "open_path": {"path": "arquivo ou pasta para abrir"},
+        "append_text": {"path": "arquivo .txt, .md, .csv ou .log que já existe", "content": "texto para o fim"},
+        "append_rows": {"path": "planilha .xlsx ou .csv que já existe (gera uma cópia nova)",
+                        "content": "uma linha por linha, colunas separadas por ;"},
+        "zip_files": {"source": "arquivo ou pasta", "destination": ".zip novo"},
+        "unzip_file": {"source": "arquivo .zip", "destination": "pasta nova"},
+        "find_duplicates": {"path": "pasta (só lista os repetidos, não apaga)"},
+        "organize_folder": {"path": "pasta cujos arquivos soltos vão para subpastas por tipo"},
     },
     "DATA": {
         "create_workbook": {"manifest": "objeto no esquema manifests.workbook"},
@@ -79,8 +86,8 @@ def catalog() -> dict[str, Any]:
     return {"agents": {agent: {"actions": copy.deepcopy(actions)} for agent, actions in CATALOG.items()},
             "manifests": {"workbook": WORKBOOK_SCHEMA, "document": DOCUMENT_SCHEMA, "project": PROJECT_SCHEMA},
             "limits": {"subtasks": 5, "steps_per_plan": MAX_STEPS},
-            "notes": ["FILE só opera caminhos absolutos citados no pedido da pessoa e não grava texto; para criar "
-                      "conteúdo use DATA (planilha/documento) ou CODE (projeto de arquivos de texto).",
+            "notes": ["FILE só opera caminhos absolutos citados no pedido da pessoa. Ele acrescenta texto ou linhas "
+                      "a um arquivo que já existe; para criar documento, planilha ou projeto use DATA ou CODE.",
                       "Excluir (delete_file) só quando a pessoa pediu explicitamente para excluir.",
                       "manifest.name é o nome do arquivo/pasta: ASCII curto com letras, números, _ e - (o app "
                       "converte nomes com espaço ou acento, ex.: \"Lista de Tarefas\" -> \"Lista_de_Tarefas\"). Não ponha "

@@ -134,7 +134,8 @@ _UNSAFE_APP_NAME = re.compile(r"[\\/:*?\"<>|&^%;`$]|\s[-/]\w|\.(?:exe|bat|cmd|ps
 
 # Atalhos do próprio Windows: não agem na janela em foco, então não há alvo para confirmar.
 _SYSTEM_HOTKEYS = ({"win", "d"}, {"win", "e"}, {"win", "l"}, {"alt", "tab"},
-                   {"volumeup"}, {"volumedown"}, {"volumemute"})
+                   {"volumeup"}, {"volumedown"}, {"volumemute"},
+                   {"playpause"}, {"nexttrack"}, {"prevtrack"})
 
 
 def _is_blank_doc(title: str) -> bool:
@@ -572,6 +573,9 @@ class AutomationEngine(FileActions, WebActions):
             "create_document":self._create_document,
             "create_source_report":self._create_source_report,
             "open_url":self._open_url,
+            "append_text":self._append_text,"append_rows":self._append_rows,"zip_files":self._zip_files,
+            "unzip_file":self._unzip_file,"find_duplicates":self._find_duplicates,
+            "organize_folder":self._organize_folder,
         }
         handler = MAP.get(action)
         if not handler:

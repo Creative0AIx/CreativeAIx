@@ -332,6 +332,9 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
             digest = bounded_content(path)
             ok = isinstance(content, str) and digest == hashlib.sha256(content.encode("utf-8")).hexdigest()
             return record(path, "sha256_of_requested_content", ok, "conteúdo igual ao pedido" if ok else "conteúdo divergente")
+        if action in ("append_text", "append_rows", "zip_files", "unzip_file", "find_duplicates", "organize_folder"):
+            from core import file_tools
+            return record(*file_tools.check(action, p, result, expand))
         if action == "create_workbook":
             files = ((result or {}).get("artifacts") or {}).get("files") or []
             manifest = p.get("manifest") or {}

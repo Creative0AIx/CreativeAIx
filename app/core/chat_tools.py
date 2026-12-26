@@ -434,3 +434,48 @@ def search_files(scope: ReadScope, folder: str, name: str = "", text: str = "", 
     if partial_office:
         tail.append('(busca documental PARCIAL; use páginas/slides ou uma subpasta para aprofundar)')
     return "\n".join(hits + tail)
+
+
+def computer_info() -> str:
+    """Disco, memória, bateria e tempo ligado. Só leitura, sem nome de usuário, rede nem programas."""
+    import ctypes
+    import shutil
+    from ctypes import wintypes
+
+    class Memory(ctypes.Structure):
+        _fields_ = [("length", wintypes.DWORD), ("load", wintypes.DWORD)] + [
+            (name, ctypes.c_ulonglong) for name in ("total", "free", "total_page", "free_page", "total_virtual",
+                                                    "free_virtual", "free_extended")]
+
+    class Power(ctypes.Structure):
+        _fields_ = [("line", wintypes.BYTE), ("flag", wintypes.BYTE), ("percent", wintypes.BYTE),
+                    ("saver", wintypes.BYTE), ("life", wintypes.DWORD), ("full", wintypes.DWORD)]
+
+    kernel = ctypes.windll.kernel32
+    gb = lambda value: f"{value / 1024 ** 3:.1f}".replace(".", ",") + " GB"
+    lines = []
+    for letter in "CDEFGHIJ":
+        root = f"{letter}:\\"
+        if kernel.GetDriveTypeW(root) != 3:                # só disco fixo: unidade de rede pode travar
+            continue
+        try:
+            usage = shutil.disk_usage(root)
+        except OSError:
+            continue
+        lines.append(f"Disco {letter}: {gb(usage.free)} livres de {gb(usage.total)} "
+                     f"({round(usage.used * 100 / usage.total)}% usado).")
+    memory = Memory(length=ctypes.sizeof(Memory))
+    if kernel.GlobalMemoryStatusEx(ctypes.byref(memory)):
+        lines.append(f"Memória: {gb(memory.free)} livres de {gb(memory.total)} ({memory.load}% em uso).")
+    power = Power()
+    if kernel.GetSystemPowerStatus(ctypes.byref(power)):
+        percent, flag = power.percent & 0xFF, power.flag & 0xFF
+        if flag != 255 and not flag & 128 and percent <= 100:
+            lines.append(f"Bateria: {percent}%, " + ("na tomada." if power.line == 1 else "fora da tomada."))
+        elif flag != 255 and flag & 128:
+            lines.append("Este computador não tem bateria.")
+    kernel.GetTickCount64.restype = ctypes.c_ulonglong
+    minutes = int(kernel.GetTickCount64() // 60000)
+    days, hours = divmod(minutes // 60, 24)
+    lines.append("Ligado há " + (f"{days} d " if days else "") + f"{hours} h {minutes % 60} min.")
+    return "\n".join(lines)

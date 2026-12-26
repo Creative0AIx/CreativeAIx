@@ -64,6 +64,9 @@ def _file_reply(action, result, params) -> str:
         return f"Criei o arquivo {name} em {os.path.dirname(path)}."
     if action == "create_folder":
         return f"Pasta {name} pronta em {os.path.dirname(path)}."
+    from core import file_tools
+    if action in file_tools.ACTIONS:                     # a própria ação já diz o que aconteceu
+        return text[:1500]
     if action == "read_file":
         return f"Conteúdo de {name}:\n{text[:1500]}" if text else f"{name} está vazio."
     if action == "list_files":
