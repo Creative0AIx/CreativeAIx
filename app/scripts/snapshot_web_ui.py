@@ -86,7 +86,9 @@ def main() -> int:
                 return
             name = queue.pop(0)
             label = LABELS[name]
-            js = ("(() => { const b = [...document.querySelectorAll('nav button')].find(x => x.textContent.trim().startsWith(%s));"
+            # com a barra recolhida o botão só tem ícone: o nome está no rótulo de acessibilidade
+            js = ("(() => { const b = [...document.querySelectorAll('nav button')].find(x =>"
+                  " (x.textContent.trim() || x.getAttribute('aria-label') || '').startsWith(%s));"
                   " if (b) b.click(); return !!b; })()") % json.dumps(label)
             def navigated(found):
                 if not found:

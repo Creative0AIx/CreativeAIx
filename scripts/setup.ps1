@@ -1,6 +1,6 @@
 param([string]$PythonExecutable = 'py', [string]$SignedPackageDirectory,
       [string]$DistributionStore, [string]$TrustSha256, [string]$PublicModulusBase64,
-      [switch]$CreateDistributionShortcuts)
+      [switch]$CreateDistributionShortcuts, [switch]$NoShortcuts, [switch]$SkipModel)
 $ErrorActionPreference = 'Stop'
 if ($SignedPackageDirectory) {
     if (-not $DistributionStore -or -not $TrustSha256 -or -not $PublicModulusBase64) {
@@ -39,24 +39,38 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $venvPath = Join-Path $repoRoot '.venv'
 $venvPython = Join-Path $venvPath 'Scripts/python.exe'
 $lockPath = Join-Path $repoRoot 'app/requirements-windows-py311.lock.txt'
+# Sem aspas duplas no codigo: o Windows PowerShell 5.1 as perde ao chamar um programa
+$checkVersion = 'import sys; sys.exit(sys.version_info[:2] != (3, 11))'
+$noPython = 'Python 3.11 nao encontrado. Instale por https://www.python.org/downloads/release/python-3119/ (marque "Add python.exe to PATH") e abra iniciar.cmd de novo.'
 if (-not (Test-Path -LiteralPath $venvPython)) {
+    $prefix = @()
     if ($PythonExecutable -eq 'py') {
-        & $PythonExecutable -3.11 -m venv $venvPath
-    } else {
-        & $PythonExecutable -m venv $venvPath
+        $found = $false
+        if (Get-Command py -ErrorAction SilentlyContinue) {
+            & py -3.11 -c $checkVersion
+            $found = ($LASTEXITCODE -eq 0)
+        }
+        if ($found) { $prefix = @('-3.11') }
+        elseif (Get-Command python -ErrorAction SilentlyContinue) { $PythonExecutable = 'python' }
+        else { throw $noPython }
     }
+    & $PythonExecutable @prefix -c $checkVersion
+    if ($LASTEXITCODE -ne 0) { throw $noPython }
+    & $PythonExecutable @prefix -m venv $venvPath
     if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar ambiente virtual.' }
 }
-& $venvPython -c 'import sys; assert sys.version_info[:2] == (3,11), "Use Python 3.11 para o ambiente validado."'
-if ($LASTEXITCODE -ne 0) { throw 'Versao Python diferente da validada.' }
+& $venvPython -c $checkVersion
+if ($LASTEXITCODE -ne 0) { throw 'O ambiente .venv usa outra versao do Python. Apague a pasta .venv e abra iniciar.cmd de novo.' }
 & $venvPython -m pip install -r $lockPath
 if ($LASTEXITCODE -ne 0) { throw 'Falha na instalacao das dependencias.' }
 & $venvPython -m pip check
 if ($LASTEXITCODE -ne 0) { throw 'Dependencias inconsistentes.' }
-& $venvPython (Join-Path $PSScriptRoot '..\app\scripts\install_shortcuts.py')
-if ($LASTEXITCODE -ne 0) { Write-Warning 'Atalhos nao criados; o app ainda abre por iniciar.cmd.' }
-# Interface do app (ui/dist ja vem pronta no repositorio). Com Node instalado, gera de novo a partir do codigo.
-if (Get-Command npm -ErrorAction SilentlyContinue) {
+if (-not $NoShortcuts) {
+    & $venvPython (Join-Path $PSScriptRoot '..\app\scripts\install_shortcuts.py')
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Atalhos nao criados; o app ainda abre por iniciar.cmd.' }
+}
+# Interface do app: a ui/dist ja vem pronta. So num clone do repositorio, com Node instalado, e gerada de novo.
+if ((Test-Path -LiteralPath (Join-Path $repoRoot '.git')) -and (Get-Command npm -ErrorAction SilentlyContinue)) {
     Push-Location (Join-Path $repoRoot 'ui')
     try {
         npm ci --no-fund --no-audit
@@ -66,4 +80,19 @@ if (Get-Command npm -ErrorAction SilentlyContinue) {
         Pop-Location
     }
 }
-Write-Output 'Ambiente preparado. Configure .env e abra o Creative AIx pelo atalho na Area de Trabalho.'
+# Modelo local: roda neste computador, sem chave paga
+$match = Get-Content -LiteralPath (Join-Path $repoRoot 'config.yaml') -Encoding UTF8 |
+    Select-String -Pattern '^\s*platform_model:\s*"?ollama:([^"\s#]+)' | Select-Object -First 1
+if ($match -and -not $SkipModel) {
+    $model = $match.Matches[0].Groups[1].Value
+    if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
+        Write-Warning "Para usar sem chave paga: instale o Ollama (https://ollama.com/download/windows) e depois rode: ollama pull $model"
+    } elseif (-not ((& ollama list) -match [regex]::Escape($model))) {
+        $answer = Read-Host "Baixar agora o modelo local $model (alguns GB)? [S/n]"
+        if ($answer -notmatch '^\s*[nN]') {
+            & ollama pull $model
+            if ($LASTEXITCODE -ne 0) { Write-Warning "O modelo nao foi baixado. Com o Ollama aberto, rode: ollama pull $model" }
+        }
+    }
+}
+Write-Output 'Ambiente preparado. Nenhuma chave e obrigatoria; para usar um modelo de API, copie .env.example para .env.'
