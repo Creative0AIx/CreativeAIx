@@ -54,6 +54,31 @@ def _lines(client, url, payload, cancelled):
         yield row
 
 
+LOOP_SPAN, LOOP_PERIOD = 4000, 6000
+
+
+def looping(text: str) -> int:
+    """Quantos caracteres do fim são repetição inútil (0 = não está em laço).
+
+    O modelo pequeno às vezes repete a mesma linha, ou o mesmo bloco de código, até o teto, por minutos. Só conta
+    repetição exata: pelo menos três voltas seguidas e LOOP_SPAN caracteres. Listas e telas parecidas não chegam
+    a isso. Os blocos vistos no modelo iam de uma linha a quase 5.000 caracteres."""
+    size = len(text)
+    if size < LOOP_SPAN:
+        return 0
+    end, limit = text[-64:], size - 1
+    while True:
+        # cada aparição anterior do mesmo final dá um tamanho de volta possível
+        at = text.rfind(end, max(0, size - 64 - LOOP_PERIOD), limit)
+        if at < 0:
+            return 0
+        period = size - 64 - at
+        span = max(LOOP_SPAN, 3 * period)
+        if size >= span and text[size - span + period:] == text[size - span:size - period]:
+            return span - period
+        limit = at + 63
+
+
 @dataclass(frozen=True)
 class ModelCapabilities:
     streaming: bool = True
@@ -136,6 +161,7 @@ def _messages(system, messages):
 class OllamaProvider:
     # Sem num_ctx o Ollama usa 4.096 e corta o prompt dos agentes em silêncio (planos inválidos)
     CONTEXT_TOKENS = 16384
+    MAX_OUTPUT = 8000         # nenhuma resposta local útil passa disso; sem teto, uma já levou 3 a 5 minutos
     capabilities = ModelCapabilities()
     url = "http://127.0.0.1:11434/api/chat"
 
@@ -161,7 +187,8 @@ class OllamaProvider:
         # O ajuste de fábrica do Qwen3.5 (temperatura 1, presence_penalty 1,5) fez o modelo responder "Cancún" para a
         # capital da Austrália e inventar tabelas; com pouca aleatoriedade e sem a penalidade ele acerta
         payload = {"model": tag, "messages": _messages(system, messages), "stream": True, "think": False,
-                   "options": {"num_predict": max_tokens, "num_ctx": context_limit or self.CONTEXT_TOKENS,
+                   "options": {"num_predict": min(max_tokens, self.MAX_OUTPUT),
+                               "num_ctx": context_limit or self.CONTEXT_TOKENS,
                                "temperature": 0.3, "presence_penalty": 0, "top_p": 0.9}}
         if schema is not None:
             payload["format"] = schema
@@ -177,7 +204,7 @@ class OllamaProvider:
                 "name": tool["name"], "description": tool.get("description", ""),
                 "parameters": tool["input_schema"]}} for tool in tools]
             names = {tool["name"] for tool in tools}
-        text, calls = [], {}
+        text, calls, size, checked = [], {}, 0, 0
         if cancelled():
             return None
         # o limite é o da chamada inteira: com 60 s, carga fria, fila ou placa ocupada viravam tarefa falha
@@ -197,8 +224,15 @@ class OllamaProvider:
                     piece = message.get("content", "")
                     if piece:
                         text.append(piece)
+                        size += len(piece)
                         if on_text is not None:
                             on_text(piece)
+                        if size - checked >= 500:
+                            checked, whole = size, "".join(text)
+                            surplus = looping(whole)
+                            if surplus:          # sair fecha a conexão e o Ollama para; conta como resposta cortada
+                                return ModelResponse(model, [ModelBlock("text", text=whole[:-surplus])],
+                                                     ModelUsage(0, len(text)), "max_tokens")
                     for i, tool in enumerate(message.get("tool_calls", ())):
                         fn = tool["function"]
                         if fn["name"] not in names or not isinstance(fn["arguments"], dict):

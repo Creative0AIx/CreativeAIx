@@ -240,6 +240,52 @@ class OneModelAtATime(unittest.TestCase):
             self.assertEqual(helper._tag(), "qwen3.5:2b-q4_K_M")
 
 
+class RunawayAnswer(unittest.TestCase):
+    def answer(self, pieces, max_tokens=16000):
+        sent = []
+
+        def server(request):
+            sent.append(json.loads(request.content))
+            rows = [{"message": {"content": piece}, "done": False} for piece in pieces]
+            rows.append({"message": {"content": ""}, "done": True, "done_reason": "stop",
+                         "prompt_eval_count": 1, "eval_count": len(pieces)})
+            return httpx.Response(200, content="\n".join(json.dumps(r) for r in rows))
+
+        response = OllamaProvider(httpx.MockTransport(server)).generate(
+            LOCAL, "s", [{"role": "user", "content": "u"}], max_tokens=max_tokens)
+        return response, sent[0]["options"]["num_predict"]
+
+    def test_the_same_line_over_and_over_is_cut_at_once(self):
+        start = "<style>\n"
+        response, limit = self.answer([start] + ["  color: red;\n"] * 2000)
+        text = response.content[0].text
+        self.assertEqual(response.stop_reason, "max_tokens")
+        self.assertLess(len(text), 1200)                     # ficou uma volta do trecho, não as 2.000
+        self.assertTrue(text.startswith(start))
+        self.assertLess(response.usage.output_tokens, 500)
+        self.assertEqual(limit, 8000)                        # teto geral das respostas locais
+
+    def test_a_whole_block_over_and_over_is_cut_too(self):
+        # na medição de 26/12/2026 o modelo repetiu blocos de 2.000 e de 4.700 caracteres até o teto
+        block = "".join(f"const item{n} = document.querySelector('#item-{n}');\n" for n in range(40))
+        response, _ = self.answer([block] * 12)
+        self.assertEqual(response.stop_reason, "max_tokens")
+        self.assertLess(len(response.content[0].text), 2 * len(block) + 500)
+        self.assertTrue(response.content[0].text.startswith(block))
+
+    def test_a_block_written_twice_is_not_a_loop(self):
+        block = "".join(f"linha {n} do mesmo bloco\n" for n in range(200))
+        response, _ = self.answer([block, block])
+        self.assertEqual(response.stop_reason, "end_turn")
+        self.assertEqual(response.content[0].text, block * 2)
+
+    def test_similar_but_not_identical_lines_are_not_a_loop(self):
+        response, limit = self.answer([f"<li>Item {n}</li>\n" for n in range(800)], max_tokens=300)
+        self.assertEqual(response.stop_reason, "end_turn")
+        self.assertEqual(response.content[0].text.count("<li>"), 800)
+        self.assertEqual(limit, 300)
+
+
 class OllamaClosed(unittest.TestCase):
     def test_app_starts_the_service_and_retries_once(self):
         from core import ollama_server

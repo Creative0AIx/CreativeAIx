@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import importlib
 import json
 import posixpath
 import re
@@ -70,12 +71,30 @@ def _path_ok(path) -> bool:
     return rel.suffix.lower() in TEXT_EXT or rel.name in ('.gitignore', '.env.example')
 
 
+# O programa cria ou recebe estes sozinho; o modelo às vezes os lista e o projeto inteiro era recusado e refeito
+_DATA_EXT = {'.db', '.sqlite', '.sqlite3', '.dat', '.bin', '.pyc', '.png', '.jpg', '.jpeg', '.gif', '.ico', '.webp',
+             '.pdf', '.xlsx', '.zip', '.exe', '.dll'}
+
+
+def _is_data(path) -> bool:
+    return isinstance(path, str) and PurePosixPath(path).suffix.lower() in _DATA_EXT
+
+
+def repairable(project: dict) -> bool:
+    """Tira os arquivos de dados e diz se o resto pode ser consertado arquivo a arquivo, sem refazer tudo."""
+    project['files'] = [f for f in project['files'] if not (isinstance(f, dict) and _is_data(f.get('path')))]
+    return bool(project['files']) and all(isinstance(f, dict) and _path_ok(f.get('path'))
+                                          and isinstance(f.get('content'), str) for f in project['files'])
+
+
 def check_manifest(manifest) -> list:
     if not isinstance(manifest, dict) or not isinstance(manifest.get('files'), list):
         raise ValueError('Manifesto sem lista de arquivos.')
     rows, seen = [], set()
     for row in manifest['files']:
         path = row.get('path') if isinstance(row, dict) else None
+        if _is_data(path):
+            continue
         if not _path_ok(path):
             raise ValueError(f'Caminho inválido no manifesto: {path!r}')
         if path.casefold() in seen:
@@ -171,6 +190,54 @@ def _file_error(path: str, content) -> str:
     return ''
 
 
+def complete_files(raw: str) -> tuple:
+    """(nome do projeto, arquivos que vieram inteiros, onde parou) de uma resposta que pode ter sido cortada.
+
+    Onde parou: None = a lista de arquivos fechou; "caminho" = o arquivo que ficou pela metade; "" = cortada
+    entre um arquivo e outro."""
+    raw = raw or ''
+    name, start = re.search(r'"name"\s*:\s*"([\w .-]{1,80})"', raw), re.search(r'"files"\s*:\s*\[', raw)
+    if not start:
+        return (name[1] if name else ''), {}, ''
+    decoder, at, files = json.JSONDecoder(), start.end(), {}
+    while True:
+        at = re.compile(r'[\s,]*').match(raw, at).end()
+        try:
+            row, at = decoder.raw_decode(raw, at)
+        except ValueError:
+            break
+        if isinstance(row, dict) and _path_ok(row.get('path')) and not _file_error(row['path'], row.get('content')):
+            files[row['path']] = row['content']
+    cut = re.compile(r'\{\s*"path"\s*:\s*"([^"\\]+)"').match(raw, at)
+    stopped = None if raw.startswith(']', at) else cut[1] if cut and _path_ok(cut[1]) else ''
+    return (name[1] if name else ''), files, stopped
+
+
+def resume(ask, raw: str, say=lambda message: None):
+    """Depois de um corte, pede só o que falta: (manifesto, o que ficou pela metade), ou None se nada se aproveita.
+
+    `ask(acréscimo)` faz a mesma chamada de antes com o texto a mais. Refazer o projeto inteiro em etapas jogava
+    fora os arquivos prontos e era a parte longa da demora."""
+    name, files, cut = complete_files(raw)
+    if not files:
+        return None
+    for _ in range(2):
+        say(f'A resposta foi cortada: mantendo {len(files)} arquivo(s) e escrevendo o que falta')
+        answer = ask('\nA resposta anterior foi cortada no limite de tamanho. Estes arquivos já estão prontos; '
+                     f'não os repita:\n{_interfaces(files, [])}\n\nEscreva SOMENTE os arquivos que ainda faltam '
+                     'para o projeto funcionar' + (f', começando por {cut}' if cut else '') + ', de forma enxuta.')
+        _, more, cut = complete_files(answer)
+        for path, content in more.items():
+            files.setdefault(path, content)
+        if cut is None:
+            break
+    manifest = {'name': name or 'projeto', 'files': [{'path': path, 'content': content} for path, content in files.items()]}
+    if cut is None or cut in files:
+        return manifest, []
+    return manifest, [f'{cut}: passou do limite de tamanho e não foi entregue' if cut
+                      else 'a resposta passou do limite de tamanho: pode faltar arquivo']
+
+
 def _module_of(path: str) -> str:
     parts = PurePosixPath(path).with_suffix('').parts
     return '.'.join(parts[:-1] if parts[-1] == '__init__' else parts)
@@ -248,6 +315,35 @@ def undefined_names(content: str) -> list:
                    and not hasattr(builtins, s.get_name())})
 
 
+# Módulos padrão que o modelo pequeno usa e esquece de importar
+_FORGOTTEN = {'csv', 'datetime', 'hashlib', 'json', 'math', 'os', 'pathlib', 'random', 're', 'shutil', 'sqlite3',
+              'string', 'sys', 'time', 'uuid'}
+
+
+def add_imports(content: str) -> str:
+    """Põe o `import` que falta, sem chamar o modelo, só quando todo uso do nome é `módulo.algo` que existe.
+
+    `datetime.now()` sem import pede `from datetime import datetime`: aqui não mexe, e o conserto normal decide."""
+    names = [name for name in undefined_names(content) if name in _FORGOTTEN]
+    if not names:
+        return content
+    nodes = list(ast.walk(ast.parse(content)))
+    attribute = {id(n.value): n.attr for n in nodes if isinstance(n, ast.Attribute)}
+    wanted = [f'import {name}' for name in names
+              if all(id(n) in attribute and hasattr(importlib.import_module(name), attribute[id(n)])
+                     for n in nodes if isinstance(n, ast.Name) and n.id == name)]
+    head = 1 if content.startswith('#!') else 0          # depois do shebang, da docstring e do __future__
+    for index, node in enumerate(ast.parse(content).body):
+        docstring = (index == 0 and isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+                     and isinstance(node.value.value, str))
+        if not (docstring or isinstance(node, ast.ImportFrom) and node.module == '__future__'):
+            break
+        head = node.end_lineno
+    lines = content.split('\n')
+    lines[head:head] = wanted
+    return '\n'.join(lines)
+
+
 def code_problems(files: dict) -> dict:
     """{arquivo: [problemas]}: import que o projeto não tem e nome usado sem definição."""
     problems = import_problems(files)
@@ -303,8 +399,11 @@ def missing_files(files: dict) -> dict:
 
 def finish(agent, request: str, project: dict, guide: str, effort, say=lambda message: None, rows=()) -> list:
     """Uma rodada de conserto: reescreve o que tem erro, escreve o que é citado e faltou e devolve o que restar."""
+    for entry in project['files']:
+        if entry['path'].endswith('.py'):
+            entry['content'] = add_imports(entry['content'])
     files = {f['path']: f['content'] for f in project['files']}
-    broken, missing = code_problems(files), missing_files(files)
+    broken, missing = _problems(files), missing_files(files)
     if broken or missing:
         new = [{'path': path, 'purpose': f'citado em {source}: {line}', 'exports': [], 'imports': [source]}
                for path, (source, line) in missing.items()]
@@ -332,7 +431,17 @@ def finish(agent, request: str, project: dict, guide: str, effort, say=lambda me
                  and analyze(request)['project_type'] != 'documentation')
     return (['o projeto veio só com texto, sem nenhum arquivo de código'] * only_text
             + [f'{path}: citado em {source} e não foi entregue' for path, (source, _) in missing_files(files).items()]
-            + [f'{path}: {", ".join(values[:2])}' for path, values in code_problems(files).items()])
+            + [f'{path}: {", ".join(values[:2])}' for path, values in _problems(files).items()])
+
+
+def _problems(files: dict) -> dict:
+    """O que a conferência de código acha, mais o arquivo que nem chega a ser lido (erro de sintaxe)."""
+    problems = code_problems(files)
+    for path, content in files.items():
+        error = content.strip() and _file_error(path, content)
+        if error:
+            problems.setdefault(path, []).append(error.split(': ', 1)[1])
+    return problems
 
 
 def truncated(client) -> int:

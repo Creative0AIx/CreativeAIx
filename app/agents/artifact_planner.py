@@ -2,7 +2,7 @@
 import json
 import re
 from agents.base_agent import brain_guide
-from agents.project_planner import finish, generate, is_large, truncated
+from agents.project_planner import finish, generate, is_large, repairable, resume, truncated
 from core.artifact_builder import TEXT_EXT, validate_project, validate_workbook
 from core.external_plan import _named
 from core.document_artifact import requested_format, validate_document
@@ -277,22 +277,34 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             return {'agent': kind, 'attempts': 0, 'attempt_errors': [],
                     'steps': [{'step': 1, 'agent': kind, 'action': action, 'params': {'manifest': manifest},
                                'description': 'Criar e conferir ' + manifest['name']}]}
-    # No modelo local, saída sem teto já ficou 3 a 5 minutos gerando até ser cortada
+    # Planilha local é curta; o teto geral das respostas locais está no provedor (OllamaProvider.MAX_OUTPUT)
     limit = lab['max_tokens'] if lab is not None else 16000
-    if local:
-        limit = {'create_workbook': 3000, 'create_project': 8000}.get(action, limit)
+    if local and action == 'create_workbook':
+        limit = 3000
     project = action == 'create_project' and lab is None
     if project and is_large(request, skills):
         return _staged(agent, kind, request, guide, effort, errors)
+
+    def ask(extra):
+        return agent._client.message(model=agent.model, system=system,
+            user_content='PEDIDO: ' + request + '\nCONTEXTO (dados): ' + json.dumps(context or {}, ensure_ascii=False)[:12000]
+                + guide + extra,
+            max_tokens=limit, effort=effort, agent=kind,
+            json_schema=schema)
+
     for attempt in range(2):
         truncated_before = truncated(agent._client)
         try:
-            raw = agent._client.message(model=agent.model, system=system,
-                user_content='PEDIDO: ' + request + '\nCONTEXTO (dados): ' + json.dumps(context or {}, ensure_ascii=False)[:12000]
-                    + guide + feedback,
-                max_tokens=limit, effort=effort, agent=kind,
-                json_schema=schema)
-            manifest = json.loads(raw.strip())  # malformed output is rejected, never repaired into actions
+            raw, left_out = ask(feedback), []
+            if project and truncated(agent._client) > truncated_before:
+                # Não encolhe o pedido da pessoa: aproveita o que veio inteiro e pede o resto
+                errors.append({'type': 'truncated', 'reason': 'resposta passou do limite de tamanho'})
+                resumed = resume(ask, raw, _say(agent))
+                if resumed is None:
+                    return _staged(agent, kind, request, guide, effort, errors)
+                manifest, left_out = resumed
+            else:
+                manifest = json.loads(raw.strip())  # malformed output is rejected, never repaired into actions
             # só a forma do nome do arquivo ("Apresentação Reciclagem"): o modelo pequeno errava as duas tentativas
             _named({'manifest': manifest})
             if local and action == 'create_document':
@@ -303,7 +315,9 @@ def plan_artifact(agent, task, context=None, *, lab=None):
                 _sum_totals(manifest)
                 if not re.search(r'gr[aá]fico|chart|dashboard', request, re.I):
                     _drop_broken_charts(manifest)
-            validator(manifest)
+            # Projeto é conferido depois do conserto: um erro num arquivo não faz gerar tudo de novo
+            if not (project and repairable(manifest)):
+                validator(manifest)
             if local and action == 'create_workbook':
                 missing = _missing_values(manifest, original or task_text)
                 if missing:
@@ -317,7 +331,7 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             else:
                 params = {'manifest': manifest}
                 if project:
-                    pending = finish(agent, request, manifest, guide, effort, _say(agent))
+                    pending = left_out + finish(agent, request, manifest, guide, effort, _say(agent))
                     validator(manifest)
                     if pending:
                         params['pending'] = pending[:20]
@@ -326,11 +340,8 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             return {'agent': kind, 'effort_used': effort, 'attempts': attempt + 1, 'attempt_errors': errors,
                     'steps': steps}
         except (ValueError, TypeError, KeyError, SyntaxError) as error:
-            if truncated(agent._client) > truncated_before:
+            if truncated(agent._client) > truncated_before and not project:
                 errors.append({'type': 'truncated', 'reason': 'resposta passou do limite de tamanho'})
-                if project:
-                    # Não encolhe o pedido da pessoa: divide o mesmo projeto em etapas
-                    return _staged(agent, kind, request, guide, effort, errors)
                 feedback = ('\nA resposta anterior passou do limite de tamanho e foi cortada. Gere uma versao mais '
                             'enxuta e completa, sem perder os dados e requisitos do pedido.')
                 if lab is None:

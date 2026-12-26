@@ -214,6 +214,122 @@ class ReferencedFiles(unittest.TestCase):
                          ['site/app.js'])
 
 
+def cut_answer(files: dict, cut: str) -> str:
+    """Resposta interrompida no limite: os arquivos de `files` vieram inteiros e `cut` ficou pela metade."""
+    whole = json.dumps({'name': 'padaria', 'files': [{'path': p, 'content': c} for p, c in files.items()]})
+    return whole[:-2] + ', {"path": "' + cut + '", "content": "body { color: re'
+
+
+class CutClient:
+    """Responde na ordem dada; (texto, True) conta como resposta cortada."""
+
+    def __init__(self, *answers):
+        self.answers, self.metrics, self.calls = list(answers), {'truncated': 0}, []
+
+    def message(self, **kwargs):
+        self.calls.append(kwargs)
+        text, cut = self.answers.pop(0)
+        if cut:
+            self.metrics = {'truncated': self.metrics['truncated'] + 1}
+        return text
+
+
+class CutAnswer(unittest.TestCase):
+    ASK = 'faz um site simples para uma padaria'
+    PAGE = {'index.html': '<link rel="stylesheet" href="style.css">\n<h1>Padaria</h1>\n'}
+
+    def rest(self, path='style.css', content='body { color: brown }\n'):
+        return json.dumps({'name': 'padaria', 'files': [{'path': path, 'content': content}]}), False
+
+    def test_finished_files_are_kept_and_only_the_rest_is_asked(self):
+        client = CutClient((cut_answer(self.PAGE, 'style.css'), True), self.rest())
+        params = plan(client, self.ASK)['steps'][0]['params']
+        self.assertEqual({f['path'] for f in params['manifest']['files']}, {'index.html', 'style.css'})
+        self.assertEqual(params['manifest']['name'], 'padaria')
+        self.assertNotIn('pending', params)
+        self.assertEqual(len(client.calls), 2)                    # sem plano de arquivos nem lotes
+        self.assertNotIn(project_planner.MANIFEST, [c['system'] for c in client.calls])
+        self.assertIn('começando por style.css', client.calls[1]['user_content'])
+        self.assertIn('=== index.html ===', client.calls[1]['user_content'])
+        self.assertIn('PEDIDO: ' + self.ASK, client.calls[1]['user_content'])
+
+    def test_a_file_that_is_cut_twice_more_is_declared(self):
+        again = cut_answer({'sobre.html': '<h1>Sobre</h1>\n'}, 'style.css'), True
+        client = CutClient((cut_answer({'index.html': '<h1>Padaria</h1>\n'}, 'style.css'), True), again, again)
+        params = plan(client, self.ASK)['steps'][0]['params']
+        self.assertEqual(len(client.calls), 3)
+        self.assertEqual({f['path'] for f in params['manifest']['files']}, {'index.html', 'sobre.html'})
+        self.assertEqual(params['pending'], ['style.css: passou do limite de tamanho e não foi entregue'])
+
+    def test_only_whole_and_valid_files_are_recovered(self):
+        answer = cut_answer({'a.py': 'x = 1\n', 'quebrado.py': 'def (:\n', '../fora.py': 'x = 1\n'}, 'b.py')
+        name, files, cut = project_planner.complete_files(answer)
+        self.assertEqual((name, list(files), cut), ('padaria', ['a.py'], 'b.py'))
+        self.assertEqual(project_planner.complete_files('{"name": "x", "files": [{"path": "a'), ('x', {}, ''))
+        self.assertEqual(project_planner.complete_files('nada'), ('', {}, ''))
+        whole = '{"name": "x", "files": [{"path": "a.py", "content": "y = 1"}'
+        self.assertEqual(project_planner.complete_files(whole + ']}')[2], None)      # fechou
+        self.assertEqual(project_planner.complete_files(whole + ', ')[2], '')        # cortada entre dois arquivos
+
+    def test_a_cut_between_two_files_is_not_reported_as_complete(self):
+        between = '{"name": "x", "files": [{"path": "index.html", "content": "<h1>Padaria</h1>"}, ', True
+        client = CutClient(between, between, between)
+        params = plan(client, self.ASK)['steps'][0]['params']
+        self.assertEqual(params['pending'], ['a resposta passou do limite de tamanho: pode faltar arquivo'])
+
+
+class NoRegeneration(unittest.TestCase):
+    """Na medição de 26/12/2026, um erro num arquivo ou um dados.db listado faziam gerar o projeto inteiro de novo."""
+    ASK = 'crie um programa em python para somar gastos'
+
+    def single(self, files):
+        return json.dumps({'name': 'gastos', 'files': [{'path': p, 'content': c} for p, c in files.items()]}), False
+
+    def test_a_data_file_in_the_list_is_dropped_without_asking_again(self):
+        client = CutClient(self.single({'app.py': 'x = 1\n', 'dados.db': ''}))
+        params = plan(client, self.ASK)['steps'][0]['params']
+        self.assertEqual([f['path'] for f in params['manifest']['files']], ['app.py'])
+        self.assertEqual(len(client.calls), 1)
+        self.assertNotIn('pending', params)
+
+    def test_a_syntax_error_rewrites_only_that_file(self):
+        fixed = json.dumps({'files': [{'path': 'app.py', 'content': 'total = 1\n'}]}), False
+        client = CutClient(self.single({'app.py': 'total( = 1\n', 'util.py': 'y = 2\n'}), fixed)
+        params = plan(client, self.ASK)['steps'][0]['params']
+        self.assertEqual({f['path']: f['content'] for f in params['manifest']['files']},
+                         {'app.py': 'total = 1\n', 'util.py': 'y = 2\n'})
+        self.assertEqual([c['system'] for c in client.calls][1:], [project_planner.FILES])
+        self.assertIn('ESCREVA AGORA: app.py', client.calls[1]['user_content'])
+        self.assertNotIn('pending', params)
+
+    def test_the_file_list_of_a_large_project_skips_data_files(self):
+        rows = project_planner.check_manifest({'files': [{'path': 'app.py'}, {'path': 'dados.sqlite'}]})
+        self.assertEqual([r['path'] for r in rows], ['app.py'])
+
+
+class ForgottenImport(unittest.TestCase):
+    """Na medição de 26/12/2026, duas de três falhas eram `import os` e `import sqlite3` esquecidos."""
+
+    def test_the_standard_import_is_added_without_asking_the_model(self):
+        code = ('"""Rotas."""\nfrom __future__ import annotations\n\n'
+                'def base():\n    return sqlite3.connect(os.path.join("dados", "x.db"))\n')
+        client = CutClient((json.dumps({'name': 'vagas', 'files': [{'path': 'routes.py', 'content': code}]}), False))
+        params = plan(client, 'crie um programa em python para vagas')['steps'][0]['params']
+        content = params['manifest']['files'][0]['content']
+        self.assertEqual(content.split('\n')[:4],
+                         ['"""Rotas."""', 'from __future__ import annotations', 'import os', 'import sqlite3'])
+        self.assertNotIn('pending', params)
+        self.assertEqual(len(client.calls), 1)
+
+    def test_a_name_that_needs_another_kind_of_import_is_left_for_the_repair(self):
+        for code in ('print(datetime.now())\n', 'total = os + 1\n', 'print(dados.total)\n', 'x = math.nada(1)\n'):
+            self.assertEqual(project_planner.add_imports(code), code, code)
+
+    def test_the_shebang_stays_first(self):
+        self.assertEqual(project_planner.add_imports('#!/usr/bin/env python3\nprint(sys.argv)\n'),
+                         '#!/usr/bin/env python3\nimport sys\nprint(sys.argv)\n')
+
+
 class Delivery(unittest.TestCase):
     def test_pending_files_make_the_objective_incomplete(self):
         from core.automation_files import FileActions
