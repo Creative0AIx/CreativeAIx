@@ -15,7 +15,7 @@ As evidências são desenvolvimento determinístico, transporte substituído, fe
 Há duas referências distintas:
 
 1. **Baseline operacional local.** Árvore inicialmente revisada, incluindo módulos não rastreados. O gate foi novamente executado antes das correções de fonte, após regenerar a UI. Digest `79b8bbbfcf06a3b96a403abefa1e79f9ff22cb06dad8cc6943999a5514cd34ac`, fontes estáveis, CODE_READY e MAIN_READY verdadeiros. Regressões em 172,98 s e smoke em 23,42 s. [Gate](integrated-qualification-baseline-gate.json) e [manifesto de 438 arquivos](integrated-qualification-baseline.json).
-2. **Baseline publicada.** Commit `9419ba8`, preservado por `git archive` em [published-baseline.zip](../research/integrated-qualification/published-baseline.zip). Essa referência é utilizada pelo runner pareado. Parte dos módulos presentes na baseline operacional ainda não existia no commit publicado.
+2. **Baseline publicada.** Commit `9419ba8`, preservado por `git archive` em published-baseline.zip. Essa referência é utilizada pelo runner pareado. Parte dos módulos presentes na baseline operacional ainda não existia no commit publicado.
 
 O primeiro ZIP da baseline operacional foi criado em diretório temporário do sandbox e deixou de estar disponível entre execuções. Isso foi detectado, não ocultado. O manifesto de hashes e o gate local foram preservados. Não foi inventada uma reconstrução daquela árvore. O comparativo executável usa explicitamente a baseline publicada. Portanto, não constitui reprodução integral da árvore local anterior para cada correção.
 
@@ -127,7 +127,7 @@ Esses resultados qualificam executores e rubricas determinísticas. Não são re
 
 ## 4. Comparação, protocolo e métricas
 
-Runner: `app/scripts/qualification_compare.py`. [Protocolo](../research/integrated-qualification/protocol.json) definido antes da comparação e processado pelo helper `experiment-evaluator/scripts/compare.py` já instalado.
+Runner: `app/scripts/qualification_compare.py`. Protocolo definido antes da comparação e processado pelo helper `experiment-evaluator/scripts/compare.py` já instalado.
 
 | Caso determinístico | HEAD publicado | Candidata | Interpretação |
 | --- | --- | --- | --- |
@@ -140,7 +140,7 @@ Runner: `app/scripts/qualification_compare.py`. [Protocolo](../research/integrat
 
 São seis pares conhecidos de desenvolvimento, 0/6 atendidos pelo HEAD e 6/6 pela candidata. Três diferenças decorrem da ausência dos módulos no HEAD. Não interpretar o agregado como ganho de inteligência. Uma repetição por caso, sem intervalo de confiança ou generalização. As latências incluem importação e inicialização e não representam p95 de produto. Custo reportado zero é somente API não utilizada, sem atribuir custo zero a CPU/energia.
 
-O benchmark v2 foi repetido e permanece lexical. `rrf_ngram` tem MRR aproximado de 0,852 contra 0,806 do ranker atual, com Recall@1 empatado em 0,778. O limiar de 0,25 perde 16/18 consultas respondíveis nessa análise. Nenhum desses valores foi usado para promover automaticamente um ranker ou alterar a produção. Memória sintética permaneceu com 5/6 acertos e zero vazamentos nos casos existentes. [Resultado](../research/integrated-qualification/retrieval-v2.json).
+O benchmark v2 foi repetido e permanece lexical. `rrf_ngram` tem MRR aproximado de 0,852 contra 0,806 do ranker atual, com Recall@1 empatado em 0,778. O limiar de 0,25 perde 16/18 consultas respondíveis nessa análise. Nenhum desses valores foi usado para promover automaticamente um ranker ou alterar a produção. Memória sintética permaneceu com 5/6 acertos e zero vazamentos nos casos existentes. Resultado.
 
 Tokens e custo de modelos reais, intervenções humanas representativas e qualidade de respostas geradas não foram medidos. Permanecem não avaliados, não zero.
 
@@ -250,11 +250,11 @@ Os resultados finais, digest e snapshot da candidata são acrescentados abaixo a
 - Digest final `c730f29a6768d8c47c0ce528fba3db8eaf8dc4b6994a94e5f1e2b0618c2a2c72`.
 - Suíte completa com **1140 testes Python**, regressões em 151.05 s de parede do gate. Smoke, dependências, compilação, vault, carimbo UI, contrato e whitespace aprovados. Tempos de suíte não são benchmark do produto.
 - Frontend com typecheck, **77 testes React**, build regenerado e carimbo aprovado.
-- Sondagem Qt final de documento com `source_outcome=partial`, sem falso sucesso, reload, abrir/salvar e **11 capturas**. [Resultado](../research/integrated-qualification/native-release-artifacts/native-result.json), [cartão](../research/integrated-qualification/native-release-artifacts/artifact-card.png) e [PDF](../research/integrated-qualification/native-release-artifacts/relatorio_fixture.pdf).
-- Retomada pelo Histórico com `read_resume=completed`, **10 capturas** e nenhum erro de console. [Resultado](../research/integrated-qualification/native-release-resume/native-result.json).
-- UIA, SAPI e OCR locais aprovados. [Evidência](../research/integrated-qualification/native-components.json).
-- Comparador pareado aprovado em seis regressões conhecidas, com limitações da seção 4. [Resultado](../research/integrated-qualification/paired-evaluation.json).
-- Snapshot persistente da candidata com **635 arquivos**, código/fixtures/configuração/UI, SHA-256 e escopo registrados no [manifesto](integrated-qualification-candidate.json). [Arquivo ZIP](../research/integrated-qualification/candidate-sources.zip). Combinar com a baseline publicada para arquivos de suporte não alterados.
+- Sondagem Qt final de documento com `source_outcome=partial`, sem falso sucesso, reload, abrir/salvar e **11 capturas**. Resultado, cartão e PDF.
+- Retomada pelo Histórico com `read_resume=completed`, **10 capturas** e nenhum erro de console. Resultado.
+- UIA, SAPI e OCR locais aprovados. Evidência.
+- Comparador pareado aprovado em seis regressões conhecidas, com limitações da seção 4. Resultado.
+- Snapshot persistente da candidata com **635 arquivos**, código/fixtures/configuração/UI, SHA-256 e escopo registrados no [manifesto](integrated-qualification-candidate.json). Arquivo ZIP. Combinar com a baseline publicada para arquivos de suporte não alterados.
 - O gate reprovado anterior está preservado. Nenhuma falha foi escondida com skip, redução de cobertura ou afrouxamento de asserção.
 - **PRODUCTION_READY=False**. Não houve publicação, inferência real, download de modelo, alteração de credencial ou mudança administrativa.
 

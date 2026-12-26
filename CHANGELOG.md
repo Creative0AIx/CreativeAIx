@@ -1,18 +1,37 @@
 # Changelog
 
-## Observatório cognitivo (2026-11-27)
-
-- Organização orgânica 3D, cinco vistas, inspeção de regiões/conexões e replay dos eventos registrados.
-- Telemetria local de memória, contexto, despacho, modelos, ferramentas, verificação e aprendizado; sem execução pelo replay.
-- Correção da contagem de encaminhamentos e respeito à redução de movimento; prova visual isolada e regressões reproduzíveis.
-
 All notable changes to Creative AIx (formerly AI Farm Agent) will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## Observatório cognitivo (2026-11-27)
+
+- Organização orgânica 3D, cinco vistas, inspeção de regiões/conexões e replay dos eventos registrados.
+- Telemetria local de memória, contexto, despacho, modelos, ferramentas, verificação e aprendizado; sem execução pelo replay.
+- Correção da contagem de encaminhamentos e respeito à redução de movimento; prova visual isolada e regressões reproduzíveis.
+
 ## [Unreleased]
+
+### Modelo local na plataforma e projeto pronto para testar
+
+Modo local:
+- "Agentes da plataforma" roda com um modelo local (Ollama), sem API paga; o app liga o Ollama se estiver fechado.
+- Pedidos que deram certo são lembrados e reaproveitados em pedidos parecidos.
+- Pergunta ou ordem é julgada pelo modelo; quando nada foi executado, o app diz isso.
+- "Desfaz" vale para arquivos criados, movidos e copiados.
+- Projeto gerado é conferido (arquivos citados, imports e nomes) e consertado; o que faltar é declarado.
+- Resposta que entra em repetição é cortada na hora, em vez de ir até o teto por vários minutos.
+- Projeto cortado mantém os arquivos prontos e pede só o que falta.
+- Um erro num arquivo, ou um arquivo de dados na lista, não faz mais o projeto inteiro ser gerado de novo.
+- Import de módulo padrão esquecido no código gerado é acrescentado pelo app, sem nova chamada ao modelo.
+
+Repositório:
+- README com o passo a passo para testar sem chave paga; nenhuma chave é obrigatória no `.env`.
+- `iniciar.cmd` instala na primeira vez e abre o app; o README traz o download em ZIP.
+- A evidência bruta de pesquisa (capturas, registros e bancos) saiu do repositório: cerca de 72 MB a menos.
+- A dependência `av` passou para a 18.1.1; a 18.1.0 foi retirada do PyPI por defeito de memória.
 
 ### Mascotes 3D, fundos calculados na placa, Cérebro maior e correções
 

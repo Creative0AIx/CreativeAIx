@@ -11,7 +11,7 @@ Nenhuma chamada paga, nenhum dado pessoal lido, nenhum commit ou push.
 | Baseline antes de qualquer mudança | HEAD, digest `5aa6ae30…`, locks e SHA-256 de 83 arquivos alterados/novos | [entrega-a-baseline.json](entrega-a-baseline.json) |
 | Gate completo, fontes congeladas | CODE_READY e MAIN_READY verdadeiros, `source_unchanged=true`, digest igual ao da baseline, PRODUCTION_READY falso | [entrega-a-p0-gate.json](entrega-a-p0-gate.json) |
 | UI e contratos | 76 testes React, typecheck, build:check, contrato TS, tokens e vault aprovados | saída local da sessão |
-| Sondagem nativa isolada | `completed` no JSON, **mas a captura do cartão mostrava a tela de abertura** | [validação p0](../research/artifact-delivery-validation-p0/) |
+| Sondagem nativa isolada | `completed` no JSON, **mas a captura do cartão mostrava a tela de abertura** | validação p0 |
 
 **Falha real encontrada na evidência.** Depois do reload a tela de abertura cobre o app (que fica `invisible`).
 A sondagem clicava em botões presentes no DOM, mas invisíveis, e fotografava antes de o cartão aparecer.
@@ -21,9 +21,9 @@ primeira repetição sem a checagem de pintura também produziu captura vazia; a
 
 | Rodada | Resultado | Evidência |
 | --- | --- | --- |
-| p0 (critério antigo) | Cartão não visível na captura | [artifact-card.png](../research/artifact-delivery-validation-p0/artifact-card.png) |
-| p0b (visibilidade) | Cartão visível com resposta parcial honesta | [validação p0b](../research/artifact-delivery-validation-p0b/) |
-| entrega-a (visibilidade + pintura) | `completed`, 11 capturas (no repositório ficam só resultado, cartão e PDF), console vazio, cartão "PDF · 13 KB · arquivo conferido" após reload, abrir e salvar cópia conferidos | [validação final](../research/artifact-delivery-validation-entrega-a/) |
+| p0 (critério antigo) | Cartão não visível na captura | artifact-card.png |
+| p0b (visibilidade) | Cartão visível com resposta parcial honesta | validação p0b |
+| entrega-a (visibilidade + pintura) | `completed`, 11 capturas (no repositório ficam só resultado, cartão e PDF), console vazio, cartão "PDF · 13 KB · arquivo conferido" após reload, abrir e salvar cópia conferidos | validação final |
 
 A abertura ainda é interceptada em `QDesktopServices` (nenhum leitor PDF externo é lançado). A conversa restaurada
 após reload foi comprovada; reinício completo do processo não foi exercitado nesta sondagem.

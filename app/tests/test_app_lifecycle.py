@@ -136,7 +136,7 @@ class Closing(unittest.TestCase):
         module._finish(code)
     """)
 
-    def run_driver(self, timeout=60):
+    def run_driver(self, timeout=180):      # normal: 3 a 12 s; numa cópia recém-criada já passou de 60 s
         name = f"creative-aix-close-{os.getpid()}-{time.monotonic_ns()}"
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'driver.py'

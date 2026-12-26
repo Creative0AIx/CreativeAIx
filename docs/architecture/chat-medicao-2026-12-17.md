@@ -146,7 +146,7 @@ são a contabilização da aplicação a partir do uso de tokens, não uma fatur
 obtida no painel do provedor.
 
 Resultados compactos versionáveis estão em
-[`docs/research/chat-responsiveness-2026-12-17`](../research/chat-responsiveness-2026-12-17/summary.json).
+`docs/research/chat-responsiveness-2026-12-17`.
 O diretório contém tentativas, protocolo com hash do harness e resumo de custos.
 Logs, planilhas, históricos e PNGs completos permanecem localmente em
 `app/reports/evals/chat-click-matrix-20261217-native`. As tentativas de calibração

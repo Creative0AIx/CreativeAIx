@@ -30,9 +30,9 @@ Leia primeiro o [guia da arquitetura](overview.md) e o [relatório completo de c
 
 A candidata congelada anterior passou em 1.262 testes Python, 77 testes React, typecheck, build, CODE_READY e MAIN_READY. Chromium real foi testado em perfil descartável com HTML local e bloqueio do tráfego externo da fixture. Qt validou retomada e entrega de artefato. A comparação pareada de recuperação obteve 0/4 na baseline e 4/4 na candidata em casos sintéticos de falha anterior ao efeito, com controle de cancelamento seguro. Esse experimento mede o mecanismo de recuperação em condições controladas.
 
-- [Qualificação local anterior](../research/consolidation-v2/acceptance/qualification.json)
-- [Gate da candidata congelada](../research/consolidation-v2/acceptance/gate.json)
-- [Manifesto de 627 arquivos do snapshot anterior](../research/consolidation-v2/acceptance-sources.json)
+- Qualificação local anterior
+- Gate da candidata congelada
+- Manifesto de 627 arquivos do snapshot anterior
 - [Inventário gerado de agentes e ações](agent-inventory.md)
 
 Os resultados acima pertencem ao digest `2335d93dc6ef69596c10fde0ef12b2dc91b834c527f710e481ab2c7af0b4962e`. O checkout posterior recebeu apenas as verificações focadas indicadas nesta entrega. Rode os gates completos novamente antes de usar a aprovação como evidência da versão atual.

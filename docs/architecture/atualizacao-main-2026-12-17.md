@@ -82,8 +82,8 @@ As correções não tiveram chamadas pagas. Os custos históricos do relatório 
 não foram reinterpretados como saldo confirmado pelo provedor. O teto cumulativo
 de US$ 10 continua aplicável.
 
-Evidências: [pacote da atualização](../research/main-sync-2026-12-17/summary.json)
-e [prova Qt](../research/main-sync-2026-12-17/native-completion/native-result.json).
+Evidências: pacote da atualização
+e prova Qt.
 
 ## Qualidade e pendências reconciliadas
 

@@ -38,7 +38,7 @@ class DocumentDeliveryTests(unittest.TestCase):
 
     def test_pdf_wrapped_hyphens_preserve_source_identity(self):
         from core.document_artifact import read_pdf
-        subtitle = r"C:\Users\oggui\CreativeAIx-check-98f7ff1b-45b0-406e-b908-7b3b40917f78\app\memory\tmpa2_wujg6\source"
+        subtitle = r"C:\Users\pessoa\CreativeAIx-check-98f7ff1b-45b0-406e-b908-7b3b40917f78\app\memory\tmpa2_wujg6\source"
         manifest = {"name": "fontes", "title": "Análise das fontes", "subtitle": subtitle,
                     "blocks": [{"type": "paragraph", "text": "Inventário local."}]}
         result = build_document(manifest, session="teste", run="pdf", root=self.root)

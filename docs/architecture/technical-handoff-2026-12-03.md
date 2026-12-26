@@ -270,11 +270,11 @@ As fixtures do Controller foram ajustadas para representar os metadados de works
 
 ### 8.3 Evidência nativa persistida
 
-Pasta [artifact-delivery-fixture](../research/artifact-delivery-fixture/):
+Pasta artifact-delivery-fixture:
 
-- [native-result.json](../research/artifact-delivery-fixture/native-result.json).
-- [native-first-attempt.json](../research/artifact-delivery-fixture/native-first-attempt.json).
-- [relatorio_fixture.pdf](../research/artifact-delivery-fixture/relatorio_fixture.pdf).
+- native-result.json.
+- native-first-attempt.json.
+- relatorio_fixture.pdf.
 - Capturas PNG e uma renderização da página PDF para inspeção.
 
 O recibo do ensaio aprovado registra PDF de **12.509 bytes** com SHA-256 `b4a4d421e4ff287ed569e3b996a204b5a26ba7f12cbbe7e846de495f03c62c5f`.

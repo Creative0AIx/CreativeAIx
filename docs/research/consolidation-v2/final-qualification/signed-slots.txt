@@ -1,1 +1,0 @@
-Autenticação, adulteração, rollback e sequência validados.

@@ -79,7 +79,7 @@ Os testes de `test_headless.py`, `test_effect_observation.py` e `test_reserved_e
 
 Os gates anteriores em `next-cycle-gate.json` e `integrated-qualification-final-gate.json` ficam preservados. Seus digests diferem; não devem ser apresentados como experimento pareado de desempenho desta candidata. A comparação funcional é específica aos contratos acima, e os tempos de suíte não são latência de produto.
 
-Resultados desta rodada: [qualificação](../research/runtime-completion-2026-12-04/qualification.json) e [gate](../research/runtime-completion-2026-12-04/gate.json). Digest das fontes: `fa2fca7102196f98d2835d9246ff32137f92207af9578f7593642404d758ad94`, estável durante a execução.
+Resultados desta rodada: qualificação e gate. Digest das fontes: `fa2fca7102196f98d2835d9246ff32137f92207af9578f7593642404d758ad94`, estável durante a execução.
 
 | Verificação executada | Resultado | Evidência/limite |
 | --- | --- | --- |

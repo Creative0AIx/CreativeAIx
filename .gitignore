@@ -13,6 +13,10 @@ credentials.json
 secrets.json
 **/api_keys.txt
 **/auth_token*.txt
+# Anotação com a chave no nome do arquivo (já aconteceu): nunca entra
+*sk-proj-*
+*sk-ant-*
+*sk-svcacct-*
 
 # ─── Python ───────────────────────────────────────────────────────
 __pycache__/
@@ -118,6 +122,19 @@ CLAUDE.md
 .cursorrules
 .github/copilot-instructions.md
 docs/prompts/
+
+# Evidência bruta de pesquisa (capturas, registros, bancos, pacotes, PDFs): fica só na máquina de quem mediu.
+# Entram os relatórios, os scripts e o que o código lê.
+docs/research/**
+!docs/research/**/
+!docs/research/**/*.md
+!docs/research/**/*.py
+!docs/research/**/*.sha256
+!docs/research/vault-curation.json
+!docs/research/cognitive-intelligence-2026-12-05/requirements.json
+!docs/research/cognitive-intelligence-2026-12-05/cognitive-objectives.json
+!docs/research/cognitive-intelligence-2026-12-05/baseline.json
+!docs/research/cognitive-intelligence-2026-12-05/frozen-protocol.json
 
 # Cópia descartável extraída da baseline; o ZIP e seu manifesto ficam nas evidências.
 docs/research/cognitive-intelligence-2026-12-05/baseline-runtime/

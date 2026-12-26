@@ -123,7 +123,7 @@ Evidências locais:
   correção sem chamadas de modelo.
 
 O pacote compacto versionável está em
-[`docs/research/chat-live-session-2026-12-17`](../research/chat-live-session-2026-12-17/summary.json),
+`docs/research/chat-live-session-2026-12-17`,
 com dados brutos, dados revisados, orçamento, revalidação, gate e equivalência
 das fontes.
 

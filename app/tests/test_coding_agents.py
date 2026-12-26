@@ -231,7 +231,8 @@ class ExtCodePolicyTests(unittest.TestCase):
         self.assertEqual(sub["agent"], "EXTCODE")
         self.assertEqual(sub["params"]["tool"], "claude")
         self.assertEqual(os.path.normcase(sub["params"]["folder"]), os.path.normcase(self.folder))
-        self.assertNotIn("claude", sub["params"]["prompt"].lower())
+        # a pasta fica de fora: quem clonar o projeto num caminho com "claude" nao pode reprovar aqui
+        self.assertNotIn("claude", sub["params"]["prompt"].lower().replace(self.folder.lower(), ""))
         self.assertIn("readme", sub["params"]["prompt"])
         ask = extcode_plan("cria um readme com o codex", SimpleNamespace(code=None, folder=None))
         self.assertTrue(ask["needs_clarification"])

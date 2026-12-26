@@ -287,9 +287,8 @@ Na janela, com o app reaberto: a pergunta sobre a tela respondeu sem agir (21 s)
 só explicou (7 s), a pergunta sobre o arquivo leu e explicou (3 s) e a capa da apresentação saiu sem repetir o
 pedido. A trava do `claude` em caminho foi conferida só no controlador.
 
-Limites: envio de mensagem não testado. Na resposta sobre a tela o modelo local disse ver o Edge com a
-Netflix, sem haver janela do Edge aberta (havia a do Riot Client): o que ele descreve de uma captura precisa ser
-conferido.
+Limites: envio de mensagem não testado. Na resposta sobre a tela o modelo local descreveu uma janela que não
+estava aberta: o que ele diz de uma captura precisa ser conferido.
 
 ### Pendências fechadas (2026-12-26, terceira rodada)
 
@@ -343,15 +342,60 @@ teto, o projeto é refeito em etapas. Um conversor levou 203 s e um site simples
 geração 50, carga fria perto de 30 s. O Qwen3.5 não reaproveita o que já leu entre pedidos diferentes; encurtar o
 que ele escreve e carregar antes é o que reduz a espera.
 
+## Demora da geração de código (2026-12-26, quarta rodada)
+
+Oito pedidos, três vezes cada, com o `qwen3.5:4b-q4_K_M` real e executor simulado. "Certa" é projeto com código, sem
+pendência declarada.
+
+| 24 gerações | Antes (`8b678e4`) | Com retomada e corte de linha repetida |
+| --- | --- | --- |
+| Certas | 23 | 23 |
+| Mediana | 54 s | 59 s |
+| Média | 59 s | 73 s |
+| Pior | 110 s | 211 s |
+| Respostas em repetição | 0 | 4 |
+
+**Esta comparação não mostra ganho geral.** Os pedidos ao modelo são os mesmos dos dois lados, então a repetição é
+sorteio do modelo; e na segunda rodada outro programa rodava testes na máquina. O que se demonstra, caso a caso:
+
+| Mudança | Efeito medido |
+| --- | --- |
+| Corte de bloco repetido (ciclos de 2.083 e 4.742 caracteres, que iam até o teto) | Reaplicado nas respostas gravadas: terminam 63% e 38% antes, perto de 105 s e 65 s |
+| Projeto cortado no teto mantém os arquivos prontos | Um caso: 28 s para o que faltava, em vez de gerar tudo de novo |
+| `import` de módulo padrão esquecido é acrescentado pelo app | Resolve 2 das 3 falhas vistas nas medições, sem chamar o modelo |
+
+Sem alarme falso em 1.500 textos do repositório e em 113 respostas reais; o acréscimo de `import` não mudou nenhum
+dos 550 arquivos Python do repositório. Com o corte de linha repetida (antes das duas últimas linhas da tabela), sete
+pedidos a mais: 6 certos, e o sétimo declarou os dois `import` que agora são acrescentados.
+
+Continuam: repetição que varia as palavras vai até o teto de 8.000 tokens (perto de 3 min), e um laço no primeiro
+arquivo ainda refaz o projeto em etapas.
+
+## Publicação na main (2026-12-26)
+
+- **Saiu do repositório:** 603 arquivos de evidência bruta de `docs/research` (capturas, registros, bancos e
+  pacotes), cerca de 72 MB, que traziam caminhos do computador onde foram gerados. Continuam no histórico do git.
+- **Varredura** dos arquivos versionados: chaves, CPF, CNPJ e telefones que aparecem são fictícios, de teste. Um
+  caminho com o nome de usuário do Windows num teste foi trocado. O CI passou a recusar arquivo com chave de API no
+  nome.
+- **Instalação a partir de um clone:** as dependências travadas do Python instalaram (`pip check` ok). A versão
+  `av==18.1.0` tinha sido retirada do PyPI por defeito de memória e foi trocada pela 18.1.1. Interface: `npm ci` e
+  `npm audit` sem vulnerabilidades.
+- **Download e uso:** `iniciar.cmd` instala na primeira vez e abre o app; o README aponta o ZIP da `main`. Testado
+  com o pacote extraído numa pasta limpa: instalação em 63 s (com os pacotes já em cache neste computador) e app
+  aberto fora da tela, com todas as telas capturadas. Não testado num computador sem Python, sem Ollama ou sem o
+  modelo.
+
 ## Verificações
 
-- Suíte de release em 2026-12-26, depois da terceira rodada: as 10 verificações passaram (`CODE_READY True`), com
-  2.211 testes. Depois dela mudou só a documentação.
-- As duas execuções anteriores do mesmo dia reprovaram: uma linha em branco sobrando, um teste novo cujo servidor
-  falso fechava a conexão cedo demais (defeito do teste) e testes que falham sob carga na pasta do OneDrive. Um
-  deles, `test_same_project`, ganhou uma nova tentativa ao renomear a pasta.
-- `MAIN_READY False`: 3 conjuntos exigem PowerShell 7.4, ausente neste computador, e ficam como não
-  provados.
+- Suíte de release sobre o conteúdo publicado (2026-12-26): as 10 verificações passaram (`CODE_READY True`), com
+  2.225 testes e 6 pulados. Depois dela mudou só este relatório.
+- `MAIN_READY False` neste computador: 3 conjuntos exigem PowerShell 7.4 e ficam como não provados; o CI do GitHub
+  os roda.
+- Rode a suíte numa pasta fora de `AppData`: o app recusa ler e gravar documentos lá, e dezenas de testes reprovam
+  por isso.
+- Testes que dependiam da pasta ou da pressa: um reprovava com `claude` no caminho do clone; o que fecha a janela do
+  app passou de 60 s numa cópia recém-criada (o normal são 3 a 12 s) e ganhou 180 s de limite.
 
 ## Em aberto
 
@@ -364,13 +408,11 @@ que ele escreve e carregar antes é o que reduz a espera.
 5. No GitHub, a auditoria do Pillow segue vermelha até sair a versão 13.1.0.
 6. Decisão pendente: o app executar o projeto gerado, num ambiente isolado, antes de dizer que está pronto. Hoje
    existe só o teste opcional de `unittest` em contêiner, sem bibliotecas como o Flask.
-7. Cauda longa na geração de projeto local: pedir uma segunda resposta única antes de dividir em etapas (não
-   testado).
+7. Cauda longa na geração de projeto local: diminuiu, não sumiu (ver "Demora da geração de código").
 
 ## Estado do repositório
 
-- Ramo `desenvolvimento`. O commit `8efbd8e` guarda as duas primeiras rodadas; a terceira está no commit seguinte,
-  que inclui este relatório. Nada foi enviado nem mesclado.
-- O que mudou desde o começo do trabalho está contra `refs/backup/pre-sessao-2026-12-24`.
-- Instalado neste computador: Ollama 0.40.26 (inicia com o Windows), `qwen3.5:4b-q4_K_M` e
-  `qwen3.5:2b-q4_K_M`.
+- Este relatório foi publicado na `main` junto com o código que descreve.
+- A evolução das ferramentas dos agentes, feita em paralelo, segue à parte no ramo `desenvolvimento-Agents` e não
+  está nesta publicação.
+- Usado nas medições: Ollama 0.40.26, `qwen3.5:4b-q4_K_M` e `qwen3.5:2b-q4_K_M`, numa RTX 3050 de 6 GB.

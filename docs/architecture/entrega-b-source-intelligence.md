@@ -33,7 +33,7 @@ local real ou transporte simulado; não houve inferência real.
 | Repositório sintético com 14 fontes e limite 5 | Recusado | Relatório parcial: 5 lidos, 9 não lidos listados |
 | Pedido "analise … e gere um Word" | DOCX inexistente para análise | DOCX verificado, Outcome parcial |
 | Modelo afirma não ter acesso a arquivos | Texto aceito | Texto descartado, ferramenta real usada |
-| Sondagem nativa (app Qt, perfil sintético) | `relatorio_fontes.pdf` de inventário (13 KB) | `analise_fontes.pdf` (20 KB), cartão "arquivo conferido" após reload, resposta com cobertura — [evidência](../research/artifact-delivery-validation-entrega-b/) |
+| Sondagem nativa (app Qt, perfil sintético) | `relatorio_fontes.pdf` de inventário (13 KB) | `analise_fontes.pdf` (20 KB), cartão "arquivo conferido" após reload, resposta com cobertura — evidência |
 
 ## 4. Verificação
 

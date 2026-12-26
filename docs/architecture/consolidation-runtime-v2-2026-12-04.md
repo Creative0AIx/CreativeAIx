@@ -228,7 +228,7 @@ Os resultados finais, contagem, digest e snapshot aprovado são registrados no f
 
 ## 17. Fechamento verificado
 
-Evidências de aceitação: [qualificação local](../research/consolidation-v2/acceptance/qualification.json), [gate de engenharia](../research/consolidation-v2/acceptance/gate.json) e [resumo](../research/consolidation-v2/completion-summary.json).
+Evidências de aceitação: qualificação local, gate de engenharia e resumo.
 
 | Verificação | Resultado observado |
 | --- | --- |
@@ -248,7 +248,7 @@ Evidências de aceitação: [qualificação local](../research/consolidation-v2/
 
 Digest do gate, definição 2: `2335d93dc6ef69596c10fde0ef12b2dc91b834c527f710e481ab2c7af0b4962e`.
 
-Fontes aprovadas preservadas em [acceptance-sources.zip](../research/consolidation-v2/acceptance-sources.zip), com [627 hashes de arquivos](../research/consolidation-v2/acceptance-sources.json). Todos foram reconferidos após o gate e permanecem iguais. Esse é o snapshot de fechamento; os snapshots intermediários não são a entrega final. O build versionado é verificado separadamente pelo carimbo, não incluído nesse ZIP de fontes.
+Fontes aprovadas preservadas em acceptance-sources.zip, com 627 hashes de arquivos. Todos foram reconferidos após o gate e permanecem iguais. Esse é o snapshot de fechamento; os snapshots intermediários não são a entrega final. O build versionado é verificado separadamente pelo carimbo, não incluído nesse ZIP de fontes.
 
 A captura `acceptance/native-artifacts/artifact-card.png` foi inspecionada visualmente: identidade preservada e cartão do PDF utilizável. A sonda intercepta a abertura externa para conferir o alvo; não afirma ter testado um visualizador PDF pessoal.
 
