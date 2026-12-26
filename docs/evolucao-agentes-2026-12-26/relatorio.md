@@ -150,3 +150,31 @@ As medidas de tempo dessa frente estão nos documentos que ela publicou, não ne
 - "acrescente a linha Internet; 99,90 na planilha `<caminho>`"
 - "próxima música", "pausa a música"
 - "quanto espaço tenho no computador?"
+
+## Verificações
+
+- Portão de release numa cópia limpa do commit `ad75f3f`: 2.245 testes passam (6 pulados), assim como compilação,
+  smoke, cofre de notas e interface (`CODE_READY` verdadeiro).
+- `MAIN_READY` fica falso neste computador porque três conjuntos de teste de distribuição exigem PowerShell 7.4.
+- 20 testes novos em `app/tests/test_agent_evolution.py`. Nenhum chama modelo, e os de arquivo só usam pastas
+  temporárias.
+
+## O que não foi verificado
+
+- Nada disto foi usado na janela do app nem com o modelo local. Falta confirmar que o modelo escolhe as ferramentas
+  novas a partir de frases naturais.
+- A conversa ganhou uma ferramenta e o catálogo de capacidades, uma linha: o prompt do modelo local ficou um pouco
+  maior, e o efeito no tempo não foi medido.
+- A CI do GitHub não roda no envio deste ramo; roda quando houver um pull request.
+
+## Como experimentar e mesclar
+
+Para testar antes de mesclar, troque de ramo e reabra o app:
+
+```powershell
+git switch desenvolvimento-Agents
+```
+
+Para mesclar, abra um pull request:
+<https://github.com/Creative0AIx/CreativeAIx/compare/main...desenvolvimento-Agents>. A CI roda nele. Ao chegar à
+`main`, os itens novos do CHANGELOG são publicados automaticamente no Discord da comunidade.
