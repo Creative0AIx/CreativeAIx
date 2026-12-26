@@ -26,7 +26,7 @@ describe("mascotes 3D gerados por código", () => {
         }
       }
     }
-  });
+  }, 30_000);      // gera todas as opções: 6 s na máquina do CI, acima do limite padrão de 5 s
 
   it("os personagens das referências têm os objetos de cada um", () => {
     expect([...names(CHARACTERS.MAESTRO)]).toEqual(expect.arrayContaining(["aba", "copa", "lente", "aro", "cursor", "assinatura"]));

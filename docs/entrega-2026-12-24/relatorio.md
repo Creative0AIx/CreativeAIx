@@ -390,8 +390,9 @@ arquivo ainda refaz o projeto em etapas.
 
 - Suíte de release sobre o conteúdo publicado (2026-12-26): as 10 verificações passaram (`CODE_READY True`), com
   2.225 testes e 6 pulados. Depois dela mudou só este relatório.
-- `MAIN_READY False` neste computador: 3 conjuntos exigem PowerShell 7.4 e ficam como não provados; o CI do GitHub
-  os roda.
+- `MAIN_READY False` neste computador: 3 conjuntos exigem PowerShell 7.4 e ficam como não provados. No CI do GitHub,
+  sobre `3b91218`, a suíte completa deu `MAIN_READY True`. Falharam ali a auditoria do Pillow e um teste da interface
+  que passou do limite de 5 s (o das malhas dos mascotes), que ganhou 30 s.
 - Rode a suíte numa pasta fora de `AppData`: o app recusa ler e gravar documentos lá, e dezenas de testes reprovam
   por isso.
 - Testes que dependiam da pasta ou da pressa: um reprovava com `claude` no caminho do clone; o que fecha a janela do
