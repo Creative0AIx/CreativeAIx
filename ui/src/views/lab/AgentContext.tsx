@@ -152,7 +152,7 @@ export function AgentContext({ agent, memory, onSaved, onDirty }: { agent: strin
             disabled={!memory.writable}
             onChange={(e) => setExtra(e.target.value)}
             rows={6}
-            placeholder={"Ex.: Minhas planilhas ficam em Documentos/Financeiro.\nRelatórios mensais fecham no dia 5."}
+            placeholder={"Ex.: Meus contratos ficam em Documentos/Trabalho.\nRelatórios mensais fecham no dia 5."}
             className="mt-3 w-full select-text resize-y rounded-r3 border border-hairline bg-surface p-3.5 text-md leading-relaxed text-fg outline-none placeholder:text-fg-subtle focus:border-accent/45"
           />
           <p className="mt-1.5 text-right text-xs tabular-nums text-fg-muted">

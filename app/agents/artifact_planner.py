@@ -1,7 +1,10 @@
 """One model call proposes data. Deterministic builders own all filesystem effects."""
 import json
+import re
 from agents.base_agent import brain_guide
+from agents.project_planner import generate, is_large, truncated
 from core.artifact_builder import TEXT_EXT, validate_project, validate_workbook
+from core.external_plan import _named
 from core.document_artifact import requested_format, validate_document
 
 
@@ -69,12 +72,136 @@ Use os dados fornecidos pelo usuario. Identifique dados de exemplo como exemplos
 O sistema confere celulas e graficos, mas nao calcula formulas. JSON puro.'''
 
 
-def _truncated(client) -> int:
-    """Quantas respostas o cliente ja cortou no limite de tokens (sem o contador, 0)."""
-    try:
-        return int((client.metrics or {}).get('truncated', 0))
-    except (AttributeError, TypeError, ValueError):
-        return 0
+def _drop_broken_charts(manifest) -> None:
+    """Gráfico que ninguém pediu e aponta coluna inexistente sai; a planilha não cai por um enfeite."""
+    for sheet in manifest.get('sheets') or [] if isinstance(manifest, dict) else []:
+        if not isinstance(sheet, dict) or not isinstance(sheet.get('charts'), list):
+            continue
+        width = min((len(row) for row in sheet.get('rows') or [] if isinstance(row, list)), default=0)
+        sheet['charts'] = [chart for chart in sheet['charts'] if isinstance(chart, dict)
+                           and type(chart.get('column')) is int and 2 <= chart['column'] <= width]
+
+
+def _sum_totals(manifest) -> None:
+    """Total escrito como número vira fórmula: o modelo pequeno somou 1300 + 300 + 850 = 1450."""
+    number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool)
+    for sheet in manifest.get('sheets') or [] if isinstance(manifest, dict) else []:
+        rows = sheet.get('rows') if isinstance(sheet, dict) else None
+        if not (isinstance(rows, list) and len(rows) >= 3 and all(isinstance(row, list) and row for row in rows)):
+            continue
+        last = rows[-1]
+        if str(last[0]).strip().casefold() not in ('total', 'total geral', 'soma'):
+            continue
+        for column in range(1, min(len(last), 26)):
+            above = [row[column] for row in rows[1:-1] if column < len(row)]
+            if number(last[column]) and len(above) == len(rows) - 2 and all(map(number, above)):
+                letter = chr(ord('A') + column)
+                last[column] = f'=SUM({letter}2:{letter}{len(rows) - 1})'
+
+
+_SLIDES = re.compile(r'\b(\d{1,2})\s+(?:slides?|l[âa]minas?)\b', re.I)
+
+
+def _drop_invented_sources(manifest, said: str) -> None:
+    """Sem nenhum endereço no pedido nem no contexto, a referência do modelo pequeno é inventada (saiu
+    "relatórios globais (2023)" e um "[2]" solto no texto)."""
+    if not isinstance(manifest, dict) or 'http' in said:
+        return
+    if 'references' in manifest:
+        manifest['references'] = []
+    for block in manifest.get('blocks') or []:
+        if not isinstance(block, dict):
+            continue
+        if isinstance(block.get('text'), str):
+            block['text'] = re.sub(r'\s*\[\d{1,2}\]', '', block['text'])
+        if isinstance(block.get('items'), list):
+            block['items'] = [re.sub(r'\s*\[\d{1,2}\]', '', x) if isinstance(x, str) else x for x in block['items']]
+
+
+def _fit_slides(manifest, total: int, retry: bool) -> None:
+    """A conta dos slides é do app: seção que sobra sai; faltando, o modelo tenta uma vez mais."""
+    blocks = manifest.get('blocks') if isinstance(manifest, dict) else None
+    sections = [i for i, b in enumerate(blocks or [])
+                if isinstance(b, dict) and b.get('type') == 'heading' and b.get('level', 1) in (1, 2)]
+    if re.search(r'\bslides?\b', str(manifest.get('subtitle') or '') if blocks is not None else '', re.I):
+        manifest['subtitle'] = ''          # a capa repetia o pedido: "Apresentação em 5 slides"
+    if len(sections) >= total:
+        manifest['blocks'] = blocks[:sections[total - 1]]
+    elif len(sections) < total - 1 and retry:
+        raise ValueError(f'O pedido é de {total} slides: faça exatamente {total - 1} blocos heading de level 1.')
+
+
+# Valor ditado em lista: "aluguel 1500, luz 230 e internet 120" (o número fecha o item)
+_DICTATED = re.compile(r'([A-Za-zÀ-ÿ]{2,})\s*:?\s+(?:R\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?)'
+                       r'(?=\s*(?:,(?!\d)|;|\.(?!\d)|$|\be\b))')
+
+
+def _missing_values(manifest, said: str) -> list:
+    """Itens ditados pela pessoa que não estão em nenhuma célula. O modelo pequeno já entregou a planilha vazia."""
+    cells = set()
+    for sheet in manifest.get('sheets') or []:
+        for row in sheet.get('rows') or []:
+            for value in row:
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    cells.add(float(value))
+    return [f'{label} {number}' for label, number in dictated_items(said)
+            if _number(number) not in cells]
+
+
+# Palavras que antecedem um número que não é item de lista ("para 2026", "de 2025", "dia 10")
+_NOT_ITEMS = {'para', 'de', 'do', 'da', 'em', 'no', 'na', 'ano', 'anos', 'dia', 'dias', 'ate', 'até', 'com', 'por',
+              'e', 'os', 'as', 'um', 'uma', 'mes', 'mês', 'semana', 'versão', 'versao'}
+
+
+def _number(text: str) -> float:
+    return float(text.replace('.', '').replace(',', '.'))
+
+
+def dictated_items(said: str) -> list:
+    """Itens ditados em lista ("aluguel 1500, luz 230"). Um número solto não é lista: exige pelo menos dois."""
+    pairs = [(label, number) for label, number in _DICTATED.findall(said) if label.lower() not in _NOT_ITEMS]
+    return pairs if len(pairs) >= 2 else []
+
+
+_LIST_HEAD = re.compile(r'(?::|\bcom\b)\s*', re.I)
+_ITEM = re.compile(r'^(?P<label>[^\d:]{2,60}?)\s*:?\s+(?:R\$\s*)?(?P<number>\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?)'
+                   r'(?:\s*(?:reais|unidades?|horas?|h))?$', re.I)
+_SUM_ASKED = re.compile(r'\b(?:soma\w*|total\w*|somat[óo]ri\w*)\b', re.I)
+_CHART_ASKED = re.compile(r'gr[aá]fico|chart|dashboard', re.I)
+_NOT_TOPIC = {'faz', 'faça', 'faca', 'cria', 'crie', 'monta', 'monte', 'gera', 'gere', 'quero', 'preciso', 'pode', 'pra',
+              'para', 'mim', 'uma', 'um', 'planilha', 'tabela', 'excel', 'controlar', 'no', 'na', 'em', 'me', 'minha',
+              'minhas', 'meu', 'meus', 'de', 'do', 'da', 'das', 'dos', 'com', 'o', 'a', 'as', 'os', 'por', 'favor'}
+
+
+def dictated_workbook(said: str):
+    """Lista ditada inteira no pedido ("...: água 90, gás 120 e feira 800") vira planilha sem modelo: os dados já
+    estão ali e a soma é fórmula. Qualquer trecho que não seja item devolve None e o modelo decide."""
+    said = ' '.join(str(said or '').split()).rstrip(' .!?')
+    for head in _LIST_HEAD.finditer(said):
+        items = []
+        for chunk in re.split(r',(?!\d)|;|\s+e\s+', said[head.end():]):
+            chunk = chunk.strip()
+            if not chunk or items and not re.search(r'\d', chunk) and (_SUM_ASKED.search(chunk) or _CHART_ASKED.search(chunk)):
+                continue                       # "com a soma", "total no final", "e um gráfico"
+            item = _ITEM.match(chunk)
+            if not item:
+                items = []
+                break
+            items.append((item['label'].strip(), _number(item['number'])))
+        if len(items) >= 2:
+            break
+    else:
+        return None
+    from core.external_plan import safe_name
+    topic = [word for word in re.findall(r'[\wÀ-ÿ]+', said[:head.start()].lower()) if word not in _NOT_TOPIC]
+    name = safe_name(' '.join(topic[:4]) or 'planilha')
+    rows = [['Item', 'Valor']] + [[label[:1].upper() + label[1:], int(value) if value.is_integer() else value]
+                                  for label, value in items]
+    if _SUM_ASKED.search(said):
+        rows.append(['Total', f'=SUM(B2:B{len(items) + 1})'])
+    sheet = {'title': 'Dados', 'rows': rows,
+             'charts': [{'type': 'bar', 'column': 2}] if _CHART_ASKED.search(said) else []}
+    return {'name': name, 'sheets': [sheet]}
 
 
 def plan_artifact(agent, task, context=None, *, lab=None):
@@ -118,6 +245,7 @@ def plan_artifact(agent, task, context=None, *, lab=None):
         procedure = procedure_guidance(kind)
         if procedure:
             system += '\n\n' + procedure
+    skills = {}
     if kind == 'CODE' and lab is None:
         from agents.code_skills import analyze
         skills = analyze(task_text)
@@ -132,18 +260,52 @@ def plan_artifact(agent, task, context=None, *, lab=None):
     if original.strip() and original.strip() != task_text.strip():
         request += ('\nPEDIDO COMPLETO DA PESSOA (use os dados e requisitos daqui; entregue só a parte do PEDIDO): '
                     + original.strip()[:12000])
+    slides = _SLIDES.search(request) if 'pptx' in formats_of(document_format) else None
+    if slides:
+        total = max(2, int(slides[1]))
+        request += (f'\nTAMANHO: o slide de capa é montado pelo app com o title; não crie bloco de capa. Em blocks faça '
+                    f'exatamente {total - 1} blocos heading de level 1, '
+                    'cada um seguido de uma lista com 3 a 5 itens curtos. Sem parágrafos longos, tabelas ou referências.')
     feedback = ''
     errors = []
+    from core.ai_client import local_brain
+    local = local_brain() if lab is None else ''
+    if local and action == 'create_workbook':
+        manifest = dictated_workbook(original or task_text)
+        if manifest:
+            validator(manifest)
+            return {'agent': kind, 'attempts': 0, 'attempt_errors': [],
+                    'steps': [{'step': 1, 'agent': kind, 'action': action, 'params': {'manifest': manifest},
+                               'description': 'Criar e conferir ' + manifest['name']}]}
+    # No modelo local, planilha sem teto de saída ficou 3 minutos gerando até ser cortada
+    limit = lab['max_tokens'] if lab is not None else 3000 if local and action == 'create_workbook' else 16000
+    project = action == 'create_project' and lab is None
+    if project and is_large(request, skills):
+        return _staged(agent, kind, request, guide, effort, errors)
     for attempt in range(2):
-        truncated_before = _truncated(agent._client)
+        truncated_before = truncated(agent._client)
         try:
             raw = agent._client.message(model=agent.model, system=system,
                 user_content='PEDIDO: ' + request + '\nCONTEXTO (dados): ' + json.dumps(context or {}, ensure_ascii=False)[:12000]
                     + guide + feedback,
-                max_tokens=16000 if lab is None else lab['max_tokens'], effort=effort, agent=kind,
+                max_tokens=limit, effort=effort, agent=kind,
                 json_schema=schema)
             manifest = json.loads(raw.strip())  # malformed output is rejected, never repaired into actions
+            # só a forma do nome do arquivo ("Apresentação Reciclagem"): o modelo pequeno errava as duas tentativas
+            _named({'manifest': manifest})
+            if local and action == 'create_document':
+                _drop_invented_sources(manifest, request + json.dumps(context or {}, ensure_ascii=False))
+                if slides:
+                    _fit_slides(manifest, total, retry=attempt == 0)
+            if action == 'create_workbook':
+                _sum_totals(manifest)
+                if not re.search(r'gr[aá]fico|chart|dashboard', request, re.I):
+                    _drop_broken_charts(manifest)
             validator(manifest)
+            if local and action == 'create_workbook':
+                missing = _missing_values(manifest, original or task_text)
+                if missing:
+                    raise ValueError('Faltam na planilha estes itens do pedido, uma linha para cada: ' + '; '.join(missing))
             if action == 'create_document':
                 # Um manifesto, um arquivo conferido por formato pedido ("PDF e Word" = dois passos)
                 steps = [{'step': n, 'agent': kind, 'action': action,
@@ -156,10 +318,13 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             return {'agent': kind, 'effort_used': effort, 'attempts': attempt + 1, 'attempt_errors': errors,
                     'steps': steps}
         except (ValueError, TypeError, KeyError, SyntaxError) as error:
-            if _truncated(agent._client) > truncated_before:
+            if truncated(agent._client) > truncated_before:
                 errors.append({'type': 'truncated', 'reason': 'resposta passou do limite de tamanho'})
+                if project:
+                    # Não encolhe o pedido da pessoa: divide o mesmo projeto em etapas
+                    return _staged(agent, kind, request, guide, effort, errors)
                 feedback = ('\nA resposta anterior passou do limite de tamanho e foi cortada. Gere uma versao mais '
-                            'enxuta e completa: no maximo 4 arquivos, CSS e JavaScript curtos, sem comentarios longos.')
+                            'enxuta e completa, sem perder os dados e requisitos do pedido.')
                 if lab is None:
                     effort = 'low'
                 continue
@@ -172,5 +337,35 @@ def plan_artifact(agent, task, context=None, *, lab=None):
                     'error': 'Falha ao gerar artefato: ' + api_error_reason(error)}
     if errors and errors[-1].get('type') == 'truncated':
         return {'agent': kind, 'steps': [], 'attempt_errors': errors,
-                'error': 'O projeto pedido ficou grande demais para gerar de uma vez. Peça uma versão menor ou por partes.'}
+                'error': 'A resposta passou do limite de tamanho nas duas tentativas e nada foi gravado.'}
     return {'agent': kind, 'steps': [], 'attempt_errors': errors, 'error': feedback.strip()}
+
+
+def _staged(agent, kind, request, guide, effort, errors):
+    """Projeto em etapas (agents/project_planner.py): um passo só de gravação, com o que ficou pendente declarado."""
+
+    def say(message):
+        progress = getattr(agent, 'progress', None)
+        if callable(progress):
+            progress(message)
+
+    try:
+        result = generate(agent, request, guide, effort, say)
+    except (ValueError, TypeError, KeyError, SyntaxError) as error:
+        errors.append({'type': type(error).__name__, 'reason': str(error)[:300]})
+        return {'agent': kind, 'steps': [], 'attempt_errors': errors,
+                'error': 'Não consegui gerar o projeto mesmo dividindo em etapas: ' + str(error)[:300]}
+    except Exception as error:
+        from core.ai_client import api_error_reason
+        errors.append({'type': type(error).__name__, 'status_code': getattr(error, 'status_code', None)})
+        return {'agent': kind, 'steps': [], 'attempt_errors': errors,
+                'error': 'Falha ao gerar o projeto: ' + api_error_reason(error)}
+    manifest = result['manifest']
+    params = {'manifest': manifest}
+    pending = result['pending'] + result['notes']
+    if pending:
+        params['pending'] = pending[:20]
+    step = {'step': 1, 'agent': kind, 'action': 'create_project', 'params': params,
+            'description': f'Criar e conferir {manifest["name"]} ({len(manifest["files"])} de {result["planned"]} arquivos)'}
+    return {'agent': kind, 'effort_used': effort, 'attempts': 1, 'attempt_errors': errors, 'staged': True,
+            'steps': [step]}

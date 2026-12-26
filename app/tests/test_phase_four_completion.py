@@ -5,7 +5,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, MagicMock
 
 import httpx
 
@@ -83,9 +83,9 @@ class LocalProviderTests(unittest.TestCase):
 
 class ContextTests(unittest.TestCase):
     def test_on_demand_retrieval_blocks_web_after_reading_old_turn(self):
-        from agents.chat_agent import ChatAgent, RECALL
+        from agents.chat_agent import ChatAgent, RECALL, RECENT_TURNS
         turns = [SimpleNamespace(said="Anotação de teste", reply="proveniência sintética")]
-        turns += [SimpleNamespace(said=f"Outro tema {i}", reply="Ok") for i in range(5)]
+        turns += [SimpleNamespace(said=f"Outro tema {i}", reply="Ok") for i in range(RECENT_TURNS + 2)]
         lookup = SimpleNamespace(type="tool_use", id="lookup", name=RECALL, input={"consulta": "obsidian"})
         cfg = Mock(get_model=Mock(return_value="claude-sonnet-5"), get_effort=Mock(return_value=None))
         cfg.get.side_effect = lambda key, default=None: {"chat.context_hybrid": True}.get(key, default)
@@ -156,7 +156,7 @@ class ContextTests(unittest.TestCase):
         turns += [SimpleNamespace(said=f"Outro tema {i}", reply="Ok") for i in range(15)]
         note = {"source": "00 Maestro/Verba.md", "title": "Verba", "excerpt": "verba fiscal anual", "sha256": "0",
                 "layer": "base", "memory_kind": "semantica"}
-        brain = Mock(find_references=Mock(return_value=[]), knowledge_packet=Mock(return_value=KnowledgePacket((note,), ())))
+        brain = MagicMock(find_references=Mock(return_value=[]), knowledge_packet=Mock(return_value=KnowledgePacket((note,), ())))
         cfg = Mock(get_model=Mock(return_value="claude-sonnet-5"), get_effort=Mock(return_value=None))
         client = Mock(converse=Mock(return_value=SimpleNamespace(content=[], stop_reason="end_turn")))
         # (limite, contagens de tokens, conhecimento fica, conversa fica): compacta o genérico antes da conversa

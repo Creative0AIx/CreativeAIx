@@ -267,6 +267,70 @@ def models_blocked() -> bool:
     return bool(getattr(_scope, "models_blocked", False))
 
 
+_follow_selector = False
+# Modelo de API escolhido para o pedido em andamento; o contexto acompanha a thread da resposta
+_forced: ContextVar[str] = ContextVar("modelo_escolhido", default="")
+
+
+def api_task_cap(config) -> float:
+    """Teto do pedido em modo API, em US$. Sem preço cadastrado não há teto (o orçamento recusaria o modelo)."""
+    model = _forced.get()
+    if not model or not any(model == key or model.startswith(key + "-") for key in MODEL_PRICING):
+        return 0.0
+    return float(config.get("chat.api_task_cap_usd", 0) or 0)
+
+
+def follow_selector(on: bool = True) -> None:
+    """O app liga isto ao abrir: sem modelo de API marcado no chat, quem pensa é o modelo local, em qualquer
+    thread. Testes e scripts escolhem o modelo por conta própria e ficam de fora."""
+    global _follow_selector
+    _follow_selector = bool(on)
+
+
+def following_selector() -> bool:
+    """True no app aberto (ou em quem ligou a regra): é quando há o que aprender de verdade."""
+    return _follow_selector
+
+
+@contextmanager
+def own_model():
+    """Trabalho que a pessoa configurou com modelo e orçamento próprios (Lab): o seletor do chat não troca."""
+    previous = getattr(_scope, "own_model", False)
+    _scope.own_model = True
+    try:
+        yield
+    finally:
+        _scope.own_model = previous
+
+
+def local_brain() -> str:
+    """Modelo local que responde por tudo agora ("" = vale o modelo de cada agente)."""
+    if not _follow_selector or getattr(_scope, "own_model", False):
+        return ""
+    from core.chat_response import local_model
+    from core.config import get_config
+    return local_model(get_config())
+
+
+def force_model(model: str) -> None:
+    """Modelo marcado no seletor do chat: vale para toda chamada do pedido ("" = o de cada agente)."""
+    _forced.set(str(model or ""))
+
+
+@contextmanager
+def use_model(model: str):
+    """Uma chamada com outro modelo dentro do pedido (o roteador local num pedido de API), sem perder a escolha."""
+    token = _forced.set(str(model or ""))
+    try:
+        yield
+    finally:
+        _forced.reset(token)
+
+
+def _chosen(model: str) -> str:
+    return local_brain() or _forced.get() or model
+
+
 def call_limit_s() -> float:
     try:
         from core.config import get_config
@@ -279,11 +343,13 @@ def _gate(model: str, service: str) -> str:
     """Provedor do modelo. O modo offline estrito bloqueia todos (loopback não prova que o servidor local não
     usa a rede); privacy.allow_local_models libera só os provedores locais, por escolha explícita."""
     if models_blocked():
-        raise ModelCallBlocked("Execução dirigida pelo Claude: o app não chama modelo (" + service + ").")
+        raise ModelCallBlocked("Nesta execução o plano já veio pronto de fora, e o app não chama modelo (" + service + ").")
     from core.config import get_config
     from core.egress import require_online
     from core.provider_registry import provider_of
     provider = provider_of(model)
+    if local_brain() and not provider.local:
+        raise ModelCallBlocked("Sem um modelo de API escolhido no chat, nenhuma API é chamada (" + service + ").")
     if not (provider.local and get_config().get("privacy.allow_local_models", False) is True):
         require_online(service)
     from core.file_egress import require_permission
@@ -305,11 +371,12 @@ def _external_cost(model: str, input_tokens: int, output_tokens: int):
 
 
 def _other_provider_chosen() -> bool:
-    """Algum modelo configurado é de outro provedor: o app abre sem chave da Anthropic."""
+    """Algum modelo configurado é de outro provedor (o local conta): o app abre sem chave da Anthropic."""
     from core.config import get_config
     from core.provider_registry import provider_of
     from core.user_settings import MODEL_TIERS, model_override
-    chosen = list((get_config().models or {}).values()) + [model_override(t) for t in MODEL_TIERS]
+    chosen = (list((get_config().models or {}).values()) + [model_override(t) for t in MODEL_TIERS]
+              + [get_config().get("chat.platform_model", "")])      # "Agentes da plataforma": modelo local
     return any(provider_of(str(m)).kind != "anthropic" for m in chosen if m)
 
 
@@ -388,6 +455,7 @@ class AIClient:
         output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
         duration_ms, stop_reason}.
         """
+        model = _chosen(model)
         kind = _gate(model, "modelo remoto")
         from core.context_budget import check_request
         check_request(model, system=system, messages=[{'role': 'user', 'content': self._build_content(user_content, images)}],
@@ -487,6 +555,7 @@ class AIClient:
         on_text(trecho) recebe o texto conforme chega; should_stop() True interrompe o streaming (a
         resposta parcial ainda volta, com stop_reason "cancelled").
         Cache: system marcado e cache automatico no fim do historico (o prefixo cresce a cada volta)."""
+        model = _chosen(model)
         provider = _gate(model, "conversa e busca remotas")
         from core.context_budget import check_request
         check_request(model, system=system, messages=messages, tools=tools, max_tokens=max_tokens)

@@ -128,7 +128,7 @@ def tool_plan(tool: str, folder: str, prompt: str) -> dict:
             "subtasks": [{"agent": "EXTCODE", "task": f"{name}: {prompt[:120]}", "original_task": prompt,
                           "params": {"tool": tool, "folder": folder, "prompt": prompt}}]}
     from core.plan_validator import validate_plan
-    check = validate_plan(prompt, plan)
+    check = validate_plan(prompt, plan, tool_chosen=True)     # quem escolheu a ferramenta foi a pessoa
     if not check.approved:
         reasons = "; ".join(str((v.get("msg") if isinstance(v, dict) else v)) for v in (check.violations or [])[:3])
         return {"question": f"Não posso usar essa pasta: {reasons or 'recusada pelas políticas'}."}

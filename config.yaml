@@ -14,6 +14,16 @@ providers:
   # informado em chamadas anteriores. Ex.: context_limits: {"deepseek:deepseek-chat": 64000}
   context_limits: {}
 
+# Ajudante local pequeno (Ollama deste computador). Desligado: na comparação de 2026-12-25 acertou o mesmo que o
+# modelo pago (30 de 32), foi mais lento (1,8 s contra 0,95 s por fala) e economizou menos de US$ 0,001 por fala.
+# Para religar: enabled: true. Medir: app/scripts/eval_followup.py (--remote only|fallback gasta API).
+local_helper:
+  enabled: false
+  roles: [continuacao]          # "ordenacao" foi medida e piorou o 1º resultado da busca
+  model: "qwen3.5:2b-q4_K_M"   # tag exata, nunca "latest"
+  min_free_gb: 2.5              # sem essa folga de RAM, não carrega
+  timeout_s: 8
+
 agent_models:
   maestro: strong
   vision: fast
@@ -163,6 +173,10 @@ chat:
   direct_comments: true    # comentários independentes seguem ao chat sem chamada ao resolvedor
   direct_commands: true    # "cria uma planilha de ..." vai ao planejador sem a chamada da conversa antes
   voice: true              # pedidos falados tambem (resposta curta, para ser lida em voz alta)
+  # Sem um modelo de API marcado no seletor ("Agentes da plataforma" ou MCP), quem pensa é este modelo local,
+  # sem API e sem Claude. Precisa do Ollama. "" volta a usar os modelos de cima pela API paga.
+  platform_model: "ollama:qwen3.5:4b-q4_K_M"   # 3,6 GB na placa; o 2B (1,8 GB) é "ollama:qwen3.5:2b-q4_K_M"
+  api_task_cap_usd: 1.0    # teto de gasto por pedido com um modelo de API que tem preço cadastrado; 0 = sem teto
   web_search: true         # busca na web da Anthropic para fatos atuais, com fontes (US$ 0,01 por busca, max 5)
   max_tool_rounds: 12      # consultas (listar/ler/buscar) por resposta antes de parar e avisar
   max_tokens: 32000        # tamanho maximo de uma resposta (analises longas)

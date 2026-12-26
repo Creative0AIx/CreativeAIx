@@ -146,9 +146,18 @@ class SlashInTheAppTests(unittest.TestCase):
         c.maestro.analyze.assert_not_called()
         c.engine.execute.assert_not_called()
 
+    def test_prompt_names_the_real_documents_folder(self):
+        """Com o OneDrive, Documentos não é <pasta pessoal>\\Documents."""
+        with mock.patch("core.paths.known_folder", side_effect=lambda name: "Z:\\Nuvem\\" + name):
+            self.assertIn("Z:\\\\Nuvem\\\\Documents", bp.prompt_for("cria um arquivo"))
+
     def test_typed_command_is_understood_where_the_interface_does_not_split_it(self):
         import threading
         from desktop.controller import Controller
+        # o seletor do chat é o da pessoa: com a assinatura marcada, todo pedido iria à CLI
+        chosen = mock.patch("core.chat_response.selection", return_value={"mode": "platform"})
+        chosen.start()
+        self.addCleanup(chosen.stop)
         for typed, expected in (("/claude abra o bloco de notas", ("claude", "abra o bloco de notas")),
                                 ("/Codex   revise isto", ("codex", "revise isto")),
                                 ("explique /claude para mim", (None, "explique /claude para mim"))):

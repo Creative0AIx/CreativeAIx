@@ -46,6 +46,10 @@ def compose(said: str, task: str, summary: str, success: bool, error: str = "",
             recent: Optional[list] = None, llm: Optional[Callable[[str, str], str]] = None) -> dict:
     """-> {"text": frase para a tela, "speak": falar em voz alta?}"""
     s = _clean(summary)
+    from core.ai_client import local_brain
+    if llm is None and not success and local_brain():
+        # O modelo pequeno inventava a causa ("já fechei o navegador para você"): vale o erro registrado
+        return {"text": ("Não consegui concluir. " + (error or s)[:300]).strip(), "speak": True}
     user = (f"O USUÁRIO DISSE: {said}\nENTENDIDO COMO: {task}\nDEU CERTO: {'sim' if success else 'não'}\n"
             f"RESULTADO: {s or error or '(sem detalhes)'}\n"
             + ("FALAS RECENTES:\n" + "\n".join(f"- {r}" for r in (recent or [])[-4:]) + "\n" if recent else "")

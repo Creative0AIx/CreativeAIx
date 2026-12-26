@@ -3,7 +3,9 @@ import { MascotBuilder } from "../../components/agents/MascotBuilder";
 import { ProfileAvatar } from "../../components/agents/ProfileAvatar";
 import { DEFAULT_MASCOT, isModular, serializeMascot } from "../../lib/mascot";
 import { AppDialog, Button, Field } from "../../components/ui";
-import { AGENT_COLOR_PRESETS, getAgentColorPreset, type AgentColorId } from "../../lib/agentCustomization";
+import { getAgentColorPreset } from "../../lib/agentCustomization";
+import { ColorPicker } from "../../components/agents/ColorPicker";
+import { onRadioKeys } from "../../lib/radioKeys";
 import { modelId } from "../../lib/chatResponse";
 import { core, pickFolder } from "../../lib/host";
 import { ANTHROPIC, shortModel } from "../task/ModelPicker";
@@ -94,16 +96,11 @@ export function AgentFormDialog({ open, agent, others = [], onOpenChange, onSave
       <div className="grid max-h-[62vh] gap-3.5 overflow-y-auto pr-1" style={{ "--cx-studio-hex": getAgentColorPreset(draft.color).hex } as CSSProperties}>
         <div className="flex flex-col items-center gap-2.5 rounded-r3 border border-hairline bg-surface/50 p-3">
           <ProfileAvatar icon={draft.icon} color={draft.color} size={96} />
-          <div className="cx-grok-swatches" role="radiogroup" aria-label="Cor do agente">
-            {AGENT_COLOR_PRESETS.map((c) => (
-              <button key={c.id} type="button" role="radio" aria-checked={draft.color === c.id} aria-label={c.label} title={c.label}
-                data-swatch={c.id} onClick={() => set({ color: c.id as AgentColorId })} className="cx-grok-swatch"
-                style={{ "--swatch-hex": c.hex, width: "26px", height: "26px" } as CSSProperties} />
-            ))}
-          </div>
-          <div className="flex flex-wrap justify-center gap-1.5" role="radiogroup" aria-label="Ícone do agente">
-            {AGENT_ICONS.map((i) => (
+          <ColorPicker value={draft.color} onChange={(color) => set({ color })} />
+          <div className="flex flex-wrap justify-center gap-1.5" role="radiogroup" aria-label="Ícone do agente" onKeyDown={onRadioKeys}>
+            {AGENT_ICONS.map((i, index) => (
               <button key={i.id} type="button" role="radio" aria-checked={draft.icon === i.id} aria-label={i.label} title={i.label}
+                tabIndex={draft.icon === i.id || (index === 0 && !AGENT_ICONS.some((o) => o.id === draft.icon)) ? 0 : -1}
                 onClick={() => set({ icon: i.id })} className="cx-grok-form-btn" style={{ width: "48px", padding: "4px 3px" }}>
                 <ProfileAvatar icon={i.id} color={draft.color} size={34} />
               </button>

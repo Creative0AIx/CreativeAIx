@@ -349,7 +349,10 @@ _REQUEST_VERB = re.compile(r"^(?:abr\w*|abre|fech\w*|pesquis\w*|procur\w*|busc\w
                            r"print\w*|sob\w*|aument\w*|diminu\w*|abaix\w*|paus\w*|continu\w*|minimiz\w*|maximiz\w*|"
                            r"tir\w*|le|ler|leia|mud\w*|troc\w*|desfaz\w*|refaz\w*|rol\w*|desc\w*|atualiz\w*|recarreg\w*|"
                            r"ve|ver|veja|jog\w*|bot\w*|poe|pon\w*|tradu\w*|resum\w*|calcul\w*|grav\w*|lig\w*|cham\w*|"
-                           r"respond\w*|marc\w*|agend\w*|lembr\w*|organiz\w*|mov\w*|renome\w*|instal\w*|execut\w*|rod\w*)\b")
+                           r"respond\w*|marc\w*|agend\w*|lembr\w*|organiz\w*|mov\w*|renome\w*|instal\w*|execut\w*|rod\w*|"
+                           r"anot[ae]r?|registr[ae]r?|guard[ae]r?|adicion[ae]r?|"
+                           r"desenvolv\w*|mont[ae]r?|ger[ae]r?|implement\w*|constr[ou]\w*|prepar[ae]r?|program(?:e|ar)|"
+                           r"corrij[ae]|corrig[ei]r?|ajust[ae]r?|acrescent[ae]r?|convert[ae]r?|export[ae]r?|separ[ae]r?|junt[ae]r?)\b")
 
 
 def _pending_answer(heard: str, fixed: str, session, persona, recent: list, confidence: float,
@@ -437,6 +440,16 @@ def understand(heard: str, stt_confidence: float = 1.0, context: str = "",
                  _fast_search(heard, fixed, stt_confidence, lex, recent, persona, session)):
         if fast:
             return fast
+
+    if llm is None:
+        from core.ai_client import local_brain
+        if local_brain():
+            # Sem modelo de API escolhido: parar é regra local; o resto segue como pedido para os agentes
+            from core.followup import is_cancel
+            if is_cancel(fixed):
+                return _result("stop", fixed, "local", confidence=stt_confidence)
+            return _result("command", fixed, "plataforma", command=fixed, reply=persona.pick("ack", recent),
+                           confidence=stt_confidence)
 
     rel = lex.relevant(heard + " " + fixed)
     like = lex.sounds_like_app(fixed)

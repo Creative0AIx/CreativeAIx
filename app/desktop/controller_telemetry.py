@@ -2,8 +2,21 @@
 execução e o andamento enquanto o modelo escreve."""
 from __future__ import annotations
 
+import sys
 from datetime import datetime
 from typing import Any, Dict, Optional
+
+
+def _keep_locally(payload: dict) -> None:
+    """A tela diz que "o detalhe técnico ficou no registro local": aqui ele fica (logs/app.log), sem segredos.
+    Antes o traceback só ia para a tela e sumia ao fechar o app."""
+    from core.chat_tools import mask_secrets
+    trace = str((payload.get("extra") or {}).get("trace") or "")
+    try:
+        print(mask_secrets(f"{payload['ts']} [ERRO] {payload['agent']}: {payload['msg']}\n{trace}").rstrip(),
+              file=sys.stderr, flush=True)
+    except (OSError, ValueError, AttributeError):    # sem console e sem arquivo: não derruba a tarefa
+        pass
 
 
 class TelemetryMixin:
@@ -24,11 +37,22 @@ class TelemetryMixin:
         label = self._PROGRESS_LABEL.get((agent or "").upper())
         if not label or not self.state.get("running"):
             return
+        # Em plano por etapas o contador acompanha a etapa; sozinho ele zerava a cada lote e escondia o quanto faltava
+        step_agent, step = getattr(self, "_plan_step", ("", ""))
+        if step_agent == agent.upper():
+            label = step
         if stage == "thinking" or not chars:
             msg = f"{label} · pensando"
         else:
             msg = f"{label} · {chars:,} caracteres".replace(",", ".")
         self._emit("phase", {"phase": "agent", "msg": msg, "progress": True})
+
+    def _planning_progress(self, agent: str, message: str) -> None:
+        """Etapa de um plano longo ("Escrevendo os arquivos 4-6 de 12"): mostra na tela e conta como avanço."""
+        self._touch()
+        self._log("INFO", agent, message)
+        self._plan_step = (agent.upper(), message)
+        self._emit("phase", {"phase": "agent", "msg": message, "progress": True})
 
     def _log(self, level: str, agent: str, msg: str,
              extra: Optional[Dict[str, Any]] = None) -> None:
@@ -42,6 +66,8 @@ class TelemetryMixin:
         if extra:
             payload["extra"] = extra
         self._emit("log", payload)
+        if level == "ERROR":
+            _keep_locally(payload)
 
     def _emit_usage(self) -> None:
         """Emite o uso DESTA execução, identificado pelo run_id.

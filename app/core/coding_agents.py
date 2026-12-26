@@ -37,7 +37,8 @@ MAX_TIMEOUT_S = 1800
 DEFAULT_BUDGET_USD = 2.0
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache"}
 SNAPSHOT_LIMIT = 20000          # pasta maior que isso: nao comparamos arquivo a arquivo
-TOOL_WORD = re.compile(r"\b(?:claude(?:\s+code)?|codex)\b", re.I)
+# A palavra solta: dentro de um caminho ou nome de arquivo (...\claude\..., CLAUDE.md, claude-opus) não é pedido.
+TOOL_WORD = re.compile(r"(?<![\w\\.-])(?<![\w.:]/)\b(?:claude(?:\s+code)?|codex)\b(?![\\/-]|\.\w)", re.I)
 _VERSION_DIR = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
 LOGIN_HELP = {

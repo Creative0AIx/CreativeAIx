@@ -37,6 +37,34 @@ class FolderSuffixIncident(unittest.TestCase):
         self.assertIsNone(existing_prefix(missing + " no navegador"))
         self.assertIsNone(existing_prefix(os.path.join(self.root, "Nova pasta Final").replace(os.sep, "/")))
 
+    def test_reading_understands_the_sentence_after_the_path(self):
+        """"em quais arquivos da pasta C:\\x aparece a palavra y?" não achava a pasta citada."""
+        work = os.path.join(self.root, "obra")
+        os.makedirs(work)
+        said = work + " aparece a palavra cimento"
+        self.assertEqual(existing_prefix(said, reading=True), os.path.normpath(work))
+        self.assertIsNone(existing_prefix(said))                       # agir sobre o caminho segue estrito
+        for tail in ("Nova pasta (3) tem algo", "Nova pasta Final", "Nova pasta antiga", "Nova pasta (3)"):
+            self.assertIsNone(existing_prefix(os.path.join(self.root, tail), reading=True), tail)
+
+    def test_unquoted_move_is_scoped_to_the_cited_file_folder(self):
+        """A frase inteira virava o caminho liberado e todo plano caía "fora do escopo"."""
+        from core.file_contracts import request_roots, validate
+        source = os.path.join(self.new, "index.html")
+        inside = os.path.join(self.new, "antigos")
+        roots = request_roots(f"mova o arquivo {source} para uma subpasta chamada antigos")
+        plan = [{"action": "create_folder", "params": {"path": inside}},
+                {"action": "move_file", "params": {"source": source,
+                                                   "destination": os.path.join(inside, "index.html")}}]
+        self.assertEqual(validate(plan, roots), "")
+        outside = [{"action": "move_file", "params": {"source": source,
+                                                      "destination": os.path.join(self.old, "index.html")}}]
+        self.assertIn("fora do escopo", validate(outside, roots))
+        # ler um arquivo citado continua liberando só ele
+        self.assertIn("fora do escopo", validate(
+            [{"action": "read_file", "params": {"path": os.path.join(self.new, "outro.txt")}}],
+            request_roots(f"leia o arquivo {source} e resuma")))
+
     def test_reopen_request_opens_the_cited_project(self):
         """O pedido real, como o resolvedor da conversa o reescreveu."""
         from core.existing_targets import existing_plan

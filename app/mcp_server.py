@@ -108,6 +108,19 @@ def _clean(text: str) -> str:
     return _SECRET.sub("[omitido]", mask_secrets(text or ""))
 
 
+def task_row(e: dict, *, answer: bool = False) -> str:
+    """Uma tarefa do histórico em uma linha: quando, estado, pedido, agentes, pasta e por que não deu certo."""
+    from core.action_result import STATUS_LABELS, status_of
+    agents = ", ".join(sorted({s.get("agent", "") for s in e.get("subtasks") or [] if s.get("agent")}))
+    folder = (e.get("artifacts") or {}).get("folder") or ""
+    why = _clean(str(e.get("error") or ""))[:160] if status_of(e) != "succeeded" else ""
+    said = _clean(str(e.get("answer") or e.get("result") or ""))[:200] if answer else ""
+    return (f"- {e.get('ended_at') or e.get('started_at', '')} | {STATUS_LABELS[status_of(e)].lower()} | "
+            f"{_clean(e.get('task', ''))[:120]}" + (f" | {agents}" if agents else "")
+            + (f" | {folder}" if folder else "") + (f" | motivo: {why}" if why else "")
+            + (f" | resultado: {said}" if said else ""))
+
+
 def _brain():
     global _factory_brain
     if _EXTERNAL.get():
@@ -233,7 +246,13 @@ def _call_tool(name: str, args: dict) -> str:
             lambda rel, _text: (_collection(rel, store.layer_of(rel)) in _PERSONAL) == (collection == "pessoais"))
         hits = store.search_memory(query, limit=limit, **({"accept": accept} if accept else {}))
         if not hits:
-            return ("Nenhuma nota da pessoa encontrada." if collection == "pessoais" else "Nenhuma nota encontrada.")
+            if collection != "pessoais":
+                return "Nenhuma nota encontrada."
+            from core.user_settings import load
+            if store.personal and load().get("notes_in_chat") is not True and next(store.personal.rglob("*.md"), None):
+                return ("Nenhuma nota liberada foi encontrada. Há notas escritas pela pessoa que ainda não podem ser "
+                        "consultadas: diga que ela libera em Cérebro > Usar na Conversa.")
+            return "Nenhuma nota da pessoa encontrada."
         return _clean("\n".join(f"- [{_collection(h['rel'], h.get('layer', ''))}] {h['rel']} — {h['title']}: "
                                 f"{h.get('snippet', '')}" for h in hits))
     if name == "brain_read":
@@ -253,14 +272,7 @@ def _call_tool(name: str, args: dict) -> str:
         items = history_store.list_all(limit=200)
         if name == "recent_tasks":
             limit = max(1, min(30, int(args.get("limit") or 10)))
-            rows = []
-            for e in items[:limit]:
-                agents = ", ".join(sorted({s.get("agent", "") for s in e.get("subtasks") or [] if s.get("agent")}))
-                folder = (e.get("artifacts") or {}).get("folder") or ""
-                from core.action_result import STATUS_LABELS, status_of
-                rows.append(f"- {e.get('ended_at') or e.get('started_at', '')} | {STATUS_LABELS[status_of(e)].lower()} | "
-                            f"{_clean(e.get('task', ''))[:120]}" + (f" | {agents}" if agents else "") + (f" | {folder}" if folder else ""))
-            return "\n".join(rows) or "Nenhuma tarefa registrada."
+            return "\n".join(task_row(e) for e in items[:limit]) or "Nenhuma tarefa registrada."
         seen, rows = set(), []
         for e in items:
             folder = (e.get("artifacts") or {}).get("folder")

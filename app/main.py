@@ -59,6 +59,9 @@ if __name__ == '__main__':
             except KeyboardInterrupt:
                 continue                             # o app tambem recebeu e esta encerrando
 
+# O OpenBLAS do numpy reservava 0,5 GB (um bloco por núcleo); o app só faz contas pequenas. Antes de importar numpy.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "4")
+
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -110,18 +113,22 @@ def _require_env(var: str, hint: str) -> None:
 def main() -> int:
     if _without_console():
         _send_output_to_log()
-    _require_env('ANTHROPIC_API_KEY', 'Configure ANTHROPIC_API_KEY no .env do projeto.')
+    from core.ai_client import _other_provider_chosen
+    if not _other_provider_chosen():   # com o modelo local (ou outro provedor) a chave da Anthropic é opcional
+        _require_env('ANTHROPIC_API_KEY', 'Configure ANTHROPIC_API_KEY no .env do projeto.')
     for folder in ('captures', 'reports', 'desktop/data'):
         (BASE_DIR / folder).mkdir(parents=True, exist_ok=True)
     print("\n" + "=" * 60)
     print("  🌱 Creative AIx — Iniciando interface Desktop...")
-    print("  Credencial do provedor configurada.")
+    print("  Modelo configurado.")
     print("  🖥️  UI: React + QtWebEngine")
     print("=" * 60 + "\n")
 
     # O app instalado confere cada planilha no Excel (artifacts.render_review desliga); testes e scripts não abrem o Excel
     from core import artifact_render_review
     artifact_render_review.ENABLED = True
+    from core.ai_client import follow_selector
+    follow_selector()                  # sem modelo de API marcado no chat, quem pensa é o modelo local
     try:
         from desktop.web_host import run, ui_available
         if not ui_available():
@@ -133,8 +140,9 @@ def main() -> int:
         return 2
 
     # Lista de programas instalados em segundo plano: "abra o X" não espera o Windows na primeira vez
-    from core import installed_apps
+    from core import installed_apps, ollama_server
     installed_apps.warm()
+    ollama_server.warm()               # o modelo local precisa do Ollama ligado
     return run()
 
 

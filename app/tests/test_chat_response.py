@@ -8,17 +8,6 @@ from core.chat_response import respond_mcp
 
 
 class ChatResponseTests(unittest.TestCase):
-    def test_api_planner_is_a_copy_and_original_model_is_preserved(self):
-        from core.chat_response import selected_planner
-        from types import SimpleNamespace
-        original = SimpleNamespace(model="claude-sonnet-5", marker=object())
-        with patch("core.user_settings.load", return_value={"chat_response": {"mode": "api", "model": "openai:gpt-5-mini"}}):
-            candidate = selected_planner(original)
-        self.assertIsNot(candidate, original)
-        self.assertEqual(candidate.model, "openai:gpt-5-mini")
-        self.assertEqual(original.model, "claude-sonnet-5")
-        self.assertIs(candidate.marker, original.marker)
-
     def test_mcp_plan_is_admitted_only_for_actions_and_validated_by_the_host(self):
         manager = self.manager()
         manager.call.return_value = {"result": {"content": [], "structuredContent": {"plan": {

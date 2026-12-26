@@ -13,7 +13,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, MagicMock
 
 APP = Path(__file__).resolve().parent.parent
 SCRATCH = APP / "memory"
@@ -167,7 +167,7 @@ class ChatPowerTests(unittest.TestCase):
         from agents.chat_agent import ChatAgent
         from core.knowledge_context import KnowledgePacket
         # Cerebro falso: o teste nao depende das notas desta maquina (vault de fabrica + pessoal real)
-        brain = Mock(find_references=lambda *a, **k: [], knowledge_packet=lambda *a: KnowledgePacket(tuple(knowledge), ()))
+        brain = MagicMock(find_references=lambda *a, **k: [], knowledge_packet=lambda *a: KnowledgePacket(tuple(knowledge), ()))
         patcher = patch("core.brain.get_brain", return_value=brain)
         patcher.start()
         self.addCleanup(patcher.stop)

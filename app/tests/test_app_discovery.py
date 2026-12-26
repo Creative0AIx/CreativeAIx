@@ -75,6 +75,21 @@ class OpenTests(unittest.TestCase):
         self.assertEqual(engine._target_hwnd, 41)
         self.assertLess(took, 5)
 
+    def test_packaged_app_cold_start_targets_the_frame_not_the_transient_window(self):
+        started = time.time()
+        assembled = lambda: time.time() - started > 0.8
+        frame = SimpleNamespace(visible=True, title='Calculadora', _hWnd=42)
+        transient = SimpleNamespace(visible=True, title='Calculadora', _hWnd=41)
+        with patch.object(a.subprocess, 'Popen'), \
+                patch.object(a.gw, 'getAllWindows', side_effect=lambda: [frame] if assembled() else [frame, transient]), \
+                patch.object(a, '_window_class', side_effect=lambda hwnd: a._TRANSIENT_CLASS if hwnd == 41 else ''), \
+                patch.object(a, '_process_matches', side_effect=lambda hwnd, exe: hwnd == 41 or assembled()), \
+                patch.object(a, '_fg_state', return_value=(42, 'Calculadora')), \
+                patch.object(a.AutomationEngine, '_await_ready', return_value=(0.5, True)):
+            engine = self.engine()
+            result = engine._app_search({'name': 'calculadora'})
+        self.assertEqual((result, engine._target_hwnd), ('✅ calculadora', 42))
+
     def test_no_window_at_all_still_fails_honestly(self):
         with patch.object(a.subprocess, 'Popen'), patch.object(a.gw, 'getAllWindows', return_value=[]), \
                 patch.object(a, '_fg_state', return_value=(99, 'Creative AIx')), \

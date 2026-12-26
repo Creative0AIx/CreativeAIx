@@ -195,7 +195,7 @@ def observe(agent: str, params: dict, extracted: dict, session: Session, written
             return ""
 
         if agent in ("FILE", "DATA"):
-            path = extracted.get("folder") or extracted.get("primary_path")
+            path = extracted.get("listed") or extracted.get("folder") or extracted.get("primary_path")
             if path and os.path.isfile(path):
                 # Um arquivo não troca a pasta da conversa: depois de gerar ou mover um arquivo, "coloque nela"
                 # apontava para o próprio arquivo. Sem pasta anterior, vale a pasta dele.

@@ -758,9 +758,6 @@ html {
 
 /* Abertura da Conversa e dicas sob a caixa ficam soltas sobre o fundo: a arte em pontos tem brancos puros bem
    atras das letras, e a sombra curta acima nao basta. Halo escuro justo nas letras, sem placa. */
-[data-photo="on"] .chat-intro.photo-ink h1,
-[data-photo="on"] .chat-intro.photo-ink p,
-[data-photo="on"] .chat-intro.photo-ink .cx-agent-status,
 [data-photo="on"] .chat-landing .composer-footer {
   text-shadow:
     0 0 3px rgb(0 0 0 / 0.95),
@@ -776,11 +773,38 @@ html {
 [data-photo="on"] .chat-landing .composer-authorization.text-fg-muted {
   color: rgb(255 255 255 / 0.86);
 }
-/* O que já traz a própria superfície (o botão ao lado do nome do agente) usa a tinta do tema: herdando a tinta
-   clara ficava branco sobre branco. */
-[data-photo="on"] .photo-ink .ink-chip {
-  color: var(--text-secondary);
+/* Título da Conversa: fonte limpa e nenhuma sombra nas letras. O contraste vem da composição: um escurecimento
+   suave atrás do bloco, que segura branco sobre céu, areia ou nuvem (no centro, preto a ~55%). */
+.chat-intro .intro-headline { position: relative; isolation: isolate; width: fit-content; max-width: 100%; margin-inline: auto; }
+.chat-intro .intro-headline :is(h1, p) { font-family: "Geist Variable", var(--font-sans-family); text-shadow: none; }
+.chat-intro .intro-headline h1 { font-weight: 600; letter-spacing: -0.028em; line-height: 1.12; }
+.chat-intro .intro-headline p { font-weight: 450; letter-spacing: -0.004em; }
+[data-photo="on"] .chat-intro .intro-headline::before {
+  content: "";
+  position: absolute;
+  inset: -28px -56px;
+  z-index: -1;
+  border-radius: 999px;
+  background: rgb(9 12 16 / 0.58);
+  filter: blur(18px);
+  pointer-events: none;
+}
+[data-photo="on"] .chat-intro.photo-ink .intro-headline :is(h1, p) { color: #fff; text-shadow: none; }
+[data-photo="on"] .chat-intro.photo-ink .cx-agent-status {
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgb(9 12 16 / 0.58);
   text-shadow: none;
+}
+/* O botão ao lado do nome do agente usa a mesma placa escura dele: o vidro do tema sumia em fundo claro. */
+[data-photo="on"] .photo-ink .ink-chip {
+  color: rgb(255 255 255 / 0.9);
+  background: rgb(9 12 16 / 0.58);
+  text-shadow: none;
+}
+[data-photo="on"] .photo-ink .ink-chip:hover {
+  color: #fff;
+  background: rgb(9 12 16 / 0.74);
 }
 
 /* Chat: a mesma fonte do app, com espacamento natural para leitura longa. */

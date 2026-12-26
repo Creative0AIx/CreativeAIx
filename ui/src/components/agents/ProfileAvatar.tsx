@@ -2,7 +2,7 @@ import { useId } from "react";
 import { getAgentColorPreset, type AgentColorId } from "../../lib/agentCustomization";
 import { iconParts } from "../../lib/agentProfiles";
 import { COMPANION_AGENT_IDS } from "../../lib/agents";
-import { AgentAvatar, GrokBotShapeSvg } from "./AgentAvatar";
+import { AgentAvatar, SphereSvg } from "./AgentAvatar";
 
 /** Ícone escolhido para um agente criado pela pessoa: escultura 3D de um agente do app ou forma simples. */
 export function ProfileAvatar({ icon, color, size }: { icon: string; color: AgentColorId; size: number }) {
@@ -18,7 +18,7 @@ export function ProfileAvatar({ icon, color, size }: { icon: string; color: Agen
   }
   return (
     <span aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }} data-form={parts.form}>
-      <GrokBotShapeSvg form={parts.form} hex={getAgentColorPreset(color).hex} uid={`profile-${uid}`} />
+      <SphereSvg hex={getAgentColorPreset(color).hex} uid={`profile-${uid}`} />
     </span>
   );
 }

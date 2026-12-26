@@ -56,6 +56,7 @@ class Bridge(QObject, BridgeCore):
     _quickEntryHotkey  = Signal()     # thread do atalho -> thread da interface
     # Conversa: resposta do assistente ao fim de cada pedido; lista de conversas mudou
     assistantMessage   = Signal(str)
+    sideReply          = Signal(str)          # fala trocada enquanto uma tarefa roda
     conversationsChanged = Signal(str)
     # Criador (Harness por linguagem natural): proposta pronta para revisar
     creatorReady       = Signal(str)

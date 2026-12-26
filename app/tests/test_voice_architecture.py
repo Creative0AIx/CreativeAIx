@@ -1,14 +1,17 @@
 """Voz → consulta da tela → resultado → conversa, sem microfone nem serviços pagos."""
 import collections
 import json
+import os
 import sys
 import threading
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core.session import Session
+from core.voice import stt
 from core.screen_question import answer, is_screen_question
 from core.voice.live_session import LiveConversation
 from desktop.controller import Controller
@@ -44,6 +47,16 @@ def voice(c):
     v.conv = LiveConversation(player=Mock(speaking=False))
     v.conv._open = True
     return v
+
+
+class SpeechMemory(unittest.TestCase):
+    def test_the_recognizer_is_loaded_without_the_math_library_that_reserved_2_gb(self):
+        fake = types.ModuleType("faster_whisper")
+        fake.WhisperModel = object
+        with patch.dict(sys.modules, {"faster_whisper": fake}), patch.dict(os.environ):
+            os.environ.pop("CT2_USE_MKL", None)
+            stt._import_whisper()
+            self.assertEqual(os.environ["CT2_USE_MKL"], "0")
 
 
 class VisualIntent(unittest.TestCase):

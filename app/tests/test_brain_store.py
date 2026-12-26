@@ -6,6 +6,8 @@ from pathlib import Path
 
 from core.brain import Brain
 from core.brain_store import BrainStore, clean_rel, links_in
+from unittest.mock import patch
+from core.user_settings import save
 from core.harness import DEFAULT, Harness, YOU_SECTIONS, validate, you_block, you_rel, you_template
 
 
@@ -161,6 +163,35 @@ class HarnessAndYou(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PersonShares(unittest.TestCase):
+    """"Usar na Conversa" do Cérebro: a única liberação é a da pessoa, e não alcança o que é de outra sessão."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.settings = root / "settings.json"
+        personal = root / "pessoal"
+        self.store = BrainStore(_vault(root), personal)
+        for rel, text in (("Notas/Viagem.md", "# Viagem\n\nHospedagem no Hotel Ipê."),
+                          ("Notas/Antiga.md", "---\nsession_id: outra\n---\nHospedagem antiga.")):
+            (personal / rel).parent.mkdir(parents=True, exist_ok=True)
+            (personal / rel).write_text(text, encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def hits(self):
+        with patch("core.user_settings.PATH", self.settings):
+            return [hit["rel"] for hit in self.store.search_memory("hospedagem")]
+
+    def test_the_toggle_controls_what_agents_read(self):
+        self.assertEqual(self.hits(), [])
+        save({"notes_in_chat": True}, self.settings)
+        self.assertEqual(self.hits(), ["Notas/Viagem.md"])
+        save({"notes_in_chat": False}, self.settings)
+        self.assertEqual(self.hits(), [])
 
 
 class FreshInstallPersonalLayer(unittest.TestCase):

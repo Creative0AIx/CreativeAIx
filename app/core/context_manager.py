@@ -108,6 +108,8 @@ class ContextManager:
             if isinstance(artifacts, dict):
                 if isinstance(artifacts.get('documents'), list):
                     result.setdefault('documents', []).extend(artifacts['documents'])
+                if isinstance(artifacts.get('listed'), str):
+                    result['listed'] = artifacts['listed']     # pasta vista: vale o "dessa pasta" seguinte
                 if isinstance(artifacts.get('url'), str):
                     result['url'] = artifacts['url']
                 folder = artifacts.get('folder')

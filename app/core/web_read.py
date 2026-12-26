@@ -151,6 +151,18 @@ def read_page(pilot, goal, url, *, request):
                            **({"response_check": response_check} if response_check else {})})
 
 
+_INSIDE = re.compile(r"\b(?:no|na|nos|nas|em|dentro d[oae]s?)\s+([\w.]+(?:\s+[\w.]+)?)", re.I)
+
+
+def _inside_an_app(query: str) -> bool:
+    """"pesquisa X no YouTube", "pesquisa dentro do meu Gmail": é para fazer dentro do app ou site, com a sessão da
+    pessoa. Pesquisa pública na web não serve."""
+    if re.search(r"\b(?:meus?|minhas?)\b", query, re.I):
+        return True
+    from core.lexicon import get_lexicon
+    return any(get_lexicon().apps_in(where) for where in _INSIDE.findall(query) if where.lower() not in ("internet", "web"))
+
+
 def literal_research_plan(task):
     """Pesquisa de fontes ou comparação de links, sempre só leitura; criação/envio seguem o Maestro."""
     text = task.strip()
@@ -180,7 +192,7 @@ def literal_research_plan(task):
             match = re.match(r"(?:traga|mostre|liste|encontre|me dê|me de|me mostre|me traga)(?: (?:para|pra) mim)?(?: os)? (?:links|fontes|referências)(?: (?:de|dos?|das?|sobre|para))?\s+(.+)", text, re.I | re.S)
         if match and not urls:
             query = re.split(r"\s*(?:[,;]|\be\s+(?:resuma|compare|explique|abra|leia)\b|\bcom\s+(?:fontes|refer[eê]ncias)\b)", match[1], maxsplit=1, flags=re.I)[0].strip()
-            if query:
+            if query and not _inside_an_app(query):
                 params = {"action_type": "research", "query": query[:1000]}
     if params is None:
         return None

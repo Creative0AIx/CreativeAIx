@@ -10,7 +10,7 @@ import json
 import re
 from typing import Iterable, Optional
 
-MAX_ACTIONS = 3            # ações por mensagem da pessoa, contando a primeira
+MAX_ACTIONS = 5            # ações por mensagem da pessoa, contando a primeira
 MAX_STEPS = 12
 MAX_STEP_TEXT = 300
 MAX_PACKET = 6000
@@ -168,6 +168,16 @@ def should_follow(result: Optional[dict], *, asked: bool, leg: int) -> bool:
 
 def _same(text: str) -> str:
     return " ".join(re.findall(r"\w+", str(text or "").casefold()))
+
+
+def reduced_delivery(results: list) -> bool:
+    """A criação pedida falhou e a sequência terminou bem com OUTRO pedido (escopo menor): o que a pessoa pediu
+    não foi entregue por inteiro, mesmo com o último passo conferido. Correções de abrir/clicar não contam."""
+    if len(results) < 2 or results[-1].get("estado") not in ("verificado", "executado"):
+        return False
+    last = _same(results[-1].get("pedido"))
+    return any(r.get("artefato") and r.get("estado") in ("falhou", "parcial") and _same(r.get("pedido")) != last
+               for r in results[:-1])
 
 
 def repeat_error(request: str, done: Iterable[dict], limit: int = MAX_ACTIONS) -> str:

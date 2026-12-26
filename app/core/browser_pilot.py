@@ -164,11 +164,18 @@ def _open_browser(url: str, timeout: float = 12.0):
     from core.runtime_paths import open_as_person
     exe = AutomationEngine.default_browser_executable()
     if not (exe and open_as_person(url, exe)):
-        webbrowser.open(url)
+        if exe and url == "about:blank":
+            # "about:" não tem programa associado no Windows: aparecia a janela "Abrir com" e o navegador fechado
+            # continuava fechado. Abrir o próprio navegador mostra a página inicial dele
+            import subprocess
+            from core.process_runner import child_environment
+            subprocess.Popen([exe], env=child_environment())
+        else:
+            webbrowser.open(url)
     end = time.time() + timeout
     while time.time() < end:
         time.sleep(0.7)
-        w = B.browser_window()
+        w = B.browser_window() or B.restore_browser_window()
         if w is not None:
             return w
     return None

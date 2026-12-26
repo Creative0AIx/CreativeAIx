@@ -40,6 +40,36 @@ class KnowledgeContextTests(unittest.TestCase):
         self.assertEqual(len(packet.render(1)), 0)
         self.assertLessEqual(len(packet.render(400).encode('utf-8')), 400)
 
+    def case_note(self):
+        folder = self.root / 'base/10 Agentes/File/Casos'
+        folder.mkdir(parents=True)
+        columns = ('ID', 'Pedido', 'Situação', 'Categoria', 'Ferramenta e parâmetros', 'Como agir', 'Por quê',
+                   'Perguntar quando', 'Conferir', 'Falha possível', 'Recuperar')
+        row = ('X-1', 'Mova o recibo de janeiro para a pasta Recibos.', 'SITUACAO-INVENTADA', 'organizacao',
+               '`move_file` recibo', 'Plano: mover um arquivo. Aqui: ACAO-DA-SITUACAO', 'porque', 'quando',
+               'existe no destino', 'falha', 'recupera')
+        (folder / 'Casos de decisão 01 - Arquivos.md').write_text(
+            '---\ntipo: exemplo-sintetico\nagente: FILE\nestado: exemplo\n---\n'
+            '| ' + ' | '.join(columns) + ' |\n|' + '---|' * 11 + '\n| ' + ' | '.join(row) + ' |\n', encoding='utf-8')
+        return 'Mova o recibo de janeiro para a pasta Recibos'
+
+    def test_composed_case_answers_only_when_no_curated_note_does(self):
+        query = self.case_note()
+        packet = retrieve_knowledge(self.brain.store, query, agent='FILE')
+        self.assertEqual(packet.evidence[0]['memory_kind'], 'exemplo_sintetico')
+        excerpt = packet.evidence[0]['excerpt']
+        self.assertIn('Plano: mover um arquivo', excerpt)
+        self.assertNotIn('SITUACAO-INVENTADA', excerpt)
+        self.assertNotIn('ACAO-DA-SITUACAO', excerpt)
+        self.assertEqual(retrieve_knowledge(self.brain.store, query, agent='CHAT').evidence, ())
+        self.assertEqual(retrieve_knowledge(self.brain.store, 'receita de bolo de cenoura', agent='FILE').evidence, ())
+        self.assertEqual(self.brain.store.search_memory('recibo janeiro'), [])
+        self.assertTrue(self.brain.store.search('recibo janeiro'))
+
+        curated = self.note('Recibos', 'O recibo de janeiro vai para a pasta Recibos.')
+        packet = retrieve_knowledge(self.brain.store, query, agent='FILE')
+        self.assertEqual([item['source'] for item in packet.evidence], [curated])
+
     def test_provenance_only_lists_evidence_that_fit_the_prompt(self):
         from core.knowledge_context import KnowledgePacket
         packet = KnowledgePacket(({"source": "grande", "text": "x" * 3000},
@@ -195,7 +225,7 @@ class KnowledgeContextTests(unittest.TestCase):
 
 class FactoryRelevanceTests(unittest.TestCase):
     """Corpus rotulado (tests/fixtures/knowledge_relevance_ptbr.json) sobre o vault de fábrica, nunca o pessoal.
-    Pisos medidos em 07/12/2026 com o ranker lexical: recall@4 10/12, topo correto 8/12, abstenção 3/6."""
+    Pisos medidos em 23/12/2026 com o ranker lexical: recall@4 11/13, topo correto 9/13, abstenção 2/5."""
 
     def test_labeled_corpus_floors_and_test_material_is_never_evidence(self):
         repo = Path(__file__).resolve().parents[2]
@@ -208,14 +238,14 @@ class FactoryRelevanceTests(unittest.TestCase):
             got = [row['source'] for row in retrieve_knowledge(brain.store, case['consulta'], agent='CHAT').evidence]
             for source in got:
                 text = (repo / 'vault' / source).read_text(encoding='utf-8')
-                self.assertNotRegex(text[:400], r'(?m)^tipo:\s*(avaliacao|benchmark|roteiro-de-testes|template)\s*$')
+                self.assertNotRegex(text[:400], r'(?m)^tipo:\s*(avaliacao|benchmark|roteiro-de-testes|cenarios-de-teste|template)\s*$')
             if case['aceitas']:
                 answerable += 1
                 found += any(source in case['aceitas'] for source in got)
                 top += bool(got) and got[0] in case['aceitas']
             else:
                 abstained += not got
-        self.assertEqual((answerable, len(corpus['casos']) - answerable), (12, 6))
-        self.assertGreaterEqual(found, 10)
-        self.assertGreaterEqual(top, 8)
-        self.assertGreaterEqual(abstained, 3)
+        self.assertEqual((answerable, len(corpus['casos']) - answerable), (13, 5))
+        self.assertGreaterEqual(found, 11)
+        self.assertGreaterEqual(top, 9)
+        self.assertGreaterEqual(abstained, 2)

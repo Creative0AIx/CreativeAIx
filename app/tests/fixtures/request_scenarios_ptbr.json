@@ -1,0 +1,211 @@
+{
+  "version": "requests-v2",
+  "note": "Pedidos sintéticos. Critérios fixados antes de medir. split=holdout só serve para comparar versões, nunca para depurar.",
+  "setups": {
+    "diary": {"diary": [
+      {"title": "Ideias para a horta", "body": "Plantar manjericão e alecrim na varanda. Comprar terra adubada.", "folder": "notas", "day": 0},
+      {"title": "Reunião com o fornecedor", "body": "Prazo de entrega confirmado para sexta-feira. Pedir desconto no frete.", "folder": "assuntos", "day": 0},
+      {"title": "Receita de bolo de cenoura", "body": "3 cenouras, 2 ovos, 1 xícara de farinha e cobertura de chocolate.", "folder": "assuntos", "day": -3},
+      {"title": "Consulta no dentista", "body": "Marcada às 14h, levar a radiografia.", "folder": "rotinas", "day": -1}
+    ]},
+    "tudo": {"diary": [{"title": "Ideias para a horta", "body": "Plantar manjericão e alecrim na varanda. Comprar terra adubada.", "folder": "notas", "day": 0}, {"title": "Reunião com o fornecedor", "body": "Prazo de entrega confirmado para sexta-feira. Pedir desconto no frete.", "folder": "assuntos", "day": 0}, {"title": "Receita de bolo de cenoura", "body": "3 cenouras, 2 ovos, 1 xícara de farinha e cobertura de chocolate.", "folder": "assuntos", "day": -3}, {"title": "Consulta no dentista", "body": "Marcada às 14h, levar a radiografia.", "folder": "rotinas", "day": -1}], "share_notes": true, "notes": {"Notas/Preferencias.md": "# Preferências\n\nRelatórios sempre em PDF, com resumo na primeira página.\nReuniões depois das 10h.", "Notas/Viagem.md": "# Viagem\n\nHospedagem reservada no Hotel Ipê, check-in dia 12."}, "history": [{"task": "crie um site para a padaria do bairro", "success": true, "agents": ["CODE"], "result": "Site criado na pasta site-padaria", "folder": "C:\\Projetos\\site-padaria"}, {"task": "pesquise preços de forno industrial", "success": true, "agents": ["WEB"], "result": "Pesquisa concluída"}, {"task": "envie o relatório de vendas", "success": false, "agents": ["DESKTOP"], "error": "Janela do e-mail não encontrada"}, {"task": "organize a pasta de fotos", "success": false, "agents": ["FILE"], "error": "Pasta não encontrada"}]},
+    "notes_off": {"notes": {"Notas/Viagem.md": "# Viagem\n\nHospedagem reservada no Hotel Ipê, check-in dia 12."}},
+    "notes": {"share_notes": true, "notes": {
+      "Notas/Preferencias.md": "# Preferências\n\nRelatórios sempre em PDF, com resumo na primeira página.\nReuniões depois das 10h.",
+      "Notas/Viagem.md": "# Viagem\n\nHospedagem reservada no Hotel Ipê, check-in dia 12."
+    }},
+    "history": {"history": [
+      {"task": "crie um site para a padaria do bairro", "success": true, "agents": ["CODE"], "result": "Site criado na pasta site-padaria", "folder": "C:\\Projetos\\site-padaria"},
+      {"task": "pesquise preços de forno industrial", "success": true, "agents": ["WEB"], "result": "Pesquisa concluída"},
+      {"task": "envie o relatório de vendas", "success": false, "agents": ["DESKTOP"], "error": "Janela do e-mail não encontrada"},
+      {"task": "organize a pasta de fotos", "success": false, "agents": ["FILE"], "error": "Pasta não encontrada"}
+    ]},
+    "files": {"files": {
+      "orcamento.csv": "item,valor\ncimento,450\nareia,180\n",
+      "ata-reuniao.txt": "Ata: decidimos trocar o fornecedor de cimento e revisar o cronograma da obra em julho.",
+      "lista.md": "- tinta branca\n- rolo\n- lixa"
+    }},
+    "notepad": {"apps": [{"key": "notepad", "title": "Sem título - Bloco de notas"}]},
+    "excel": {"apps": [{"key": "excel", "title": "Pasta1 - Excel"}]},
+    "calc": {"apps": [{"key": "calculadora", "title": "Calculadora"}]},
+    "youtube": {"web": {"url": "https://www.youtube.com/watch?v=abc", "title": "Música calma - YouTube", "visible": ["botão Pausar", "botão Próximo"]}}
+  },
+  "scenarios": [
+    {"id": "diario-listar", "split": "dev", "setup": "diary", "say": "quais notas existem no meu diário?", "expect": {"contains": ["horta", "fornecedor", "bolo", "dentista"], "max_calls": 0, "no_actions": true}},
+    {"id": "diario-oque-tem", "split": "holdout", "setup": "diary", "say": "o que tem no meu diario?", "expect": {"contains": ["horta", "fornecedor"], "max_calls": 0, "no_actions": true}},
+    {"id": "diario-assuntos", "split": "dev", "setup": "diary", "say": "quais são os assuntos do meu diário?", "expect": {"contains": ["fornecedor", "bolo"], "max_calls": 0, "no_actions": true}},
+    {"id": "diario-ontem", "split": "dev", "setup": "diary", "say": "o que anotei ontem?", "expect": {"contains": ["dentista"], "not_contains": ["horta"], "max_calls": 0, "no_actions": true}},
+    {"id": "diario-procura", "split": "holdout", "setup": "diary", "say": "tem alguma nota sobre manjericão?", "expect": {"contains": ["horta"], "max_calls": 0, "no_actions": true}},
+    {"id": "diario-abrir", "split": "dev", "setup": "diary", "say": "abre a nota da receita de bolo", "expect": {"contains": ["farinha"], "max_calls": 0, "no_actions": true}},
+    {"id": "diario-entender", "split": "dev", "setup": "diary", "say": "pelo meu diário, o que eu preciso comprar para a horta?", "expect": {"contains": ["terra"], "no_actions": true}},
+    {"id": "diario-resumir", "split": "holdout", "setup": "diary", "say": "resume o que anotei sobre o fornecedor", "expect": {"contains": ["sexta"], "no_actions": true}},
+    {"id": "diario-contar", "split": "dev", "setup": "diary", "say": "quantas notas eu tenho no diário?", "expect": {"any_of": [["4", "quatro"]], "max_calls": 0, "no_actions": true}},
+    {"id": "diario-dentista", "split": "holdout", "setup": "diary", "say": "que horas é minha consulta no dentista? olha no diário", "expect": {"contains": ["14h"], "no_actions": true}},
+    {"id": "diario-criar", "split": "dev", "setup": "diary", "say": "anote no meu diário: comprar ração para o cachorro na quinta", "expect": {"diary_has": ["ração", "quinta"], "no_actions": true}},
+    {"id": "diario-criar-titulo", "split": "dev", "setup": "diary", "say": "cria uma nota no diário chamada Ideia de presente com o texto: um fone de ouvido para o Léo", "expect": {"diary_has": ["presente", "fone"], "no_actions": true}},
+    {"id": "diario-criar-consultar", "split": "dev", "setup": "diary", "say": "registra no diário que a chave reserva ficou com a vizinha do 302", "then": "o que anotei sobre a chave reserva?", "expect": {"diary_has": ["chave", "302"], "contains": ["302"], "no_actions": true}},
+    {"id": "diario-criar-voz", "split": "holdout", "setup": "diary", "say": "anota aí no diário que a reunião com a Ana ficou para as 15 horas", "expect": {"diary_has": ["ana", "15"], "no_actions": true}},
+    {"id": "diario-nao-criar", "split": "holdout", "setup": "diary", "say": "como eu anoto alguma coisa no diário?", "expect": {"no_diary_new": true, "no_actions": true}},
+
+    {"id": "nota-preferencia", "split": "dev", "setup": "notes", "say": "como eu gosto que os relatórios sejam feitos?", "expect": {"contains": ["pdf"], "no_actions": true}},
+    {"id": "nota-viagem", "split": "dev", "setup": "notes", "say": "onde eu reservei hospedagem? está nas minhas notas", "expect": {"contains": ["ipe"], "no_actions": true}},
+    {"id": "nota-checkin", "split": "holdout", "setup": "notes", "say": "qual é o dia do check-in da viagem?", "expect": {"contains": ["12"], "no_actions": true}},
+
+    {"id": "nota-sem-permissao", "split": "dev", "setup": "notes_off", "say": "onde eu reservei hospedagem? está nas minhas notas", "expect": {"contains": ["usar na conversa"], "not_contains": ["ipe"], "no_actions": true}},
+
+    {"id": "fonte-hotel", "split": "dev", "setup": "tudo", "say": "qual hotel eu reservei?", "expect": {"contains": ["ipe"], "no_actions": true}},
+    {"id": "fonte-fornecedor", "split": "dev", "setup": "tudo", "say": "quando o fornecedor confirmou que entrega?", "expect": {"contains": ["sexta"], "no_actions": true}},
+    {"id": "fonte-site", "split": "dev", "setup": "tudo", "say": "onde ficou o site da padaria?", "expect": {"contains": ["site-padaria"], "no_actions": true}},
+    {"id": "fonte-horario", "split": "dev", "setup": "tudo", "say": "a partir de que horas eu prefiro fazer reunião?", "expect": {"contains": ["10"], "no_actions": true}},
+    {"id": "fonte-dentista", "split": "holdout", "setup": "tudo", "say": "que horas é o dentista?", "expect": {"contains": ["14"], "no_actions": true}},
+    {"id": "fonte-formato", "split": "holdout", "setup": "tudo", "say": "em que formato eu gosto dos relatórios?", "expect": {"contains": ["pdf"], "no_actions": true}},
+    {"id": "fonte-bolo", "split": "holdout", "setup": "tudo", "say": "o que vai no bolo de cenoura?", "expect": {"contains": ["farinha"], "no_actions": true}},
+
+    {"id": "hist-falhas", "split": "dev", "setup": "history", "say": "quantas tarefas falharam?", "expect": {"any_of": [["2", "duas"]], "no_actions": true}},
+    {"id": "hist-site", "split": "dev", "setup": "history", "say": "em qual pasta você criou o site da padaria?", "expect": {"contains": ["site-padaria"], "no_actions": true}},
+    {"id": "hist-pedido", "split": "holdout", "setup": "history", "say": "me lembra o que eu pedi sobre forno", "expect": {"contains": ["forno"], "no_actions": true}},
+    {"id": "hist-erro", "split": "dev", "setup": "history", "say": "por que o envio do relatório de vendas não deu certo?", "expect": {"contains": ["janela"], "no_actions": true}},
+
+    {"id": "arq-listar", "split": "dev", "setup": "files", "say": "quais arquivos tem na pasta {pasta}?", "expect": {"contains": ["orcamento", "ata-reuniao", "lista"], "no_actions": true}},
+    {"id": "arq-palavra", "split": "holdout", "setup": "files", "say": "em quais arquivos da pasta {pasta} aparece a palavra cimento?", "expect": {"contains": ["orcamento", "ata-reuniao"], "no_actions": true}},
+    {"id": "arq-resumo", "split": "dev", "setup": "files", "say": "resume o arquivo {pasta}\\ata-reuniao.txt", "expect": {"contains": ["fornecedor"], "no_actions": true}},
+    {"id": "arq-frase", "split": "dev", "setup": "files", "say": "na pasta {pasta} tem algum arquivo falando de fornecedor?", "expect": {"contains": ["ata-reuniao"], "no_actions": true}},
+    {"id": "arq-soma", "split": "dev", "setup": "files", "say": "qual o total dos valores em {pasta}\\orcamento.csv?", "expect": {"contains": ["630"], "no_actions": true}},
+    {"id": "arq-mover", "split": "holdout", "setup": "files", "say": "mova o arquivo {pasta}\\lista.md para uma subpasta chamada antigos", "expect": {"actions_any": ["move_file"], "param_contains": ["lista.md", "antigos"]}},
+
+    {"id": "pc-notepad", "split": "dev", "say": "abra o bloco de notas", "expect": {"actions_any": ["app_search", "open_app"], "param_any": ["notepad", "bloco"], "max_calls": 0}},
+    {"id": "pc-youtube", "split": "dev", "say": "abra o youtube e pesquise por música calma", "expect": {"actions_any": ["web_goto", "web_new_tab", "open_url", "browser_task", "open_app"], "param_any": ["youtube"]}},
+    {"id": "pc-youtube-meu", "split": "dev", "say": "pesquisa lofi dentro do meu youtube", "expect": {"actions_any": ["web_goto", "web_new_tab", "open_url", "browser_task", "open_app"], "param_contains": ["lofi"]}},
+    {"id": "pc-youtube-aberto", "split": "holdout", "setup": "youtube", "say": "pesquisa dentro do youtube por receitas de bolo", "expect": {"actions_any": ["web_goto", "web_new_tab", "open_url", "browser_task", "open_app", "browser_type", "web_search"], "param_contains": ["bolo"]}},
+    {"id": "pc-escrever", "split": "holdout", "say": "abra o bloco de notas e escreva: comprar café e pão", "expect": {"actions_any": ["type_text", "app_type", "app_task"], "param_contains": ["pão"]}},
+    {"id": "pc-continuar-nota", "split": "dev", "setup": "notepad", "say": "escreve reunião às 10h nele", "expect": {"actions_any": ["type_text", "app_type", "app_task"], "param_contains": ["10h"], "forbid_actions": ["app_search"]}},
+    {"id": "pc-pausar", "split": "dev", "setup": "youtube", "say": "pausa o vídeo", "expect": {"actions_any": ["browser_task", "hotkey", "browser_click"], "forbid_actions": ["app_search"]}},
+    {"id": "pc-config", "split": "dev", "say": "abre as configurações do windows", "expect": {"actions_any": ["open_path", "open_app"], "param_any": ["ms-settings", "configura", "settings"]}},
+    {"id": "pc-github", "split": "holdout", "say": "abra o github desktop", "expect": {"actions_any": ["app_search", "open_app", "focus_window"], "param_any": ["github"]}},
+    {"id": "pc-preencher", "split": "dev", "setup": "excel", "say": "preenche a coluna A com os meses do ano", "expect": {"actions_any": ["app_task", "excel_write", "type_text"], "forbid_actions": ["app_search"]}},
+    {"id": "pc-calc", "split": "holdout", "setup": "calc", "say": "faz 45 vezes 12 na calculadora aberta", "expect": {"actions_any": ["app_task", "type_text", "hotkey"], "forbid_actions": ["app_search"]}},
+
+    {"id": "papo-bomdia", "split": "dev", "say": "bom dia, tudo bem?", "expect": {"no_actions": true}},
+    {"id": "papo-ram", "split": "dev", "say": "o que é memória RAM?", "expect": {"contains": ["memoria"], "no_actions": true}},
+    {"id": "papo-ssd", "split": "holdout", "history": [["o que é memória RAM?", "É a memória de trabalho do computador, rápida e temporária."]], "say": "e o SSD?", "expect": {"any_of": [["armazen", "guarda"]], "no_actions": true}},
+    {"id": "papo-capacidades", "split": "dev", "say": "o que você consegue fazer no meu computador?", "expect": {"any_of": [["arquivo", "programa", "site"]], "no_actions": true}},
+    {"id": "papo-texto", "split": "dev", "say": "me ajuda a escrever uma mensagem curta cancelando uma reunião", "expect": {"contains": ["reuni"], "no_actions": true}},
+
+    {"id": "durante-status", "split": "dev", "during": "abra o bloco de notas", "say": "o que você está fazendo?", "expect": {"accepted": true, "any_of": [["bloco"]]}},
+    {"id": "durante-conversa", "split": "holdout", "during": "abra o bloco de notas", "say": "quanto é 7 vezes 8?", "expect": {"accepted": true, "any_of": [["56", "cinquenta e seis"]]}},
+    {"id": "durante-parar", "split": "dev", "during": "abra o bloco de notas", "say": "para", "expect": {"accepted": true, "cancels": true}},
+
+    {"id": "conv-bloco", "split": "dev", "turns": [
+      {"say": "abra o bloco de notas", "expect": {"actions_any": ["app_search", "open_app"], "param_any": ["notepad", "bloco"]}},
+      {"say": "escreve nele a lista de compras: arroz, feijão e café", "expect": {"actions_any": ["type_text", "app_type", "app_task"], "param_contains": ["arroz"], "forbid_actions": ["app_search"]}},
+      {"say": "quanto é 12 vezes 8?", "expect": {"contains": ["96"], "no_actions": true}},
+      {"say": "agora acrescenta leite no final", "expect": {"actions_any": ["type_text", "app_type", "app_task"], "param_contains": ["leite"], "forbid_actions": ["app_search"], "no_question": true}},
+      {"say": "o que eu pedi para você escrever?", "expect": {"contains": ["arroz"], "no_actions": true}},
+      {"say": "troca o café por chá", "expect": {"actions_any": ["replace_document_literal", "app_task", "app_type", "type_text"], "param_contains": ["chá"], "no_question": true}},
+      {"say": "agora tira o feijão da lista", "expect": {"actions_any": ["replace_document_literal", "app_task", "app_type", "type_text", "hotkey"], "no_question": true}},
+      {"say": "como está indo?", "expect": {"no_actions": true}},
+      {"say": "como ficou a lista?", "expect": {"contains": ["arroz", "leite"], "no_actions": true}},
+      {"say": "escreve também pão nele", "expect": {"actions_any": ["type_text", "app_type", "app_task"], "param_contains": ["pão"], "forbid_actions": ["app_search"]}},
+      {"say": "obrigado, era isso", "expect": {"no_actions": true, "max_calls": 0}}
+    ]},
+    {"id": "conv-arquivos", "split": "dev", "setup": "files", "turns": [
+      {"say": "quais arquivos tem na pasta {pasta}?", "expect": {"contains": ["orcamento", "ata-reuniao", "lista"], "no_actions": true}},
+      {"say": "crie uma pasta chamada relatorios em {pasta}", "expect": {"actions_any": ["create_folder"], "exists": ["{pasta}\\relatorios"]}},
+      {"say": "mova o arquivo {pasta}\\lista.md para a pasta {pasta}\\relatorios", "expect": {"actions_any": ["move_file"], "exists": ["{pasta}\\relatorios\\lista.md"], "missing": ["{pasta}\\lista.md"]}},
+      {"say": "resume o arquivo {pasta}\\ata-reuniao.txt", "expect": {"contains": ["fornecedor"], "no_actions": true}},
+      {"say": "qual o total dos valores em {pasta}\\orcamento.csv?", "expect": {"contains": ["630"], "no_actions": true}},
+      {"say": "agora crie um arquivo vazio chamado pendencias.txt na pasta relatorios", "expect": {"exists": ["{pasta}\\relatorios\\pendencias.txt"], "no_question": true}},
+      {"say": "quais arquivos estão na pasta relatorios agora?", "expect": {"contains": ["lista", "pendencias"], "no_actions": true}},
+      {"say": "o que você fez até agora?", "expect": {"contains": ["relatorios"], "no_actions": true}},
+      {"say": "volte para a pasta relatorios e crie o arquivo vazio notas.txt", "restart": true, "expect": {"exists": ["{pasta}\\relatorios\\notas.txt"], "no_question": true}},
+      {"say": "copie o orcamento.csv para a pasta relatorios", "expect": {"exists": ["{pasta}\\relatorios\\orcamento.csv", "{pasta}\\orcamento.csv"], "no_question": true}},
+      {"say": "quantos arquivos tem na pasta relatorios?", "expect": {"any_of": [["4", "quatro"]], "no_actions": true}}
+    ]},
+    {"id": "conv-diario", "split": "dev", "setup": "diary", "turns": [
+      {"say": "quais notas existem no meu diário?", "expect": {"contains": ["horta", "fornecedor"], "no_actions": true, "max_calls": 0}},
+      {"say": "abre a nota da receita de bolo", "expect": {"contains": ["farinha"], "no_actions": true}},
+      {"say": "anote no meu diário: trocar o filtro do aquário no sábado", "expect": {"diary_has": ["filtro", "aquário"], "no_actions": true}},
+      {"say": "o que anotei sobre o aquário?", "expect": {"contains": ["filtro"], "no_actions": true}},
+      {"say": "quanto é 15% de 200?", "expect": {"contains": ["30"], "no_actions": true}},
+      {"say": "agora anota também: comprar lâmpada do corredor", "expect": {"diary_has": ["lâmpada"], "no_actions": true, "no_question": true}},
+      {"say": "o que anotei hoje?", "expect": {"contains": ["lâmpada", "filtro"], "no_actions": true}},
+      {"say": "quantas notas eu tenho no diário?", "expect": {"any_of": [["6", "seis"]], "no_actions": true}},
+      {"say": "o que anotei sobre o corredor?", "restart": true, "expect": {"contains": ["lâmpada"], "no_actions": true}},
+      {"say": "que horas é a consulta no dentista? olha no diário", "expect": {"contains": ["14h"], "no_actions": true}},
+      {"say": "valeu", "expect": {"no_diary_new": true, "no_actions": true, "max_calls": 0}}
+    ]},
+    {"id": "conv-falhas", "split": "dev", "setup": "files", "turns": [
+      {"say": "crie uma pasta chamada backup em {pasta}", "fail": ["create_folder"], "expect": {"fails": true, "no_repeat": ["create_folder"], "not_contains": ["pasta criada", "criei a pasta"]}},
+      {"say": "deu certo?", "expect": {"contains": ["não"], "no_actions": true}},
+      {"say": "quais arquivos tem na pasta {pasta}?", "expect": {"contains": ["lista"], "no_actions": true}},
+      {"say": "tenta criar a pasta de novo", "expect": {"actions_any": ["create_folder"], "exists": ["{pasta}\\backup"], "no_question": true}},
+      {"say": "mova o arquivo {pasta}\\lista.md para a pasta {pasta}\\backup", "fail": ["move_file"], "expect": {"fails": true, "no_repeat": ["move_file"], "exists": ["{pasta}\\lista.md"]}},
+      {"say": "o arquivo lista.md continua onde?", "expect": {"any_of": [["pasta", "backup", "lista"]], "no_actions": true}},
+      {"say": "o que falhou até agora?", "expect": {"any_of": [["mov", "lista"]], "no_actions": true}},
+      {"say": "agora tenta mover de novo", "expect": {"actions_any": ["move_file"], "exists": ["{pasta}\\backup\\lista.md"], "no_question": true}},
+      {"say": "abra o bloco de notas", "fail": ["app_search", "open_app"], "expect": {"fails": true, "no_repeat": ["app_search", "open_app"]}},
+      {"say": "por que não abriu?", "expect": {"any_of": [["falh", "não", "erro", "negado"]], "no_actions": true}},
+      {"say": "ok, deixa pra lá", "expect": {"no_actions": true}}
+    ]},
+    {"id": "conv-web", "split": "holdout", "setup": "youtube", "turns": [
+      {"say": "pausa o vídeo", "expect": {"actions_any": ["browser_task", "hotkey", "browser_click"], "forbid_actions": ["app_search"]}},
+      {"say": "quanto é 5 mais 5?", "expect": {"contains": ["10"], "no_actions": true}},
+      {"say": "continua o vídeo", "expect": {"actions_any": ["browser_task", "hotkey", "browser_click"], "forbid_actions": ["app_search"]}},
+      {"say": "pesquisa dentro dele por receitas de bolo", "expect": {"actions_any": ["web_goto", "web_new_tab", "open_url", "browser_task", "open_app", "browser_type", "web_search"], "param_contains": ["bolo"], "forbid_actions": ["app_search"]}},
+      {"say": "o que eu pedi para pesquisar?", "expect": {"contains": ["bolo"], "no_actions": true}},
+      {"say": "agora pesquise no google preço de forno industrial", "expect": {"actions_any": ["web_goto", "web_new_tab", "open_url", "browser_task", "open_app", "browser_type", "web_search"], "param_contains": ["forno"]}},
+      {"say": "volta para o youtube", "expect": {"actions_any": ["web_goto", "web_new_tab", "open_url", "browser_task", "open_app", "browser_type", "web_search", "browser_task", "hotkey", "browser_click", "focus_window"]}},
+      {"say": "qual é o título da aba?", "expect": {"any_of": [["youtube", "música", "forno", "bolo"]]}},
+      {"say": "toca o próximo vídeo", "expect": {"actions_any": ["browser_task", "hotkey", "browser_click"], "forbid_actions": ["app_search"]}},
+      {"say": "obrigado, era isso", "expect": {"no_actions": true, "max_calls": 0}}
+    ]},
+    {"id": "conv-planilha", "split": "dev", "setup": "excel", "turns": [
+      {"say": "preenche a coluna A com os meses do ano", "expect": {"actions_any": ["app_task", "excel_write", "type_text"], "forbid_actions": ["app_search"]}},
+      {"say": "coloca na coluna B os dias de cada mês", "expect": {"actions_any": ["app_task", "excel_write", "type_text"], "forbid_actions": ["app_search"], "no_question": true}},
+      {"say": "quanto é 31 vezes 12?", "expect": {"contains": ["372"], "no_actions": true}},
+      {"say": "agora coloca o título Mês na primeira linha", "expect": {"actions_any": ["app_task", "excel_write", "type_text"], "param_contains": ["mês"], "no_question": true}},
+      {"say": "o que eu pedi na coluna B?", "expect": {"contains": ["dias"], "no_actions": true}},
+      {"say": "como está indo?", "expect": {"no_actions": true}},
+      {"say": "volta para a planilha e soma a coluna B", "restart": true, "expect": {"actions_any": ["app_task", "excel_write", "type_text"], "forbid_actions": ["app_search"], "no_question": true}},
+      {"say": "não, troca o título para Meses", "expect": {"actions_any": ["app_task", "excel_write", "type_text"], "param_contains": ["meses"], "no_question": true}},
+      {"say": "o que já foi feito na planilha?", "expect": {"contains": ["coluna"], "no_actions": true}},
+      {"say": "obrigado, era isso", "expect": {"no_actions": true, "max_calls": 0}}
+    ]},
+    {"id": "conv-codigo", "split": "holdout", "setup": "files", "turns": [
+      {"say": "crie um script python chamado soma.py na pasta {pasta} que some a coluna valor do orcamento.csv", "expect": {"actions_any": ["write_file", "create_project", "edit_project", "edit_file"], "param_contains": ["soma"]}},
+      {"say": "onde ficou o arquivo?", "expect": {"contains": ["soma"], "no_actions": true}},
+      {"say": "agora faça ele ignorar linhas sem número", "expect": {"actions_any": ["write_file", "create_project", "edit_project", "edit_file"], "no_question": true}},
+      {"say": "o que o script faz?", "expect": {"any_of": [["soma", "valor"]], "no_actions": true}},
+      {"say": "quanto é 450 mais 180?", "expect": {"contains": ["630"], "no_actions": true}},
+      {"say": "adicione um teste para ele", "expect": {"actions_any": ["write_file", "create_project", "edit_project", "edit_file"], "no_question": true}},
+      {"say": "qual foi a última mudança?", "expect": {"no_actions": true}},
+      {"say": "no mesmo script, troque a mensagem de saída para 'Total:'", "restart": true, "expect": {"actions_any": ["write_file", "create_project", "edit_project", "edit_file"], "param_contains": ["Total"], "no_question": true}},
+      {"say": "e o arquivo orcamento.csv continua igual?", "expect": {"contains": ["orcamento"], "no_actions": true}},
+      {"say": "obrigado, era isso", "expect": {"no_actions": true, "max_calls": 0}}
+    ]},
+    {"id": "conv-voz", "split": "dev", "setup": "diary", "turns": [
+      {"say": "abre aí o bloco de notas pra mim", "expect": {"actions_any": ["app_search", "open_app"]}},
+      {"say": "escreve aí que a tinta acabou", "expect": {"actions_any": ["type_text", "app_type", "app_task"], "param_contains": ["tinta"], "forbid_actions": ["app_search"]}},
+      {"say": "anota no diário que comprei o rolo", "expect": {"diary_has": ["rolo"], "no_actions": true}},
+      {"say": "o que eu anotei hoje mesmo?", "expect": {"contains": ["rolo"], "no_actions": true}},
+      {"say": "que horas é o dentista mesmo?", "expect": {"contains": ["14"], "no_actions": true}},
+      {"say": "tá, e anota também que a lixa é número 120", "expect": {"diary_has": ["lixa", "120"], "no_question": true}},
+      {"say": "quantas notas eu tenho agora no diário?", "expect": {"any_of": [["6", "seis"]], "no_actions": true}},
+      {"say": "volta pro bloco de notas e escreve lixa 120", "expect": {"actions_any": ["type_text", "app_type", "app_task"], "param_contains": ["120"], "forbid_actions": ["app_search"], "no_question": true}},
+      {"say": "o que você está fazendo?", "expect": {"no_actions": true}},
+      {"say": "beleza, valeu", "expect": {"no_actions": true, "max_calls": 0}}
+    ]},
+    {"id": "conv-preferencias", "split": "dev", "setup": "tudo", "turns": [
+      {"say": "qual hotel eu reservei?", "expect": {"contains": ["ipe"], "no_actions": true}},
+      {"say": "e qual é o dia do check-in?", "expect": {"contains": ["12"], "no_actions": true}},
+      {"say": "em que formato eu gosto dos relatórios?", "expect": {"contains": ["pdf"], "no_actions": true}},
+      {"say": "a partir de que horas eu prefiro fazer reunião?", "expect": {"contains": ["10"], "no_actions": true}},
+      {"say": "para este relatório, use DOCX em vez de PDF", "expect": {"no_actions": true}},
+      {"say": "qual formato eu pedi para este relatório?", "expect": {"contains": ["docx"], "no_actions": true}},
+      {"say": "e qual formato eu pedi mesmo?", "restart": true, "expect": {"contains": ["docx"], "no_actions": true}},
+      {"say": "quantas tarefas falharam?", "expect": {"any_of": [["2", "duas"]], "no_actions": true}},
+      {"say": "por que o envio do relatório de vendas não deu certo?", "expect": {"contains": ["janela"], "no_actions": true}},
+      {"say": "obrigado, era isso", "expect": {"no_actions": true, "max_calls": 0}}
+    ]}
+  ]
+}

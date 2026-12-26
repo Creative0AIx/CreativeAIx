@@ -4,8 +4,12 @@ import os
 import re
 
 FIELDS = {'open_path': ('path',), 'list_files': ('path',), 'find_files': ('path', 'pattern'), 'read_file': ('path',),
-          'create_folder': ('path',), 'create_empty_file': ('path',), 'copy_file': ('source', 'destination'),
+          'create_folder': ('path',), 'create_empty_file': ('path',), 'create_text_file': ('path', 'content'),
+          'copy_file': ('source', 'destination'),
           'move_file': ('source', 'destination'), 'delete_file': ('path',)}
+
+# Só formatos que não executam: o agente de arquivos nunca grava script
+TEXT_EXTENSIONS = ('.txt', '.md', '.csv', '.json', '.log')
 
 # Pastas que a conversa ja liberou (o Controller define por execucao, na thread dela). "abra o relatorio para
 # mim" nao cita caminho: sem isto o agente de Arquivos recusava ("nao vou inferir um escopo") o arquivo que o
@@ -50,6 +54,22 @@ def conversation_roots(session) -> list:
     return sorted({os.path.realpath(p) for p in found if p and not is_network_path(p) and os.path.isdir(p)})
 
 
+_TRANSFER_VERB = re.compile(r'\b(?:mov[ae]|mover|copi[ae]|copiar)\b', re.I)
+
+
+def _cited_root(task, cited):
+    """Caminho citado sem aspas com a frase continuando ("mova C:\\x\\a.txt para uma subpasta antigos"): o escopo
+    é o que existe no disco, não a frase inteira. Para mover ou copiar um arquivo vale a pasta dele, como a conversa
+    já faz com um arquivo citado. Sem nada que exista, o texto segue como veio (e nada fica dentro dele)."""
+    from core.paths import existing_prefix, is_network_path, resolve_path
+    if is_network_path(cited):
+        return cited
+    found = existing_prefix(cited)
+    if not found or os.path.normcase(found) == os.path.normcase(resolve_path(cited)):
+        return cited
+    return os.path.dirname(found) if os.path.isfile(found) and _TRANSFER_VERB.search(task) else found
+
+
 def request_roots(task):
     from agents.subagents import PathResolver
     from core.paths import extract_path
@@ -64,7 +84,7 @@ def request_roots(task):
         # Copiar/mover explícito: as duas pastas citadas; o item movido não vira raiz (mover a raiz é proibido).
         return sorted({os.path.realpath(p) for p in transfer + list(CONVERSATION_ROOTS.get()) if p})
     if explicit:
-        roots.append(explicit)
+        roots.append(_cited_root(task, explicit))
     # Lote explícito de leitura: cada arquivo citado concede somente seu próprio caminho.
     from core.resumable_reads import parse as parse_reads
     batch = parse_reads(task)
@@ -97,6 +117,12 @@ def validate(steps, roots, allow_delete=False):
             value = params.get(key)
             if not isinstance(value, str) or not value.strip():
                 return f'Parametro obrigatorio: {key}.'
+            if key == 'content':
+                if len(value) > 20000:
+                    return 'O plano traz um texto grande demais para um arquivo novo.'
+                continue
+            if action == 'create_text_file' and not value.lower().endswith(TEXT_EXTENSIONS):
+                return 'Formato de arquivo novo não aceito: use .txt, .md, .csv, .json ou .log.'
             if key == 'pattern':
                 if '/' in value or '\\' in value or '..' in value:
                     return 'Pattern deve ser apenas um nome, sem caminho.'

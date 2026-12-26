@@ -12,7 +12,8 @@ export interface Material {
   metal?: number;
   rough?: number;
   opacity?: number;                // < 1 desenha depois, com mistura
-  kind?: "skin" | "lens" | "felt" | "shadow" | "map" | "hair" | "screen" | "acrylic";
+  kind?: "skin" | "lens" | "felt" | "shadow" | "map" | "hair" | "screen" | "acrylic" | "glass";
+  finish?: "holo" | "galaxy";      // acabamento especial do corpo
   map?: TextureName;
   glow?: number;
 }
@@ -32,6 +33,7 @@ export interface Face {
   iris: Vec3;                      // sRGB
   brows: number;                   // 0 sem, 1 retas, 2 arqueadas, 3 franzidas, 4 levantadas
   mouth: number;                   // 0 sem, 1 sorriso, 2 de canto, 3 séria, 4 rindo, 5 surpresa
+  trait: number;                   // 0 sem, 1 bochechas, 2 sardas, 3 cílios
 }
 
 export interface Scene {
@@ -54,6 +56,13 @@ const pick = <V,>(table: { readonly [key: string]: V }, key: string, fallback: V
 const IRIS: Record<string, string> = { azul: "#1f72d8", verde: "#3f8a2e", castanho: "#7a4a1e", cinza: "#515a68" };
 const BROWS: Record<string, number> = { nenhuma: 0, retas: 1, arqueadas: 2, franzidas: 3, levantadas: 4 };
 const MOUTHS: Record<string, number> = { sorriso: 1, canto: 2, neutra: 3, aberta: 4, surpresa: 5 };
+const TRAITS: Record<string, number> = { bochechas: 1, sardas: 2, cilios: 3 };
+/** Acabamentos com cor própria: a cor do agente não passa por cima. */
+const FINISHES: Record<string, Material> = {
+  ouro: { color: hex("#e0ae48"), metal: 1, rough: 0.3 },
+  holografico: { color: hex("#cfd6e4"), metal: 0.85, rough: 0.3, finish: "holo" },
+  galaxia: { color: hex("#2a1a5e"), metal: 0.35, rough: 0.34, finish: "galaxy" },
+};
 const FRAME: Record<string, string> = { preto: "#101115", ouro: "#d8ab4e", vermelho: "#c4292b", azul: "#1f3f8c", branco: "#eae4d6" };
 const CLOTH: Record<string, string> = { marrom: "#5b3a28", preto: "#232226", azul: "#1f45a0", verde: "#23a04a",
   vermelho: "#b23230", roxo: "#66399f" };
@@ -79,15 +88,19 @@ export function buildScene(spec: MascotSpec, tint: string | null): Scene {
   const put: Put = (name, mesh, mat, at = {}, group = "head") =>
     parts.push({ name, mesh, mat, group, matrix: at instanceof Float32Array ? at : compose(at) });
 
-  const body: Material = tint
-    ? { color: hex(tint), metal: 0.72, rough: 0.45, kind: "skin" }
-    : { color: hex(SILVER), metal: 0.76, rough: 0.45, kind: "skin" };
+  const own = FINISHES[spec.body];
+  const body: Material = own ? { ...own, kind: "skin" }
+    : spec.body === "fosco" ? { color: hex(tint ?? "#d3d6dd"), metal: 0, rough: 0.78, kind: "skin" }
+      : tint ? { color: hex(tint), metal: 0.72, rough: 0.45, kind: "skin" }
+        : { color: hex(SILVER), metal: 0.76, rough: 0.45, kind: "skin" };
   put("corpo", ellipsoid(1, BODY_Y, 1, { cols: 96, rows: 72 }), body);
 
   glasses(spec, put);
   hat(spec, put);
   outfit(spec.outfit, put);
   accessory(spec.accessory, put);
+  if (spec.face === "bigode") mustache(put);
+  pet(spec.pet, put);
   signature(spec, put, body);
 
   put("sombra", plate(circle(1.05, 40), 0), { color: [0, 0, 0], opacity: 0.36, kind: "shadow" },
@@ -100,6 +113,7 @@ export function buildScene(spec: MascotSpec, tint: string | null): Scene {
       iris: hex(pick(IRIS, spec.eyes, "#1f72d8")),
       brows: pick(BROWS, spec.brows, 0),
       mouth: pick(MOUTHS, spec.mouth, 1),
+      trait: pick(TRAITS, spec.face, 0),
     },
     // pálpebra a meio: é o olhar confiante das referências
     restOpen: spec.mouth === "surpresa" || spec.brows === "levantadas" ? 0.92
@@ -193,6 +207,11 @@ function glasses(spec: MascotSpec, put: Put): void {
     put("barra", tube(([[-0.7, 0.25], [-0.37, 0.275], [0, 0.19], [0.37, 0.275], [0.7, 0.25]] as [number, number][]).map(
       ([x, y]) => on([x, y])), 0.047, { seg: 80, flat: 0.75 }), frame);
     temples(0.69, 0.042);
+  } else if (spec.glasses === "estrela" || spec.glasses === "coracao") {
+    const shape: [number, number][] = spec.glasses === "estrela" ? star(0.285, 0.15) : heart(0.245);
+    for (const side of [-1, 1]) eye(side, shape, 0.03);
+    bridge(0.12, 0.04, 0.022);
+    temples(0.6, 0.024);
   } else if (spec.glasses === "pixel") {
     const screen: Material = { color: hex("#0b1a0e"), kind: "screen" };
     for (const side of [-1, 1]) eye(side, roundedRect(0.5, 0.36, 0.07), 0.052, screen);
@@ -256,11 +275,21 @@ function hat(spec: MascotSpec, put: Put): void {
     }), 0.026, { seg: 128 }), { color: hex(color), rough: 0.12, metal: 0.45, glow: 0.3 });
   } else if (spec.hat === "bone") {
     put("copa", ellipsoid(0.945, 0.66, 0.945, { theta: [0, 1.4] }), cloth, { at: [0, 0.42, -0.02] });
-    put("aba", lathe([[0.86, 0.53], [1.08, 0.5], [1.3, 0.45], [1.4, 0.41]], 48, { phi: [-0.82, 0.82] }), cloth);
+    put("aba", lathe([[0.86, 0.555], [1.08, 0.515], [1.3, 0.455], [1.4, 0.41]], 48, { phi: [-0.82, 0.82] }), cloth);
+    ringAt(0.535, 0.925, 0.03, cloth, "faixa");          // fecha a emenda entre a copa e a aba
     put("botao", sphere(0.07, 20, 14), cloth, { at: [0, 1.085, -0.02] });
   } else if (spec.hat === "gorro") {
     put("gorro", ellipsoid(0.94, 0.76, 0.94, { theta: [0, 1.52] }), felt, { at: [0, 0.45, -0.03] });
     ringAt(0.53, 0.885, 0.1, felt, "dobra");
+    // tricô: nervuras na touca e na dobra, numa malha só de cada
+    const rib = (i: number, n: number) => (i / n) * Math.PI * 2;
+    put("trico", merge(...Array.from({ length: 30 }, (_, i) => tube([0.2, 0.55, 0.9, 1.2, 1.45].map((t) =>
+      [0.95 * Math.sin(t) * Math.sin(rib(i, 30)), 0.768 * Math.cos(t), 0.95 * Math.sin(t) * Math.cos(rib(i, 30))] as Vec3),
+      0.024, { seg: 20, sides: 6 }))), felt, { at: [0, 0.45, -0.03] });
+    put("trico", merge(...Array.from({ length: 46 }, (_, i) => tube([0.45, 0.53, 0.61].map((y, k) => {
+      const r = k === 1 ? 0.987 : 0.964;
+      return [r * Math.sin(rib(i, 46)), y, r * Math.cos(rib(i, 46))] as Vec3;
+    }), 0.026, { seg: 8, sides: 6 }))), felt);
     put("pompom", sphere(0.17, 28, 20), { ...felt, rough: 1 }, { at: [0, 1.27, -0.03] });
   } else if (spec.hat === "fones") {
     const shell: Material = { color: hex(color), rough: 0.24, metal: 0.2 };
@@ -287,10 +316,59 @@ function hat(spec: MascotSpec, put: Put): void {
     const at: Transform = { at: [0, 0.58, -0.02], rot: [-0.12, 0, -0.08] };
     put("aba", lathe([[0.78, 0.06], [1.0, 0.01], [1.24, -0.02], [1.27, 0.02], [1.02, 0.055], [0.8, 0.11]], 72), felt, at);
     put("cone", lathe([[0.82, 0.06], [0.62, 0.36], [0.4, 0.78], [0.22, 1.1], [0.13, 1.3], [0.001, 1.4]], 64), felt, at);
-    for (const [a, y, r] of [[-0.6, 0.3, 0.052], [0.35, 0.55, 0.036], [-0.1, 0.86, 0.03], [0.75, 0.26, 0.032], [0.1, 0.24, 0.026]] as const) {
-      const radius = 0.82 - (y - 0.06) * 0.6;
-      put("estrela", sphere(r, 12, 10), { ...gold, glow: 0.25 },
-        multiply(compose(at), compose({ at: [radius * Math.sin(a), y, radius * Math.cos(a)], scale: [1, 1, 0.45] })));
+    for (const [a, y, r] of [[-0.55, 0.34, 0.135], [0.42, 0.6, 0.1], [-0.12, 0.88, 0.078], [0.95, 0.27, 0.09],
+      [0.12, 0.25, 0.062], [0.3, 1.04, 0.048]] as const) {
+      const radius = (y < 0.78 ? 0.62 - (y - 0.36) * 0.524 : 0.4 - (y - 0.78) * 0.56) + 0.03;
+      put("estrela", plate(star(r, r * 0.46), 0.022), { ...gold, glow: 0.3 },
+        multiply(compose(at), compose({ at: [radius * Math.sin(a), y, radius * Math.cos(a)], rot: [-0.5, a, 0] })));
+    }
+  } else if (spec.hat === "astronauta") {
+    const white = solid("#eef1f6", 0.22, 0.25);
+    put("visor", ellipsoid(1.2, 1.2, 1.2, { theta: [0, 2.25], cols: 72, rows: 48 }),
+      { color: hex("#bfdcff"), rough: 0.02, opacity: 0.07, kind: "glass" }, { at: [0, 0.02, 0] });
+    put("colar", tube(circle(0.93, 56).map(([x, z]) => [x, -0.74, z] as Vec3), 0.115, { closed: true, seg: 128 }), white);
+    put("friso-colar", tube(circle(1.04, 56).map(([x, z]) => [x, -0.74, z] as Vec3), 0.02, { closed: true, seg: 128, sides: 8 }),
+      { color: hex("#2f7ee0"), rough: 0.2, metal: 0.4 });
+    for (const side of [-1, 1]) {
+      put("escotilha", ellipsoid(0.09, 0.19, 0.19), white, { at: [side * 1.19, 0.02, 0] });
+      put("luz", sphere(0.05, 16, 12), { color: hex(side < 0 ? "#e2453c" : "#8ad321"), rough: 0.2, glow: 0.7 }, { at: [side * 1.28, 0.02, 0] });
+    }
+  } else if (spec.hat === "antena") {
+    put("base", ellipsoid(0.2, 0.09, 0.2), solid("#c9ced8", 0.25, 1), { at: [0, 0.965, 0] });
+    put("antena", tube([[0, 0.98, 0], [0.02, 1.16, 0], [0.1, 1.34, 0]], 0.028), solid("#c9ced8", 0.25, 1));
+    put("sinal", sphere(0.11, 24, 18), { color: hex(color), rough: 0.1, metal: 0.3, glow: 0.85 }, { at: [0.11, 1.4, 0] });
+    for (const r of [0.19, 0.27]) {
+      put("onda", tube([-0.9, -0.3, 0.3, 0.9].map((a) => [0.11 + r * Math.sin(a), 1.4 + r * Math.cos(a), 0] as Vec3), 0.013),
+        { color: hex(color), rough: 0.3, glow: 0.6 });
+    }
+  } else if (spec.hat === "boina") {
+    const at: Transform = { at: [0.1, 0.88, -0.02], rot: [-0.06, 0, -0.2] };
+    put("boina", ellipsoid(1.0, 0.31, 0.92, { cols: 64, rows: 32 }), felt, at);
+    put("debrum", tube(circle(0.73, 48).map(([x, z]) => [x, -0.19, z] as Vec3), 0.055, { closed: true, seg: 128 }), felt, at);
+    put("talo", tube([[0, 0.28, 0], [0.03, 0.39, 0], [0.09, 0.43, 0]], 0.034), felt, at);
+  } else if (spec.hat === "formatura") {
+    const at: Transform = { at: [0, 1.1, -0.04], rot: [0.05, 0.62, -0.05] };
+    put("casquete", ellipsoid(0.93, 0.56, 0.93, { theta: [0, 1.33] }), cloth, { at: [0, 0.52, -0.04] });
+    put("tampo", roundedBox(1.55, 0.07, 1.55, 0.02, 10), cloth, at);
+    put("botao", ellipsoid(0.08, 0.045, 0.08), gold, multiply(compose(at), compose({ at: [0, 0.06, 0] })));
+    put("cordao", tube([[0, 0.07, 0], [0.45, 0.075, 0.3], [0.76, 0.06, 0.55], [0.8, -0.16, 0.58], [0.81, -0.4, 0.59]], 0.018), gold, at);
+    put("borla", lathe([[0.028, 0], [0.062, -0.07], [0.078, -0.2], [0.001, -0.2]], 20), gold,
+      multiply(compose(at), compose({ at: [0.81, -0.4, 0.59] })));
+  } else if (spec.hat === "flores") {
+    const petal = sphere(0.062, 14, 10), middle = sphere(0.038, 12, 10), leaf = sphere(0.07, 12, 10);
+    const tones = ["#f27aa8", "#f6f1ea", "#f0b429", "#8f7ae8", "#f4726a"];
+    put("ramo", tube(circle(0.77, 48).map(([x, z]) => [x, 0.64, z] as Vec3), 0.028, { closed: true, seg: 128 }), solid("#3f7d34", 0.6));
+    for (let i = 0; i < 11; i++) {
+      const a = (i / 11) * Math.PI * 2 + 0.15;
+      const spot = compose({ at: [0.8 * Math.sin(a), 0.65 + 0.03 * (i % 3), 0.8 * Math.cos(a)], rot: [-0.55, a, 0],
+        scale: i % 2 ? 0.86 : 1.05 });
+      const tone = solid(tones[i % tones.length]!, 0.55);
+      for (let k = 0; k < 5; k++) {
+        const b = (k / 5) * Math.PI * 2 + i;
+        put("petala", petal, tone, multiply(spot, compose({ at: [0.068 * Math.cos(b), 0.068 * Math.sin(b), 0], scale: [1, 1, 0.42] })));
+      }
+      put("miolo-flor", middle, solid("#f7c531", 0.5), multiply(spot, compose({ at: [0, 0, 0.03] })));
+      put("folha", leaf, solid("#4d9a3c", 0.55), multiply(spot, compose({ at: [0.13, -0.04, -0.03], rot: [0, 0, -0.5], scale: [1.2, 0.55, 0.3] })));
     }
   } else if (spec.hat === "coroa") {
     const at: Transform = { at: [0, 0.84, 0], rot: [-0.1, 0, -0.06] };
@@ -374,9 +452,29 @@ function outfit(kind: string, put: Put): void {
       0.15, { seg: 80 }), hoodie);
     ringAt(-0.67, 0.755, 0.1, hoodie, 0.16);
     for (const side of [-1, 1]) {
-      put("cordao", tube([skin(side * 0.11, -0.72, 1.09), [side * 0.14, -0.9, 0.72], [side * 0.13, -1.05, 0.66]], 0.016),
+      put("cordao", tube([skin(side * 0.11, -0.72, 1.09), [side * 0.14, -0.86, 0.76], [side * 0.135, -0.93, 0.72]], 0.016),
         solid("#e9ebef", 0.6));
     }
+  } else if (kind === "capa") {
+    const red: Material = { color: hex("#c02633"), rough: 0.6 };
+    put("capa-heroi", surface(48, 20, (u, v) => {
+      const x = (u - 0.5) * 2 * (0.78 + 0.62 * v);
+      return [x, -0.2 - 1.0 * v, -0.62 - 0.18 * v + 0.14 * Math.sin(u * 17) * v];
+    }), red);
+    for (const side of [-1, 1]) {
+      put("alca-capa", tube([skin(side * 0.34, -0.79, 1.02), skin(side * 0.62, -0.6, 1.02), [side * 0.86, -0.36, 0.25],
+        [side * 0.84, -0.24, -0.45]], 0.04), red);
+      put("broche", ellipsoid(0.085, 0.085, 0.045), { color: hex("#dbb14f"), metal: 1, rough: 0.22 }, { at: skin(side * 0.34, -0.79, 1.05) });
+    }
+  } else if (kind === "medalha") {
+    for (const side of [-1, 1]) {
+      put("fita", plate([[side * 0.36, -0.56], [side * 0.2, -0.54], [side * -0.04, -0.84], [side * 0.09, -0.88]], 0.018,
+        (x, y) => skin(x, y, 1.04)[2]), solid(side < 0 ? "#2f6fd0" : "#d5342f", 0.5));
+    }
+    const at = skin(0, -0.9, 1.08);
+    const gold: Material = { color: hex("#dbb14f"), metal: 1, rough: 0.24 };
+    put("medalha", ellipsoid(0.15, 0.15, 0.035), gold, { at, rot: [0.5, 0, 0] });
+    put("estrela", plate(star(0.09, 0.042), 0.02), solid("#fff3c4", 0.2, 0.8), { at: [at[0], at[1] - 0.012, at[2] + 0.045], rot: [0.5, 0, 0] });
   } else if (kind === "terno") {
     const suit = solid("#232a3a", 0.7);
     for (const side of [-1, 1]) {
@@ -492,6 +590,53 @@ function accessory(kind: string, put: Put): void {
     put("balao", ellipsoid(0.31, 0.38, 0.31), { color: hex("#e23a4e"), rough: 0.08, metal: 0.25 }, { at: [1.14, 0.86, 0.1] }, "prop");
     put("no", lathe([[0.001, 0.04], [0.05, -0.03]], 16), solid("#b42a3c", 0.3), { at: [1.14, 0.48, 0.1] }, "prop");
     put("fio", tube([[1.14, 0.45, 0.1], [1.02, 0.14, 0.45], [1.08, -0.2, 0.62], [0.88, -0.46, 0.78]], 0.008), solid("#8a8f98", 0.6), {}, "prop");
+  } else if (kind === "tablet") {
+    const base: Transform = { at: [0.82, -0.62, 0.94], rot: [-0.1, -0.36, 0.08] };
+    put("tablet", roundedBox(0.7, 0.52, 0.05, 0.024, 8), solid("#23262e", 0.3, 0.6), base, "prop");
+    put("tela", plate(roundedRect(0.63, 0.45, 0.022, 2), 0), { color: [1, 1, 1], rough: 0.2, kind: "map", map: "screen", glow: 0.6 },
+      at(base, { at: [0, 0, 0.028] }), "prop");
+  } else if (kind === "paleta") {
+    const base: Transform = { at: [0.86, -0.64, 0.92], rot: [-0.18, -0.36, 0.24] };
+    const outline = Array.from({ length: 40 }, (_, i) => {
+      const a = (i / 40) * Math.PI * 2;
+      const dent = 1 - 0.3 * Math.exp(-(((a - 5.4) / 0.35) ** 2));
+      return [0.4 * Math.cos(a) * dent, 0.3 * Math.sin(a) * dent] as [number, number];
+    });
+    put("paleta", plate(outline, 0.045), solid("#c99257", 0.35), base, "prop");
+    (["#e2453c", "#f2b01e", "#38a85a", "#2f7ee0", "#8c4fd0", "#f4f5f8"] as const).forEach((color, i) => {
+      const a = 0.5 + i * 0.66;
+      put("tinta", ellipsoid(0.066, 0.058, 0.026), solid(color, 0.15), at(base, { at: [0.28 * Math.cos(a), 0.19 * Math.sin(a), 0.035] }), "prop");
+    });
+    put("pincel", tube([[-0.16, -0.26, 0.09], [0.14, 0.04, 0.09], [0.36, 0.28, 0.08]], 0.022), solid("#3a2a20", 0.35), base, "prop");
+    put("virola", tube([[0.36, 0.28, 0.08], [0.42, 0.35, 0.08]], 0.03), solid("#cfd4dc", 0.2, 1), base, "prop");
+    put("cerdas", tube([[0.42, 0.35, 0.08], [0.47, 0.42, 0.08], [0.5, 0.47, 0.08]], (t) => 0.036 * (1 - t) + 0.004),
+      solid("#2f7ee0", 0.6), base, "prop");
+  } else if (kind === "lampada") {
+    const base: Transform = { at: [1.1, 0.72, 0.4], rot: [0, 0, -0.24] };
+    put("bulbo", ellipsoid(0.21, 0.23, 0.21), { color: hex("#ffd85a"), rough: 0.05, glow: 0.95 }, at(base, { at: [0, 0.08, 0] }), "prop");
+    put("rosca", lathe([[0.1, -0.12], [0.11, -0.16], [0.095, -0.19], [0.11, -0.22], [0.09, -0.25], [0.001, -0.29]], 24),
+      solid("#c4cad4", 0.22, 1), base, "prop");
+    for (let i = -2; i <= 2; i++) {
+      const a = i * 0.62;
+      put("raio", tube([[0.3 * Math.sin(a), 0.08 + 0.32 * Math.cos(a), 0], [0.42 * Math.sin(a), 0.08 + 0.44 * Math.cos(a), 0]], 0.019),
+        { color: hex("#ffcf3a"), rough: 0.6, glow: 0.8 }, base, "prop");
+    }
+  } else if (kind === "violao") {
+    const base: Transform = { at: [0.94, -0.66, 0.84], rot: [0, -0.24, -0.62], scale: 0.94 };
+    const shape = Array.from({ length: 56 }, (_, i) => {
+      const t = (i / 56) * Math.PI * 2;
+      const y = -Math.cos(t);                                        // -1 embaixo, 1 no braço
+      const wide = 0.3 - 0.05 * y - 0.1 * Math.exp(-(((y - 0.14) / 0.3) ** 2));
+      return [Math.sin(t) * wide * (1 + 0.12 * Math.abs(Math.sin(t))), y * 0.4] as [number, number];
+    });
+    put("violao", plate(shape, 0.13), solid("#c9803c", 0.2), base, "prop");
+    put("boca-violao", plate(circle(0.085, 32), 0), solid("#1d120b", 0.8), at(base, { at: [0, 0.04, 0.069] }), "prop");
+    put("cavalete", roundedBox(0.17, 0.035, 0.022, 0.01, 4), solid("#3a2316", 0.5), at(base, { at: [0, -0.2, 0.078] }), "prop");
+    put("braco", roundedBox(0.095, 0.56, 0.055, 0.02, 6), solid("#5a3920", 0.45), at(base, { at: [0, 0.66, 0.02] }), "prop");
+    put("mao", roundedBox(0.15, 0.17, 0.055, 0.025, 6), solid("#3a2316", 0.4), at(base, { at: [0, 1.02, 0.02] }), "prop");
+    for (const x of [-0.026, 0, 0.026]) {
+      put("corda", tube([[x, -0.2, 0.095], [x, 0.4, 0.085], [x, 0.98, 0.058]], 0.0045, { sides: 5 }), solid("#e8e4d8", 0.3, 0.8), base, "prop");
+    }
   } else if (kind === "grafico") {
     const base: Transform = { at: [0.78, -0.72, 0.9], rot: [0, -0.3, 0] };
     put("base", roundedBox(0.66, 0.06, 0.22, 0.025, 8), solid("#2a2f3a", 0.3), at(base, { at: [0, -0.26, 0] }), "prop");
@@ -501,6 +646,83 @@ function accessory(kind: string, put: Put): void {
     });
     put("linha", tube([[-0.24, 0.02, 0.1], [-0.02, 0.22, 0.1], [0.22, 0.44, 0.1]], 0.016), solid("#eef1f6", 0.3), base, "prop");
   }
+}
+
+function mustache(put: Put): void {
+  const hair: Material = { color: hex("#3b2418"), rough: 0.5, metal: 0.1 };
+  for (const side of [-1, 1]) {
+    put("bigode", tube([[0.012, -0.29], [0.11, -0.325], [0.22, -0.315], [0.31, -0.25], [0.3, -0.19]].map(([x, y]) =>
+      skin(side * x!, y!, 1.028)), (t) => 0.062 * (1 - t) ** 0.8 + 0.009, { seg: 48, flat: 0.75 }), hair);
+  }
+}
+
+/** Quem acompanha o mascote. */
+function pet(kind: string, put: Put): void {
+  const dark = solid("#16181d", 0.2);
+  if (kind === "drone") {
+    const at = (local: Transform) => multiply(compose({ at: [-1.2, 0.86, 0.45], rot: [0, 0.3, 0.1] }), compose(local));
+    const white = solid("#f1f3f8", 0.2, 0.15);
+    put("drone", ellipsoid(0.2, 0.16, 0.18), white, at({}), "prop");
+    put("tela-drone", ellipsoid(0.135, 0.085, 0.05), dark, at({ at: [0.02, 0, 0.15] }), "prop");
+    for (const x of [-0.035, 0.075]) put("olho-drone", sphere(0.022, 12, 10), { color: hex("#5ee8ff"), glow: 1 }, at({ at: [x, 0.005, 0.2] }), "prop");
+    put("haste-drone", tube([[-0.3, 0.1, 0], [-0.14, 0.09, 0], [0.14, 0.09, 0], [0.3, 0.1, 0]], 0.018), white, at({}), "prop");
+    for (const x of [-0.3, 0.3]) {
+      put("motor", ellipsoid(0.035, 0.05, 0.035), dark, at({ at: [x, 0.13, 0] }), "prop");
+      put("helice", ellipsoid(0.15, 0.006, 0.15), { color: hex("#9fd8ff"), opacity: 0.45, rough: 0.1 }, at({ at: [x, 0.18, 0] }), "prop");
+    }
+  } else if (kind === "gatinho") {
+    const fur: Material = { color: hex("#e8953f"), rough: 0.95, kind: "felt" };
+    const at = (local: Transform) => multiply(compose({ at: [-0.98, -0.84, 0.86], rot: [0, 0.28, 0] }), compose(local));
+    put("gato", ellipsoid(0.19, 0.2, 0.17), fur, at({ at: [0, -0.05, -0.02] }), "prop");
+    put("gato", sphere(0.17, 32, 24), fur, at({ at: [0, 0.23, 0.02] }), "prop");
+    for (const side of [-1, 1]) {
+      put("orelha", lathe([[0.075, 0], [0.042, 0.08], [0.001, 0.14]], 16), fur,
+        at({ at: [side * 0.095, 0.34, 0], rot: [0, 0, -side * 0.34] }), "prop");
+      put("olho-gato", sphere(0.031, 14, 12), dark, at({ at: [side * 0.062, 0.25, 0.175] }), "prop");
+      put("brilho-gato", sphere(0.01, 8, 8), { color: [1, 1, 1], glow: 1 }, at({ at: [side * 0.062 - 0.01, 0.262, 0.204] }), "prop");
+      put("pata", ellipsoid(0.055, 0.042, 0.072), fur, at({ at: [side * 0.07, -0.22, 0.12] }), "prop");
+    }
+    put("focinho", sphere(0.018, 10, 8), solid("#d8606e", 0.5), at({ at: [0, 0.2, 0.19] }), "prop");
+    put("rabo", tube([[0.12, -0.19, -0.08], [0.33, -0.15, -0.02], [0.35, 0.05, 0.02], [0.27, 0.14, 0.04]], 0.042), fur, at({}), "prop");
+  } else if (kind === "passarinho") {
+    const blue = solid("#2f9be0", 0.4);
+    const at = (local: Transform) => multiply(compose({ at: [-1.18, 0.74, 0.5], rot: [0, 0.55, 0.06] }), compose(local));
+    put("passaro", ellipsoid(0.17, 0.16, 0.17), blue, at({}), "prop");
+    put("peito", ellipsoid(0.11, 0.1, 0.07), solid("#fbe7a8", 0.6), at({ at: [0.02, -0.04, 0.12] }), "prop");
+    put("bico", lathe([[0.045, 0], [0.001, 0.1]], 12, { sharp: true }), solid("#f5a11c", 0.3), at({ at: [0.09, 0.01, 0.15], rot: [1.57, 0.55, 0] }), "prop");
+    for (const [x, z] of [[0.02, 0.165], [0.13, 0.11]] as const) put("olho-passaro", sphere(0.026, 12, 10), dark, at({ at: [x, 0.06, z] }), "prop");
+    for (const side of [-1, 1]) {
+      put("asa-passaro", ellipsoid(0.12, 0.055, 0.09), solid("#1f6fb8", 0.45), at({ at: [side * 0.19, 0.03, -0.02], rot: [0, 0, side * 0.55] }), "prop");
+    }
+    put("topete-passaro", tube([[0, 0.14, 0], [0.02, 0.22, -0.01], [0.08, 0.25, -0.02]], 0.018), blue, at({}), "prop");
+    put("cauda", ellipsoid(0.07, 0.025, 0.14), blue, at({ at: [-0.08, 0.01, -0.2], rot: [-0.5, 0.4, 0] }), "prop");
+  } else if (kind === "orbita") {
+    const base: Transform = { rot: [0.55, 0, -0.2] };
+    put("anel-orbita", tube(circle(1.37, 72).map(([x, z]) => [x, 0, z] as Vec3), 0.016, { closed: true, seg: 220, sides: 8 }),
+      { color: hex("#ffd27a"), rough: 0.2, metal: 0.6, glow: 0.5 }, base, "prop");
+    for (const [a, r, color] of [[0.95, 0.12, "#e8745a"], [-1.75, 0.082, "#6fc3ff"], [2.4, 0.055, "#b79cff"]] as const) {
+      put("lua", sphere(r, 28, 20), solid(color, 0.45, 0.2),
+        multiply(compose(base), compose({ at: [1.37 * Math.cos(a), 0, 1.37 * Math.sin(a)] })), "prop");
+    }
+  }
+}
+
+/** Contorno de estrela de cinco pontas, uma delas para cima. */
+function star(outer: number, inner: number): [number, number][] {
+  return Array.from({ length: 10 }, (_, i) => {
+    const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? inner : outer;
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  });
+}
+
+/** Contorno de coração com meia largura `half`. */
+function heart(half: number): [number, number][] {
+  return Array.from({ length: 48 }, (_, i) => {
+    const t = (i / 48) * Math.PI * 2;
+    const x = Math.sin(t) ** 3;
+    const y = (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t) + 2) / 16;
+    return [x * half, y * half * 1.02];
+  });
 }
 
 /** A água que a prancha levanta: cristas que se enrolam e gotas soltas. */

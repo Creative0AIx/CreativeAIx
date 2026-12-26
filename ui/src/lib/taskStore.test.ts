@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { doneLabel } from "./agentExecution";
 import { initialTaskState, phaseIndex, taskReducer, usageLine, type TaskAction, type TaskState } from "./taskStore";
 
 const ev = (name: string, payload: unknown, now = 1000): TaskAction => ({ type: "event", name, payload, now });
@@ -372,6 +373,38 @@ describe("taskReducer", () => {
       ev("errorRaised", { run_id: 5, kind: "clarification", msg: "Qual pasta?" }),
       ev("executionFinished", { run_id: 5, success: false, result_state: "falhou" })]);
     expect([asked.status, asked.question]).toEqual(["clarify", "Qual pasta?"]);
+  });
+
+  it("soma custo e tempo de todas as ações da mensagem, sem repetir o mesmo aviso", () => {
+    // Incidente do estacionamento (24/12/2026): três ações, o cartão mostrava só a última e o erro duas vezes
+    const leg = (id: string, ms: number, cost: number, state: string) => ev("historyChanged", { entry: {
+      id, run_id: 4, success: state === "conferido", result_state: state, duration_ms: ms,
+      metrics: { api_calls: 2, tokens_est: 1000, cost_usd: cost, cost_known: true },
+    } });
+    const fail = ev("logEntry", { run_id: 4, level: "ERROR", agent: "CODE", msg: "Plano falhou: não coube" });
+    const s = run([
+      { type: "start", text: "crie o sistema", dryRun: false, now: 1_000 },
+      ev("phaseChanged", { run_id: 4 }),
+      fail, leg("a", 280_000, 0.88, "falhou"),
+      ev("phaseChanged", { run_id: 4, phase: "follow_up", msg: "Conferindo" }),
+      fail, leg("b", 244_000, 0.70, "falhou"),
+      ev("phaseChanged", { run_id: 4, phase: "follow_up", msg: "Conferindo" }),
+      leg("c", 73_000, 0.17, "conferido"),
+      leg("c", 73_000, 0.17, "conferido"),                 // a resposta regrava o mesmo registro
+      leg("c", 73_000, 0.17, "parcial"),
+      ev("executionFinished", { run_id: 4, success: true, result_state: "parcial" }, 701_000),
+    ]);
+    expect(s.finalMetrics).toMatchObject({ api_calls: 6, tokens_est: 3000 });
+    expect(s.finalMetrics!.cost_usd).toBeCloseTo(1.75);
+    expect(s.finishedMs).toBe(700_000);
+    expect(s.status).toBe("partial");
+    expect(s.steps.filter((x) => x.kind === "note")).toHaveLength(1);
+    expect(s.steps[0]!.result).toBe("Aconteceu 2 vezes.");
+  });
+
+  it("diz se o que terminou foi conferido ou só executado", () => {
+    expect([doneLabel("conferido"), doneLabel("executado"), doneLabel("objetivo"), doneLabel("")])
+      .toEqual(["Feito e conferido", "Executado, sem conferência", "Concluído", "Concluído"]);
   });
 
   it("tira o símbolo repetido do resultado do passo e reabre conversa com o estado salvo", () => {

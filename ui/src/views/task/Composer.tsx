@@ -96,9 +96,10 @@ export function Composer({
   const [sendError, setSendError] = useState("");
   const [pauseNotice, setPauseNotice] = useState("");
   useEffect(() => { if (!running) setPauseNotice(""); }, [running]);
-  const canSend = !running && !sending && text.trim().length > 0;
   const [recSeconds, setRecSeconds] = useState(0);
   const [attachments, setAttachments] = useState<string[]>([]);
+  // Durante uma tarefa dá para falar (andamento, "para", uma pergunta), sem anexo nem ferramenta
+  const canSend = !sending && text.trim().length > 0 && (!running || (!tool && attachments.length === 0));
   const [auth, setAuth] = useState<AuthMode | null>(null);
   const matches = useMemo(() => (tool ? [] : slashMatches(text)), [text, tool]);
   const menuOpen = matches.length > 0;
@@ -194,6 +195,12 @@ export function Composer({
     setSending(true);
     setSendError("");
     try {
+      if (running) {
+        // Não passa por onSubmit: a tarefa que está na tela continua lá
+        await core().call("executeTask", text.trim(), false, false);
+        setText("");
+        return;
+      }
       const t = await messageWithAttachments(text.trim(), attachments,
         (paths) => core().call("attachFiles", JSON.stringify(paths)));
       await onSubmit(t, { dryRun, report, tool, folder: tool ? folder : "" });
@@ -350,6 +357,8 @@ export function Composer({
             placeholder={
               voice.live
                 ? "Conversa ao vivo: pode falar (ou digitar)..."
+                : running
+                  ? "Pergunte o andamento ou diga \"para\""
                 : tool
                   ? folder
                     ? `O que o ${toolName(tool)} deve fazer no projeto?`
@@ -435,7 +444,7 @@ export function Composer({
               className={cn("composer-tool", recording && "bg-bad/15 text-bad-ink hover:text-bad-ink")}
             />
           </Hint>
-          {running ? (
+          {running && (
             <>
             <button type="button" className="composer-pause rounded-r2 px-2 py-1 text-xs text-fg-muted hover:bg-row-hover"
               title="Pausar uma sequência de arquivos após conferir a etapa atual"
@@ -447,7 +456,8 @@ export function Composer({
             </button>
             <IconButton icon="stop" label="Parar (Esc)" onClick={() => void core().call("forceStop")} className="bg-primary text-fg-inverse hover:bg-primary hover:text-fg-inverse" />
             </>
-          ) : (
+          )}
+          {(!running || canSend) && (
             <button
               type="button"
               onClick={() => void send()}

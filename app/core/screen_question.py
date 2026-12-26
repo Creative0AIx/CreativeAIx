@@ -28,7 +28,7 @@ from core.lexicon import norm
 # "voce esta vendo", "ta vendo", "consegue ver", "o que tem/aparece na tela", "o que voce ve", "esta aberto na tela"
 _SCREEN = re.compile(
     r"\b(?:(?:voce|vc|tu)\s+(?:esta|ta|tá|consegue|pode)\s+(?:vendo|ver|enxergar)|(?:ta|esta)\s+vendo|consegue\s+ver|"
-    r"(?:o\s+)?que\s+(?:tem|aparece|esta|ta)\s+(?:na|em)\s+(?:minha\s+)?tela|o\s+que\s+(?:voce|vc)\s+(?:ve|esta\s+vendo)|"
+    r"(?:o\s+)?que\s+(?:tem|aparece|esta|ta)(?:\s+(?:aparecendo|rolando|passando|escrito|abert[oa]))?\s+(?:na|em)\s+(?:minha\s+)?tela|o\s+que\s+(?:voce|vc)\s+(?:ve|esta\s+vendo)|"
     r"(?:olh[ae]|veja|confere|confira)\s+(?:a|na|minha)\s+tela|na\s+tela\s+agora|aparece\s+na\s+tela)\b")
 # Comando escondido na pergunta ("olha a tela e clica em X"): nao e so olhar, segue o fluxo de execucao
 _ACT = re.compile(r"\b(?:e\s+)?(?:clic\w*|cliqu\w*|digit\w*|escrev\w*|abr[ae]\w*|fech\w*|salv\w*|apert\w*|"

@@ -22,12 +22,14 @@ from core import source_editorial
 def topic_terms(text):
     import unicodedata
     plain = unicodedata.normalize("NFKD", text.casefold()).encode("ascii", "ignore").decode()
-    ignored = set("dos das para sobre com sem uma por que mais melhor melhores principais atual atuais recente recentes tema fontes links custo beneficio".split())
+    # Palavras da pergunta não são o assunto: exigir "versão" no resultado descartava python.org/downloads
+    ignored = set("dos das para sobre com sem uma por que mais melhor melhores principais atual atuais recente recentes tema fontes links custo beneficio "
+                  "qual quai quais como quando onde nova novo ultima ultimo versao".split())
     aliases = {"laptop": "notebook", "automovel": "carro", "celular": "smartphone",
                "version": "versao", "release": "versao", "versoe": "versao", "planilha": "spreadsheet", "instalar": "install", "instalacao": "install",
                "installation": "install", "installing": "install", "instale": "install"}
     words = {w.removesuffix("s") for w in re.findall(r"[a-z][a-z0-9]{2,}", plain) if w not in ignored}
-    return {aliases.get(w, w) for w in words}
+    return {aliases.get(w, w) for w in words} - ignored
 
 
 _DOMAIN = re.compile(r"\b(?:site:|(?:no site|no domínio|no dominio)\s+)(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})\b", re.I)
@@ -54,6 +56,15 @@ _SPARSE_TEXT = 600          # abaixo disso a página provavelmente depende das i
 def needs_visuals(request):
     """Vistas custam chamadas e tokens: só entram quando o pedido fala de algo que se vê."""
     return bool(_VISUAL.search(re.sub(r"https?://\S+", " ", request or "")))
+
+
+def plain_query(query):
+    """Segunda tentativa de busca: sem a moldura da pergunta e com os nomes próprios na frente. O Bing respondia
+    "qual é a versão mais nova do Python" com dicionários sobre a palavra "versão"."""
+    text = re.sub(r"^(?:qual|quais)\s+(?:é|e|são|sao)\s+(?:a|o|as|os)\s+", "", query.strip().rstrip("?"), flags=re.I)
+    text = re.sub(r"^(?:melhores?|principais|mais recentes)\s+", "", text, flags=re.I)
+    names = [w for i, w in enumerate(text.split()) if i and re.match(r"[A-ZÀ-Ý][\w+#.-]{2,}$", w)]
+    return " ".join(names + [w for w in text.split() if w not in names])
 
 
 def topical(query, text):
@@ -417,7 +428,7 @@ class PublicWebReader:
             except Exception as exc:
                 self.search_attempts.append({"engine": domain, "error": type(exc).__name__})
         engines = ["https://www.bing.com/search?q=", "https://html.duckduckgo.com/html/?q="]
-        simplified = re.sub(r"^(?:melhores?|principais|mais recentes)\s+", "", query, flags=re.I)
+        simplified = plain_query(query)
         if simplified != query:
             engines.insert(1, engines[0])
         for index, engine in enumerate(engines):
@@ -440,7 +451,8 @@ class PublicWebReader:
         from core.config import get_config
         from core.provider_registry import capabilities, configured, provider_of
         cfg = get_config()
-        model = cfg.get_model("web")
+        from core.ai_client import local_brain
+        model = local_brain() or cfg.get_model("web")     # o modelo local não tem a busca do provedor
         if (cfg.get("chat.web_search", True) is False or not capabilities(model).server_tools
                 or not configured(provider_of(model))):
             return []

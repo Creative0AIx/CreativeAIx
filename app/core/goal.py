@@ -293,6 +293,9 @@ def assess(run, success, *, skipped=False, stop_reason=None):
         if required(run.contract.original) and getattr(run, "test_status", None) != "reported_pass":
             delivery_missing = True
             ok = False
+        if any((row.get("artifacts") or {}).get("pending") for row in projects):
+            delivery_missing = True        # projeto em etapas com arquivo faltando ou import quebrado
+            ok = False
         requested = requested_folder(run.contract.original)
         if requested:
             try:

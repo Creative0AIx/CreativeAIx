@@ -3,6 +3,7 @@ signal answerDelta(QString) -> void
 signal answerReady(QString) -> void
 signal apiUsage(QString) -> void
 signal assistantMessage(QString) -> void
+signal sideReply(QString) -> void
 signal cancelled(QString) -> void
 signal codingStatus(QString) -> void
 signal cognitiveActivity(QString) -> void

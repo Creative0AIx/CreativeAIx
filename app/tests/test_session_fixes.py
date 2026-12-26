@@ -156,7 +156,7 @@ class CodeAgentIntent(unittest.TestCase):
 
 
 class OversizedSite(unittest.TestCase):
-    def test_truncated_answer_asks_for_a_smaller_project_not_the_same_again(self):
+    def test_truncated_answer_is_split_into_stages_without_shrinking_the_request(self):
         from agents.artifact_planner import plan_artifact
         manifest = {"name": "site", "files": [{"path": "index.html", "content": "<html><body>ok</body></html>"}]}
         client = SimpleNamespace(metrics={"truncated": 0}, prompts=[], efforts=[])
@@ -174,8 +174,11 @@ class OversizedSite(unittest.TestCase):
         with patch("agents.artifact_planner.brain_guide", return_value=""):
             result = plan_artifact(agent, "criar um site estático bem profissional sobre eleições")
         self.assertEqual(result["steps"][0]["params"]["manifest"]["name"], "site")
-        self.assertIn("mais enxuta", client.prompts[1])
-        self.assertEqual(client.efforts, ["medium", "low"])     # site estatico nao usa raciocinio alto
+        self.assertTrue(result["staged"])                           # plano dos arquivos e depois o conteudo
+        self.assertEqual(len(client.prompts), 3)
+        self.assertIn("ESCREVA AGORA: index.html", client.prompts[2])
+        self.assertNotIn("enxuta", " ".join(client.prompts))        # o pedido da pessoa nao encolhe
+        self.assertEqual(client.efforts, ["medium"] * 3)            # site estatico nao usa raciocinio alto
 
     def test_truncated_twice_gives_a_clear_message(self):
         from agents.artifact_planner import plan_artifact

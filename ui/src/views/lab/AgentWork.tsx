@@ -140,9 +140,9 @@ export function AgentSkills({ agent }: { agent: string }) {
         <GlassPanel className="space-y-3 p-5">
           <h3 className="text-md font-semibold text-fg">{form.mode === "new" ? `Nova skill para ${look.name}` : `Ligar “${form.row.name}” a ${look.name}`}</h3>
           {form.mode === "new" && <>
-            <Field aria-label="Nome da skill" placeholder="Nome (ex.: Revisar planilha)" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+            <Field aria-label="Nome da skill" placeholder="Nome (ex.: Revisar contrato)" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
             <Field aria-label="O que a skill faz" placeholder="O que faz, em uma frase" value={purpose} maxLength={200} onChange={(e) => setPurpose(e.target.value)} />
-            <Field aria-label="Palavras de ativação" placeholder="Palavras que ativam, separadas por vírgula (ex.: planilha, total)" value={triggers} maxLength={200} onChange={(e) => setTriggers(e.target.value)} />
+            <Field aria-label="Palavras de ativação" placeholder="Palavras que ativam, separadas por vírgula (ex.: contrato, prazo)" value={triggers} maxLength={200} onChange={(e) => setTriggers(e.target.value)} />
           </>}
           <textarea className={textarea} rows={3} maxLength={300} aria-label="Como o agente aplica"
             placeholder={`Como ${look.name} aplica a skill (uma instrução curta e conferível)`} value={line} onChange={(e) => setLine(e.target.value)} />

@@ -129,13 +129,14 @@ class FollowThroughTest(unittest.TestCase):
         self.assertEqual([r["text"] for r in self.replies], ["Abri no bloco de notas."])
         self.assert_finished_once(c)
 
-    def test_third_action_is_the_last_and_done_effects_are_not_repeated(self):
-        c = self.run_request([act("passo um", follow=True), act("passo dois", follow=True),
-                              act("passo três", follow=True), answer("Os três passos foram feitos.")], [OK, OK, OK])
+    def test_the_last_allowed_action_closes_the_chain_and_done_effects_are_not_repeated(self):
+        from core.action_result import MAX_ACTIONS
+        steps = [act(f"passo {n}", follow=True) for n in range(1, MAX_ACTIONS + 1)]
+        c = self.run_request([*steps, answer("Todos os passos foram feitos.")], [OK] * MAX_ACTIONS)
         calls = c.chat.respond.call_args_list
-        self.assertEqual([call.kwargs["allow_actions"] for call in calls[1:]], [True, True, False])
-        self.assertIn("limite de 3", calls[3].kwargs["check_action"]("passo quatro"))
-        self.assertEqual(c.engine.execute.call_count, 3)
+        self.assertEqual([call.kwargs["allow_actions"] for call in calls[1:]], [True] * (MAX_ACTIONS - 1) + [False])
+        self.assertIn(f"limite de {MAX_ACTIONS}", calls[MAX_ACTIONS].kwargs["check_action"]("passo extra"))
+        self.assertEqual(c.engine.execute.call_count, MAX_ACTIONS)
         self.assert_finished_once(c)
 
     def test_every_execution_keeps_the_standard_state_and_remembers_an_unconfirmed_effect(self):

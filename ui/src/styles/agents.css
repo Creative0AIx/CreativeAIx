@@ -480,10 +480,42 @@
   overflow: hidden;
 }
 
-/* Estúdio Visual estilo Grok Bot (seletores de cor, formas e modos de movimento) */
+/* Personalização: prévia parada à esquerda, opções em seções à direita (empilha em janela estreita) */
 .cx-grok-studio {
   display: grid;
   gap: 18px;
+}
+
+.cx-studio-cols,
+.cx-studio-preview,
+.cx-studio-options {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+@media (min-width: 760px) {
+  .cx-studio-cols {
+    grid-template-columns: 250px minmax(0, 1fr);
+    align-items: start;
+  }
+  .cx-studio-preview {
+    position: sticky;
+    top: 0;
+  }
+  .cx-studio-options {
+    padding-right: 10px;          /* a barra de rolagem não cobre o fim das linhas */
+  }
+}
+
+.cx-studio-section {
+  display: grid;
+  gap: 9px;
+}
+
+.cx-studio-section + .cx-studio-section {
+  border-top: 1px solid var(--cx-agent-surface-border);
+  padding-top: 14px;
 }
 
 .cx-grok-stage {
@@ -510,14 +542,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
+  gap: 9px;
+  padding: 5px;
 }
 
 .cx-grok-swatch {
   position: relative;
-  width: 32px;
-  height: 32px;
+  flex: none;
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
   border: 2px solid transparent;
   background-color: var(--swatch-hex);
@@ -533,7 +566,8 @@
   transform: scale(1.08);
 }
 
-.cx-grok-swatch[aria-checked="true"] {
+.cx-grok-swatch[aria-checked="true"],
+.cx-grok-swatch[data-custom="on"] {
   box-shadow:
     0 0 0 2.5px var(--bg-surface, #121417),
     0 0 0 4.5px var(--swatch-hex);
@@ -543,18 +577,6 @@
 .cx-grok-swatch:focus-visible {
   outline: 2px solid var(--cx-agent-focus-ring);
   outline-offset: 4px;
-}
-
-.cx-grok-forms {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-@media (min-width: 560px) {
-  .cx-grok-forms {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-  }
 }
 
 .cx-grok-form-btn {

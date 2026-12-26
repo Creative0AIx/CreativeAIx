@@ -71,6 +71,13 @@ export function statusFromTurnStatus(status: TaskStatus): { state: AgentStatusSt
   }
 }
 
+/** Rótulo de quem terminou bem: arquivo conferido não é o mesmo que objetivo comprovado ou programa executado. */
+export function doneLabel(resultState: string): string {
+  if (resultState === "conferido") return "Feito e conferido";
+  if (resultState === "executado") return "Executado, sem conferência";
+  return "Concluído";
+}
+
 export function deriveAgentExecution(s: TaskState): DerivedAgentExecution {
   // 1. Estados ociosos ou terminais nunca mantêm animação ativa
   if (s.status === "idle") {
@@ -108,7 +115,7 @@ export function deriveAgentExecution(s: TaskState): DerivedAgentExecution {
     return {
       agentId: s.status === "done" ? deriveTurnAgent(s) : agentId,
       state: terminal.state,
-      label: terminal.label,
+      label: s.status === "done" ? doneLabel(s.resultState) : terminal.label,
       animate: false,
       delegatedFrom: null,
     };

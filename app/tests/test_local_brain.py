@@ -1,0 +1,228 @@
+"""Regra do dono (25/12/2026): sem um modelo de API marcado no chat, quem pensa são os agentes com o modelo local.
+
+Nenhuma API paga entra nesse caminho, em nenhuma thread; o modelo de API só responde quando é o marcado."""
+import json
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import httpx
+
+from core import ai_client
+from core.model_provider import OllamaProvider
+
+LOCAL = "ollama:qwen3.5:2b-q4_K_M"
+
+
+def selected(**source):
+    return mock.patch("core.user_settings.load", return_value={"chat_response": source})
+
+
+def configured(value=LOCAL):
+    return mock.patch("core.config.get_config", return_value=mock.Mock(
+        get=lambda key, default=None: value if key == "chat.platform_model" else default))
+
+
+class Rule(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(ai_client.follow_selector, False)
+        self.addCleanup(ai_client.force_model, "")
+        ai_client.follow_selector()
+
+    def test_platform_and_mcp_answer_with_the_local_model_in_every_thread(self):
+        for source in ({"mode": "platform"}, {"mode": "mcp", "server": "s", "tool": "t"}):
+            with selected(**source), configured():
+                seen = []
+                worker = threading.Thread(target=lambda: seen.append(ai_client._chosen("claude-opus-5-5")))
+                worker.start()
+                worker.join()
+                self.assertEqual(seen, [LOCAL])
+                with self.assertRaises(ai_client.ModelCallBlocked):
+                    ai_client._gate("claude-opus-5-5", "modelo remoto")
+
+    def test_only_the_marked_api_model_answers_in_api_mode(self):
+        with selected(mode="api", model="claude-haiku-5-5"), configured():
+            ai_client.force_model("claude-haiku-5-5")
+            self.assertEqual(ai_client.local_brain(), "")
+            self.assertEqual(ai_client._chosen("claude-opus-5-5"), "claude-haiku-5-5")
+
+    def test_lab_work_keeps_its_own_model_and_scripts_are_not_affected(self):
+        with selected(mode="platform"), configured():
+            with ai_client.own_model():
+                self.assertEqual(ai_client._chosen("claude-opus-5-5"), "claude-opus-5-5")
+            ai_client.follow_selector(False)
+            self.assertEqual(ai_client._chosen("claude-opus-5-5"), "claude-opus-5-5")
+
+    def test_empty_setting_keeps_the_configured_models(self):
+        with selected(mode="platform"), configured(""):
+            self.assertEqual(ai_client._chosen("claude-sonnet-5"), "claude-sonnet-5")
+
+    def test_a_failure_says_how_to_ask_a_bigger_model(self):
+        from desktop.controller import local_limit
+        with selected(mode="platform"), configured(), mock.patch("core.ollama_server.problem", return_value=""):
+            message = local_limit("JSON irrecuperável.")
+        self.assertIn("modelo local", message)
+        self.assertIn("seletor do chat", message)
+        with selected(mode="api", model="claude-haiku-5-5"), configured():
+            self.assertEqual(local_limit("JSON irrecuperável."), "JSON irrecuperável.")
+
+
+class SmallModelTools(unittest.TestCase):
+    """O 2B gravou uma nota quando pediram para abrir o Bloco de Notas: gravar só quando a pessoa pede."""
+
+    def offered(self, said):
+        from agents.chat_agent import ChatAgent
+        from tests.test_chat_agent import FakeClient, config, reply, text
+        client = FakeClient(reply(text("ok")))
+        agent = ChatAgent(client=client, config=config())
+        agent.system_prompt = lambda: "SYSTEM"
+        with mock.patch("core.ai_client.local_brain", return_value=LOCAL):
+            agent.respond(said, None)
+        self.assertEqual(agent.model, LOCAL)
+        return {tool.get("name") for tool in client.calls[0]["tools"]}
+
+    def test_write_tools_only_on_request(self):
+        names = self.offered("abre o bloco de notas")
+        self.assertIn("executar_no_computador", names)
+        self.assertNotIn("anotar_no_diario", names)
+        self.assertNotIn("abrir_no_computador", names)
+        self.assertNotIn("web_search", names)
+        self.assertIn("anotar_no_diario", self.offered("anota aí que a chave ficou com a vizinha"))
+
+
+class OllamaContext(unittest.TestCase):
+    """Sem num_ctx o Ollama corta o prompt dos agentes em 4.096 tokens e o plano sai inválido."""
+
+    def test_agent_calls_get_a_large_context_and_no_thinking(self):
+        sent = []
+
+        def server(request):
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, text=json.dumps(
+                {"message": {"content": "ok"}, "done": True, "prompt_eval_count": 1, "eval_count": 1}) + "\n")
+
+        OllamaProvider(httpx.MockTransport(server)).generate(LOCAL, "s", [{"role": "user", "content": "u"}],
+                                                             max_tokens=64)
+        self.assertEqual(sent[0]["options"]["num_ctx"], OllamaProvider.CONTEXT_TOKENS)
+        self.assertIs(sent[0]["think"], False)
+
+    def test_only_short_structured_answers_are_deterministic(self):
+        sent = []
+
+        def server(request):
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, text=json.dumps(
+                {"message": {"content": "{}"}, "done": True, "prompt_eval_count": 1, "eval_count": 1}) + "\n")
+
+        provider = OllamaProvider(httpx.MockTransport(server))
+        for tokens in (64, 16000):     # em código longo, temperatura 0 fez o 2B repetir até o limite
+            provider.generate(LOCAL, "s", [{"role": "user", "content": "u"}], max_tokens=tokens,
+                              schema={"type": "object"})
+        self.assertEqual([row["options"]["temperature"] for row in sent], [0, 0.3])
+        self.assertEqual({row["options"]["presence_penalty"] for row in sent}, {0})
+
+
+class RequestsWithoutACommandVerb(unittest.TestCase):
+    def test_noun_phrase_request_is_marked_for_the_local_model(self):
+        from core.followup import resolve
+        from core.session import Session
+        loose = resolve("planilha de horas extras da equipe", Session(), chat_enabled=True)
+        asked = resolve("o que é uma planilha?", Session(), chat_enabled=True)
+        self.assertTrue(loose.get("sem_verbo"))
+        self.assertFalse(asked.get("sem_verbo"))
+
+    def test_code_agent_accepts_a_noun_phrase_but_not_a_compliment(self):
+        from agents.code_agent import _CREATE, _asks_to
+        self.assertTrue(_asks_to(_CREATE, "um programa em python que converta temperaturas"))
+        self.assertTrue(_asks_to(_CREATE, "queria um sitezinho para a oficina"))
+        self.assertFalse(_asks_to(_CREATE, "gostei do site que você fez"))
+
+    def test_changed_is_not_mute(self):
+        from agents.desktop_agent import _utility_steps
+        self.assertIsNone(_utility_steps("anota que a reunião mudou para sexta"))
+        self.assertEqual(_utility_steps("coloca no mudo")[0]["params"], {"keys": ["volumemute"]})
+
+    def test_dictated_text_only_keeps_the_words_of_the_request(self):
+        from agents import desktop_agent
+        said = "coloca no bloco de notas: leite e ovos"
+        for answer, expected in (("leite e ovos", "leite e ovos"), ("leite, ovos e um bolo", "")):
+            client = mock.Mock(message=mock.Mock(return_value=json.dumps({"texto": answer})))
+            with mock.patch.object(desktop_agent, "get_client", return_value=client), \
+                    mock.patch("core.ai_client.local_brain", return_value=LOCAL):
+                self.assertEqual(desktop_agent._dictated(said), expected)
+
+
+class OneModelAtATime(unittest.TestCase):
+    def test_follow_up_uses_the_platform_model_instead_of_loading_a_second_one(self):
+        from core.local_helper import LocalHelper
+        helper = LocalHelper(config={"local_helper.model": "qwen3.5:2b-q4_K_M"})
+        with mock.patch("core.ai_client.local_brain", return_value="ollama:qwen3.5:4b-q4_K_M"):
+            self.assertEqual(helper._tag(), "qwen3.5:4b-q4_K_M")
+        with mock.patch("core.ai_client.local_brain", return_value=""):
+            self.assertEqual(helper._tag(), "qwen3.5:2b-q4_K_M")
+
+
+class OllamaClosed(unittest.TestCase):
+    def test_app_starts_the_service_and_retries_once(self):
+        from core import ollama_server
+        from core.model_provider import ProviderError
+        provider = OllamaProvider()
+        refused = ProviderError("x")
+        refused.__cause__ = httpx.ConnectError("recusou")
+        with mock.patch.object(provider, "_generate", side_effect=[refused, "ok"]) as call, \
+                mock.patch.object(ollama_server, "ensure", return_value=True):
+            self.assertEqual(provider.generate(LOCAL, "s", [], max_tokens=8), "ok")
+        self.assertEqual(call.call_count, 2)
+
+    def test_tells_the_person_what_is_missing(self):
+        from core import ollama_server
+        for names, expected in ((None, "está fechado"), ([], "ollama pull"), ([LOCAL.removeprefix("ollama:")], "")):
+            with mock.patch.object(ollama_server, "installed_models", return_value=names):
+                text = ollama_server.problem(LOCAL)
+            self.assertIn(expected, text)
+            self.assertEqual(bool(text), bool(expected))
+
+    def test_nothing_is_launched_without_the_program(self):
+        from core import ollama_server
+        with mock.patch.object(ollama_server, "installed_models", return_value=None), \
+                mock.patch.object(ollama_server, "_executable", return_value=None), \
+                mock.patch.object(ollama_server, "_listening", return_value=False), \
+                mock.patch.object(ollama_server, "_failed_at", None), \
+                mock.patch.object(ollama_server.subprocess, "Popen") as launch:
+            self.assertFalse(ollama_server.ensure())
+        launch.assert_not_called()
+
+
+class PortCheck(unittest.TestCase):
+    """Com porta de verdade: a versão simulada escondeu que, no Windows, o app nunca ligava o Ollama."""
+
+    def listening_on(self, port):
+        from core import ollama_server
+        with mock.patch.object(ollama_server, "URL", f"http://127.0.0.1:{port}"):
+            return ollama_server._listening()
+
+    def test_empty_port_is_not_a_service_starting(self):
+        import socket
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        self.assertFalse(self.listening_on(port))
+
+    def test_busy_service_that_has_not_answered_is_one(self):
+        import socket
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen(1)
+            self.assertTrue(self.listening_on(server.getsockname()[1]))
+
+
+class ServerSearch(unittest.TestCase):
+    def test_local_model_has_no_provider_search(self):
+        from core.web_research import PublicWebReader
+        with mock.patch("core.ai_client.local_brain", return_value=LOCAL):
+            self.assertEqual(PublicWebReader._server_search(SimpleNamespace(), "preço"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

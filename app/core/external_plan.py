@@ -26,6 +26,7 @@ CATALOG: dict[str, dict[str, dict[str, str]]] = {
         "find_files": {"path": "pasta", "pattern": "padrão (ex.: *.pdf)"},
         "read_file": {"path": "arquivo de texto"},
         "create_folder": {"path": "pasta nova"},
+        "create_text_file": {"path": "arquivo novo .txt, .md, .csv ou .json", "content": "texto do arquivo"},
         "copy_file": {"source": "origem", "destination": "destino"},
         "move_file": {"source": "origem", "destination": "destino"},
         "delete_file": {"path": "arquivo (vai para a lixeira; pede confirmação)"},

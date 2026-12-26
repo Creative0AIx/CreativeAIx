@@ -337,13 +337,30 @@ def _process_matches(hwnd, exe):
         return False
 
 
+# App empacotado (Calculadora, Fotos...) abre por um instante como janela interna solta e só depois é encaixado
+# na moldura que a pessoa vê. Guardada como alvo, a solta "some" logo depois e a conferência reprova a abertura.
+_TRANSIENT_CLASS = "Windows.UI.Core.CoreWindow"
+
+
+def _window_class(hwnd) -> str:
+    try:
+        import ctypes
+        from ctypes import wintypes
+        name = ctypes.create_unicode_buffer(64)
+        ctypes.windll.user32.GetClassNameW(wintypes.HWND(hwnd), name, 64)
+        return name.value
+    except Exception:
+        return ""
+
+
 def _app_windows(name):
     """Janelas visiveis do app: pelo processo quando conhecido, senao pelo titulo."""
     exe = _KNOWN_EXE.get(_norm_name(name))
     hints = _title_hints(name)
     matches = []
     for window in gw.getAllWindows():
-        if not window.visible or not window.title or is_our_browser(window.title):
+        if (not window.visible or not window.title or is_our_browser(window.title)
+                or _window_class(window._hWnd) == _TRANSIENT_CLASS):
             continue
         identity = _process_matches(window._hWnd, exe) if exe and exe.endswith('.exe') else any(h in window.title.lower() for h in hints)
         if identity:
@@ -408,6 +425,7 @@ READY_STABLE_S = 0.4     # titulo parado por esse tempo = carregou
 READY_SETTLED_S = 1.0    # app que nunca fica "ocioso" (WhatsApp, apps UWP): estavel e respondendo basta
 OPENED_SETTLE_S = 0.6    # janela nova atras: tempo para o foco ainda chegar
 REUSED_WINDOW_S = 3.0    # nenhuma janela nova: o app reaproveitou a que ja estava aberta
+FRAME_SETTLE_S = 3.0     # app empacotado: a moldura ganha o titulo antes de receber o app
 
 
 def _fg_state():
@@ -522,8 +540,8 @@ class AutomationEngine(FileActions, WebActions):
             print("  UIA + InteractionLayer ativados")
         except Exception as e: print(f"  InteractionLayer: {e}")
 
-        # Repeticao: so cliques, uma vez, no controller (RETRY_ACTIONS). O RetryEngine (core/retry_engine.py) nao
-        # e usado no caminho de execucao: trocar a acao (MUTATE) poderia mudar o efeito pedido.
+        # Repeticao: so cliques, uma vez, no controller (should_retry). Trocar a acao sozinho poderia mudar o efeito
+        # pedido.
 
     def execute(self, action, params, dry_run=False):
         self.dry_run = dry_run
@@ -534,7 +552,7 @@ class AutomationEngine(FileActions, WebActions):
             "excel_write":self._excel_write, "app_search":self._app_search, "app_type":self._app_type,
             "replace_document_literal":self._replace_document_literal,
             "list_files":self._list_files,"move_file":self._move_file,"copy_file":self._copy_file,
-            "create_folder":self._create_folder,"create_empty_file":self._create_empty_file,"delete_file":self._delete_file,
+            "create_folder":self._create_folder,"create_empty_file":self._create_empty_file,"create_text_file":self._create_text_file,"delete_file":self._delete_file,
             "read_file":self._read_file,"write_file":self._write_file,"find_files":self._find_files,
             "open_app":self._app_search,"close_app":self._close_app,"focus_window":self._focus_window,
             "open_in_editor":self._open_in_editor,"ext_code_task":self._ext_code_task,
@@ -816,13 +834,9 @@ class AutomationEngine(FileActions, WebActions):
                 known = _app_windows(name)
                 subprocess.Popen(["cmd", "/c", "start", "", exe], creationflags=0x08000000, **person_popen())
                 self._await_ready(before, 12.0, early=_opened_without_focus(name, known, time.time()))
-                hwnd, title = _fg_state()
-                if (not any(hint in title.lower() for hint in self._expect)
-                        or (exe.endswith(".exe") and not _process_matches(hwnd, exe))):
-                    hwnd = _resolve_app_window(name, known)
-                    if not hwnd:
-                        return f'❌ Janela do aplicativo {name} nao confirmada ou ambigua.'
-                    _activate_hwnd(hwnd)
+                hwnd = self._confirm_app_window(name, exe, known)
+                if not hwnd:
+                    return f'❌ Janela do aplicativo {name} nao confirmada ou ambigua.'
                 self._target_hwnd = hwnd
                 return f"✅ {name}"
             except Exception:
@@ -841,6 +855,26 @@ class AutomationEngine(FileActions, WebActions):
             _activate_hwnd(hwnd)
         self._target_hwnd = hwnd
         return f"✅ {name}"
+
+    def _confirm_app_window(self, name, exe, known):
+        """A janela do app que acabou de abrir, ou None. App empacotado monta a moldura aos poucos: a da frente
+        já tem o nome certo e ainda não é dele, então ela ganha um prazo antes de procurar outra."""
+        deadline = time.time() + FRAME_SETTLE_S
+        stop = getattr(self, "should_stop", None)
+        while True:
+            front, title = _fg_state()
+            named = any(hint in title.lower() for hint in self._expect)
+            if named and (not exe.endswith(".exe") or _process_matches(front, exe)):
+                return front
+            late = time.time() >= deadline or bool(callable(stop) and stop())
+            if late or not named:
+                found = _resolve_app_window(name, known)
+                if found:
+                    _activate_hwnd(found)
+                    return found
+                if late:
+                    return None
+            time.sleep(0.1)
 
     def _open_installed(self, name, app_id=None):
         """Abre um programa instalado pelo identificador do menu Iniciar. None = a lista não está disponível

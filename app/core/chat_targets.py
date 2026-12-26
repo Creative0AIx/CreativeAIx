@@ -14,6 +14,9 @@ _KNOWN_PLACE = (rf'"?(?P<name>[\w -]+?)"?\s+{_AT}(?P<place>[\w ]+)',
 _FOLDER = re.compile(r'(?:agora\s+)?cri(?:e|a|ar)\s+(?:(?:uma|a)\s+)?(?:nova\s+)?(?:sub)?pasta\s+(.+)', re.I)
 _EDIT = re.compile(r'^(?:agora[ ,]+)?(?:melhor|adicion|inclu|acrescent|alter|modifi|atualiz|corrij|ajust|mud|refaç|reformul)\w*\b', re.I)
 _SITE = re.compile(r'\b(?:site|página|cabeçalho|rodapé|html|css|layout|navbar|header|footer)\b', re.I)
+# Documento de escritório também tem página, cabeçalho e layout, e não é um site: quem resolve é a conversa
+_DOCUMENT = re.compile(r'\b(?:planilhas?|documentos?|apresentaç(?:ão|ões)|slides?|word|excel|powerpoint|pdf|textos?|notas?|'
+                       r'diário|currículo|contrato)\b', re.I)
 
 
 def local_path(raw):
@@ -186,7 +189,8 @@ def resolve_native(text, session, roots):
     if cited and not identity(cited[1]):
         return dict(kind='clarify', task=text, question='Não encontrei essa pasta local. Qual é o caminho do projeto existente?')
     match = _FOLDER.fullmatch(text)
-    edit = _EDIT.search(text) and _SITE.search(text)
+    edit = _EDIT.search(text) and _SITE.search(text) and not (
+        _DOCUMENT.search(text) and not re.search(r'\b(?:site|html|css)\b', text, re.I))
     if not match and not edit:
         return None
     code = session.code or {}

@@ -258,6 +258,27 @@ class Session:
         body = self._conversation_block(max(1200, max_chars - len(agent)))
         return "\n".join(part for part in (agent, body) if part)
 
+    def open_lines(self, targets: Optional[dict] = None) -> list[str]:
+        """O que está aberto e pode receber a próxima ação: título, endereço, itens visíveis e último texto."""
+        from core.memory_retrieval import prompt_value
+        if targets is None:
+            targets = prompt_value(self.targets()) if self._prompt_allowed() else {}
+        lines = ["ABERTO AGORA (alvos de continuacao):"] if targets else []
+        for name, v in targets.items():
+            mark = "  <- FOCO" if name == self.focus else ""
+            if v["type"] == "web":
+                lines.append(f"- web: aba \"{v['title'][:80]}\" {v['url'][:120]}{mark}")
+                lines.extend(f"    {item[:110]}" for item in v.get("visible", [])[:15])
+            elif v["type"] == "app":
+                extra = f" | ultimo texto: \"{v['last_text'][:80]}\"" if v.get("last_text") else ""
+                lines.append(f"- {name}: janela \"{v['title'][:80]}\"{extra}{mark}")
+            elif v["type"] == "code":
+                files = ", ".join(f.split("/")[-1].split("\\")[-1] for f in v.get("files", [])[:12])
+                lines.append(f"- code: projeto {v['folder']} ({files}){mark}")
+            elif v["type"] == "folder":
+                lines.append(f"- folder: {v['path']}{mark}")
+        return lines
+
     def _conversation_block(self, max_chars: int) -> str:
         """Resumo da conversa + o que esta aberto (para resolver, voz e Maestro).
         Os pedidos recentes vao inteiros (com o conteudo literal); se passar do limite,
@@ -284,24 +305,8 @@ class Session:
                 # tornam o "pode" seguinte entendivel)
                 g.append(f"   assistente: \"{t.reply[:240 if fresh else 160]}\"")
             turns.append("\n".join(g))
-        lines = []
         tg = prompt_value(self.targets())
-        if tg:
-            lines.append("ABERTO AGORA (alvos de continuacao):")
-            for name, v in tg.items():
-                mark = "  <- FOCO" if name == self.focus else ""
-                if v["type"] == "web":
-                    lines.append(f"- web: aba \"{v['title'][:80]}\" {v['url'][:120]}{mark}")
-                    for item in v.get("visible", [])[:15]:
-                        lines.append(f"    {item[:110]}")
-                elif v["type"] == "app":
-                    extra = f" | ultimo texto: \"{v['last_text'][:80]}\"" if v.get("last_text") else ""
-                    lines.append(f"- {name}: janela \"{v['title'][:80]}\"{extra}{mark}")
-                elif v["type"] == "code":
-                    files = ", ".join(f.split("/")[-1].split("\\")[-1] for f in v.get("files", [])[:12])
-                    lines.append(f"- code: projeto {v['folder']} ({files}){mark}")
-                elif v["type"] == "folder":
-                    lines.append(f"- folder: {v['path']}{mark}")
+        lines = self.open_lines(tg)
         lines.extend(self._past_references(tg))
         if self.pending:
             pending = prompt_value(self.pending)

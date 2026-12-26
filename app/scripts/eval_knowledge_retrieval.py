@@ -6,7 +6,10 @@ as notas de orquestração, para comparar antes e depois no mesmo conjunto.
 
 `--sem-parcial` volta a parar na primeira nota que tem todas as palavras. As duas opções juntas reproduzem o antes.
 
-    python app/scripts/eval_knowledge_retrieval.py [--sem-escopo] [--sem-parcial] [--json]
+    python app/scripts/eval_knowledge_retrieval.py [--sem-escopo] [--sem-parcial] [--ajudante] [--json]
+
+`--ajudante` liga o ajudante local (core/local_helper.py, Ollama deste computador, sem custo) e informa quantas
+vezes ele foi chamado, o tempo gasto e a versão do modelo, para comparar com a busca sem ele.
 """
 from __future__ import annotations
 
@@ -99,14 +102,25 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--sem-escopo", action="store_true")
     parser.add_argument("--sem-parcial", action="store_true")
+    parser.add_argument("--ajudante", action="store_true")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    helper = None
+    if args.ajudante:
+        from core import local_helper
+        helper = local_helper._shared = local_helper.LocalHelper(
+            config={"local_helper.enabled": True, "local_helper.roles": ["ordenacao"], "local_helper.timeout_s": 60})
+        if not helper.digest():
+            print(f"Modelo {local_helper.MODEL} não está no Ollama deste computador; nada foi medido.")
+            return 2
     if args.sem_escopo:
         knowledge_context._ORCHESTRATION = ()
     if args.sem_parcial:
         ranked = BrainStore._query_index
         BrainStore._query_index = lambda self, db, query, limit, fts, partial=False: ranked(self, db, query, limit, fts)
     result = evaluate(BrainStore(APP.parent / "vault"))
+    if helper:
+        result["helper"] = {"digest": helper.digest()[:12], **helper.stats}
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=1))
         return 0

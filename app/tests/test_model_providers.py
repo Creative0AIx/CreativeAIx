@@ -324,7 +324,8 @@ class ClientRouting(unittest.TestCase):
             with patch("core.config.get_config", return_value=cfg), budget_scope(budget):
                 result = client.message_with_meta("ollama:test", "S", "pedido", max_tokens=128)
             self.assertEqual(result["text"], "feito")
-            self.assertEqual(server.payload["options"], {"num_predict": 128, "num_ctx": 2048})
+            self.assertEqual(server.payload["options"], {"num_predict": 128, "num_ctx": 2048, "temperature": 0.3,
+                                                     "presence_penalty": 0, "top_p": 0.9})
             self.assertEqual(BudgetJournal(db, "test", cap, cap).usage(), (0, 1, 22, 0, 0))
 
     def test_priced_endpoint_without_reported_usage_keeps_cost_unknown(self):
@@ -371,7 +372,8 @@ class BrainForEveryProvider(unittest.TestCase):
                    get_model=lambda n: "deepseek:deepseek-chat", get_effort=lambda n: None)
         agent = ChatAgent(client=client, config=cfg)
         agent.system_prompt = lambda: "S"
-        with patch.object(secret_store, "load", return_value=""), patch.dict(os.environ, {"DEEPSEEK_API_KEY": FAKE_KEY}),                 patch("mcp_server.call_tool", return_value="Regra: planilhas sempre em R$.") as brain:
+        with patch.object(secret_store, "load", return_value=""), patch.dict(os.environ, {"DEEPSEEK_API_KEY": FAKE_KEY}),                 patch("mcp_server.call_tool", return_value="Regra: planilhas sempre em R$.") as brain, \
+                patch("core.personal_search.elsewhere", return_value=""):      # sem o histórico desta máquina
             result = agent.respond("como formato a planilha?", None)
         brain.assert_called_once_with("brain_search", {"query": "formato de planilha", "colecao": "pessoais"})
         self.assertIn("R$", result.text)

@@ -10,6 +10,8 @@ interface Catalog { catalog: Provider[] }
 interface McpChoice { server: string; tool: string }
 export const ANTHROPIC = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 
+const SUBSCRIPTIONS = { claude: "Claude · assinatura", codex: "ChatGPT · assinatura" } as const;
+
 export function shortModel(id: string): string {
   const bare = id.includes(":") ? id.slice(id.indexOf(":") + 1) : id;
   return bare.length > 26 ? bare.slice(0, 25) + "…" : bare;
@@ -65,7 +67,8 @@ export function ModelPicker({ disabled }: { disabled?: boolean }) {
       }).catch(() => setError("Não foi possível trocar a fonte. A escolha anterior foi mantida."))
       .finally(() => setSaving(false));
   };
-  const label = selection.mode === "platform" ? "Agentes da plataforma" : selection.mode === "api" ? shortModel(selection.model) : `${selection.server} · MCP`;
+  const label = selection.mode === "platform" ? "Agentes da plataforma" : selection.mode === "api" ? shortModel(selection.model)
+    : selection.mode === "cli" ? SUBSCRIPTIONS[selection.tool] : `${selection.server} · MCP`;
   const check = (yes: boolean) => <Icon name="check" size={13} className={cn("shrink-0", yes ? "text-accent-ink" : "opacity-0")} />;
   const q = query.trim().toLowerCase();
   const groups = providers.map((p) => {
@@ -81,7 +84,7 @@ export function ModelPicker({ disabled }: { disabled?: boolean }) {
   return <Menu.Root onOpenChange={(open) => { if (open) load(); else setQuery(""); }}>
     <Menu.Trigger asChild disabled={disabled || saving}>
       <button type="button" aria-label={`Quem responde: ${label}`} title="Escolher quem responde ao chat" className="composer-source">
-        <Icon name={selection.mode === "platform" ? "layers" : selection.mode === "mcp" ? "globe" : "sparkle"} size={14} />
+        <Icon name={selection.mode === "platform" ? "layers" : selection.mode === "api" ? "sparkle" : "globe"} size={14} />
         <span>{saving ? "Salvando…" : label}</span><Icon name="chevron-down" size={12} />
       </button>
     </Menu.Trigger>
@@ -93,18 +96,17 @@ export function ModelPicker({ disabled }: { disabled?: boolean }) {
       <Menu.Item className="composer-menu-item" onSelect={() => choose({ mode: "platform" })}>
         {check(selection.mode === "platform")}<Icon name="layers" size={14} /> Agentes da plataforma
       </Menu.Item>
-      <p className="composer-menu-note">Conversa e planejamento nativos, com os modelos configurados dos agentes.</p>
+      <p className="composer-menu-note">Nossos agentes pensam com o modelo local deste computador, lembrando do que já deu certo. Nenhuma API é chamada.</p>
       <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />
-      <Menu.Label className="composer-menu-label">Conexões MCP · resposta externa</Menu.Label>
+      <Menu.Label className="composer-menu-label">Claude, ChatGPT e conexões MCP</Menu.Label>
       {mcp.map((choice) => <Menu.Item key={`${choice.server}/${choice.tool}`} className="composer-menu-item" onSelect={() => choose({ mode: "mcp", ...choice })}>
         {check(selection.mode === "mcp" && selection.server === choice.server && selection.tool === choice.tool)}
         <span className="min-w-0 truncate">{choice.server} / {choice.tool}</span>
       </Menu.Item>)}
-      {mcp.length === 0 && <>
-        <Menu.Item disabled className="composer-menu-item"><Icon name="globe" size={14} /> Claude · MCP <span className="ml-auto text-xs">Sem resposta conectada</span></Menu.Item>
-        <Menu.Item disabled className="composer-menu-item"><Icon name="globe" size={14} /> ChatGPT · MCP <span className="ml-auto text-xs">Sem resposta conectada</span></Menu.Item>
-      </>}
-      <p className="composer-menu-note">Envia só esta mensagem, sem histórico ou conteúdo dos anexos. Custo externo não medido.</p>
+      {(Object.keys(SUBSCRIPTIONS) as Array<keyof typeof SUBSCRIPTIONS>).map((tool) => <Menu.Item key={tool} className="composer-menu-item" onSelect={() => choose({ mode: "cli", tool })}>
+        {check(selection.mode === "cli" && selection.tool === tool)}<Icon name="globe" size={14} /> {SUBSCRIPTIONS[tool]}
+      </Menu.Item>)}
+      <p className="composer-menu-note">Quem você marcar planeja e os agentes executam; se falhar, ele corrige uma vez. Assinatura: pelo Claude Code ou Codex instalado, com as últimas mensagens da conversa. MCP: só a mensagem atual. Anexos não vão.</p>
       {mcpError && <p className="composer-menu-note">{mcpError}</p>}
       </>}
       {groups.filter((g) => !q || g.found.length > 0 || (typed && g.p.name !== "anthropic") || typed.startsWith("claude")).map(({ p, list, found }) => {
@@ -128,6 +130,7 @@ export function ModelPicker({ disabled }: { disabled?: boolean }) {
       {loading && <p role="status" className="composer-menu-note">Carregando fontes…</p>}
       {!loading && !providers.length && <p className="composer-menu-note">Configure uma API em Configurações › Modelos e chaves.</p>}
       <Menu.Separator className="mx-2 my-1 h-px bg-hairline" />
+      {providers.length > 0 && <p className="composer-menu-note">Modelo de API: faz o plano e os agentes executam. O provedor cobra.</p>}
       <p className="composer-menu-note">Ações no computador continuam sob as políticas e confirmações do app.</p>
     </Menu.Content></Menu.Portal>
     {error && <span role="alert" className="max-w-44 text-xs text-bad-ink">{error}</span>}

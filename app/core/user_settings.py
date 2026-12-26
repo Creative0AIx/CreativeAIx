@@ -4,6 +4,7 @@ Claude/ChatGPT Desktop). Ficam em desktop/data/settings.json (local, fora do git
 cima do config.yaml.
 
   instructions   orientacoes fixas para todo pedido ("responda curto", "planilhas em R$")
+  notes_in_chat  os agentes podem consultar as notas que a pessoa escreveu no Cérebro (desligado por padrao)
   plan_review    mostrar o plano e esperar aprovacao antes de mexer no PC (pedidos digitados)
   follow_through a conversa confere o resultado da acao e continua (ate 3 acoes por mensagem)
   keep_running   fechar a janela leva o app para a bandeja (conector e atalhos seguem); desligado por padrao
@@ -29,7 +30,7 @@ DEFAULTS: dict[str, Any] = {"instructions": "", "plan_review": False, "barge_in"
                             "live_conversation": True, "splash": True, "mini_chat": True,
                             "coding_mcp": True, "models": {}, "custom_providers": {}, "chat_brain": "app",
                             "chat_response": {"mode": "platform"}, "follow_through": True,
-                            "keep_running": False}
+                            "keep_running": False, "notes_in_chat": False}
 MODEL_TIERS = ("fast", "strong")
 CHAT_BRAINS = ("app",)
 _lock = threading.Lock()

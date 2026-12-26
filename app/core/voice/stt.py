@@ -13,6 +13,7 @@ Nenhuma politica do Windows e alterada.
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -37,6 +38,8 @@ def _import_whisper():
         for k in [k for k in sys.modules if k == "av" or k.startswith("av.")]:
             del sys.modules[k]
         sys.modules["av"] = types.ModuleType("av")   # so decode de arquivo usa; nao usamos
+    # Com o MKL, carregar o modelo "small" reservava 2,3 GB (0,4 GB usados); sem ele, 0,3 GB, mesma transcrição
+    os.environ.setdefault("CT2_USE_MKL", "0")
     from faster_whisper import WhisperModel
     return WhisperModel
 
@@ -67,7 +70,6 @@ class Transcriber:
             t = time.time()
             try:
                 WhisperModel = _import_whisper()
-                import os
                 from core.egress import offline
                 self._model = WhisperModel(self.model_size, device="cpu", compute_type=self.compute_type,
                                            local_files_only=offline(),

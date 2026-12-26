@@ -29,20 +29,36 @@ AGENTS_DIR = state_path("memory/agents", Path(__file__).resolve().parents[1] / "
 TOOLS = ("FILE", "DATA", "CODE", "WEB", "DESKTOP", "BRAIN")          # BRAIN: consultar as notas da pessoa
 TOOL_LABELS = {"FILE": "Arquivos", "DATA": "Dados", "CODE": "Código", "WEB": "Web", "DESKTOP": "Desktop",
                "BRAIN": "Cérebro", "EXTCODE": "Claude / Codex"}
-# Visual: os mascotes 3D do app ou as formas simples (as mesmas de ui/src/lib/agentCustomization.ts).
+# Visual: os mascotes 3D do app ou a esfera (as mesmas de ui/src/lib/agentCustomization.ts).
 # CLASSICO é a escultura anterior; PROGRAMADOR, SURFISTA e LEITOR seguem válidos em perfis já salvos.
 ICONS = tuple(f"art:{a}" for a in ("MAESTRO", "FILE", "CODE", "DATA", "DESKTOP", "WEB", "DETETIVE", "CLASSICO",
-                                   "PROGRAMADOR", "SURFISTA", "LEITOR")) + \
-        tuple(f"form:{f}" for f in ("orb", "blob", "squircle", "capsule", "prism", "hex", "drop"))
+                                   "PROGRAMADOR", "SURFISTA", "LEITOR")) + ("form:orb",)
+# Silhuetas que existiam antes: quem tinha uma fica com a esfera (o resto do perfil não muda)
+_OLD_ICONS = tuple(f"form:{f}" for f in ("blob", "squircle", "capsule", "prism", "hex", "drop"))
 # Mascote montável: peças em palavras curtas (o mesmo formato de ui/src/lib/mascot.ts; 10 no antigo, 11 hoje)
-_MODULAR = re.compile(r"mod:[a-z]{2,12}(\.[a-z]{2,12}){9,10}")
+_MODULAR = re.compile(r"mod:[a-z]{2,12}(\.[a-z]{2,12}){9,12}")
+
+
+def _icon(icon):
+    return "form:orb" if icon in _OLD_ICONS else icon
 
 
 def _valid_icon(icon) -> bool:
     return icon in ICONS or (isinstance(icon, str) and bool(_MODULAR.fullmatch(icon)))
 
 
-COLORS = ("auto", "earth", "crimson", "orange", "amber", "emerald", "teal", "cobalt", "violet", "pink", "slate")
+COLORS = ("auto", "crimson", "wine", "coral", "orange", "copper", "earth", "sand", "amber", "gold", "lemon",
+          "olive", "lime", "emerald", "forest", "mint", "teal", "aqua", "sky", "cobalt", "navy", "indigo", "violet",
+          "lilac", "magenta", "pink", "rose", "pearl", "slate", "graphite")
+_HEX = re.compile(r"#[0-9a-f]{6}")
+
+
+def _color(value):
+    """Cor como fica salva: nome da paleta ou "#rrggbb" minúsculo; None quando não é uma cor."""
+    if value in COLORS:
+        return value
+    value = value.strip().lower() if isinstance(value, str) else ""
+    return value if _HEX.fullmatch(value) else None
 AGENTS_MAX = 50
 INSTRUCTIONS_MAX = 2000
 MEMORY_MAX = 50
@@ -65,11 +81,11 @@ def _text(value, label: str, low: int, high: int, *, multiline: bool = False) ->
 
 def _fields(data: dict) -> dict:
     """Os campos que a pessoa edita, validados. Nada além disto entra no perfil."""
-    icon, color = data.get("icon"), data.get("color")
+    icon, color = _icon(data.get("icon")), _color(data.get("color"))
     if not _valid_icon(icon):
         raise ValueError("escolha um ícone da lista")
-    if color not in COLORS:
-        raise ValueError("escolha uma cor da lista")
+    if color is None:
+        raise ValueError("escolha uma cor da lista ou um código no formato #rrggbb")
     tools = data.get("tools")
     if not isinstance(tools, list) or any(t not in TOOLS for t in tools):
         raise ValueError("ferramenta desconhecida")
@@ -329,10 +345,11 @@ def from_draft(store, rel: str) -> dict:
     title = re.search(r"^#\s+(.+)$", note, re.MULTILINE)
     instructions = section(note, "Instruções")
     base, form = header.get("base", ""), header.get("forma", "")
-    icon = f"form:{form}" if f"form:{form}" in ICONS else f"art:{base}" if f"art:{base}" in ICONS else "form:orb"
-    icon = header["icone"] if _valid_icon(header.get("icone")) else icon
+    shape = _icon(f"form:{form}")
+    icon = shape if shape in ICONS else f"art:{base}" if f"art:{base}" in ICONS else "form:orb"
+    icon = _icon(header["icone"]) if _valid_icon(_icon(header.get("icone"))) else icon
     return save({"name": (title.group(1) if title else rel.rsplit("/", 1)[-1][:-3]).strip()[:40],
                  "goal": " ".join(section(note, "Papel").split())[:200],
                  "instructions": "" if instructions == "-" else instructions[:INSTRUCTIONS_MAX],
-                 "icon": icon, "color": header.get("cor") if header.get("cor") in COLORS else "auto",
+                 "icon": icon, "color": _color(header.get("cor", "").strip('"')) or "auto",
                  "tools": [base] if base in TOOLS else []})

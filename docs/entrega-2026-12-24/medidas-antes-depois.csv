@@ -1,0 +1,18 @@
+medida,antes,depois,observacao
+busca_top1,0.706,0.706,antes e depois do corpus
+busca_recall3,0.941,0.941,
+busca_abstencao,1.0,1.0,
+busca_vazamentos,0,0,
+busca_bytes_entregues,61084,61084,
+desenho_mascote_320px_ms,3.06-4.3,3.13-3.19,ruido de medicao
+praia_wallpaper_bytes,331400,438594,2560x1440
+testes_interface_passando,,152,sem contagem anterior registrada
+app_minimizado_cpu_pct_1_nucleo,,0-0.5,sem base
+app_na_frente_cpu_pct_1_nucleo,,23+10,principal+renderizacao; app em uso; sem base
+app_memoria_privada_gb,,4.3,sem base
+qwen_continuacao_decididas_local,0,24,de 42 falas que iriam ao modelo principal; dados fictícios
+qwen_continuacao_acerto_sem_olhar,,11 de 13,conjuntos reservado e novo antes dos dois últimos ajustes
+qwen_continuacao_mediana_s,,0.9,máximo 2.3 s; carga a frio 3.0 s
+qwen_ordenacao_top1,0.706,0.647,piorou: função desligada
+qwen_ordenacao_recall3,0.941,0.971,
+memoria_video_MiB,206,2488,com o modelo carregado; descarrega após 2 min parado

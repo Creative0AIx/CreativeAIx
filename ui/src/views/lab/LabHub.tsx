@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { AppDialog, Button, Icon } from "../../components/ui";
-import { AgentAvatar, AgentCharacterCard, AgentCustomizerDialog, GrokBotShapeSvg, useCharacterMood } from "../../components/agents";
+import { AgentAvatar, AgentCharacterCard, AgentCustomizerDialog, SphereSvg, useCharacterMood } from "../../components/agents";
 import { ProfileAvatar } from "../../components/agents/ProfileAvatar";
 import { agentProfiles, iconParts, toolsLabel, type AgentProfile, type AgentProfileDraft } from "../../lib/agentProfiles";
 import { getAgentDisplayName, getAgentPresentation } from "../../lib/agents";
 import {
-  AGENT_COLOR_PRESETS,
-  AGENT_FORM_PRESETS,
   getAgentColorPreset,
+  parseAgentColor,
+  parseAgentForm,
   useAllAgentCustomizations,
   type AgentColorId,
-  type AgentFormId,
 } from "../../lib/agentCustomization";
 import { core } from "../../lib/host";
 import { AgentFormDialog, AgentProfileDialog, type OpenedConversation } from "./AgentProfileDialogs";
 import { skillSlug } from "../../lib/skillNote";
 import { DraftRoute } from "./DraftRoute";
 import { AGENTS, AGENT_LOOK, call } from "./types";
+import memoryArt from "./memory-art.png";
 
 // Entrada do AI Research Lab: duas areas, cada uma so com o que e dela.
 //   Agentes -> o Maestro (visao geral, instrucoes, memoria, contexto, aprendizado...) e os agentes da pessoa
@@ -24,26 +24,30 @@ import { AGENTS, AGENT_LOOK, call } from "./types";
 
 export type LabArea = "agents" | "memory";
 
-const AREAS: Array<{ id: LabArea; title: string; lead: string; art: (typeof AGENTS)[number]; what: string; why: string; how: string }> = [
+const AREAS: Array<{ id: LabArea; title: string; lead: string; art?: (typeof AGENTS)[number]; print?: string; what: string; why: string; how: string }> = [
   { id: "agents", title: "Agentes", art: "MAESTRO", lead: "Seu Maestro e os agentes que você criar.",
     what: "Abrir o Maestro ou um agente seu para ver a visão geral, a memória e o contexto; e criar um agente novo.",
     why: "Corrigir de vez um jeito errado de agir, em vez de repetir a correção em toda conversa.",
     how: "Abra o Maestro ou um agente seu, ajuste e salve. Vale a partir do próximo pedido." },
-  { id: "memory", title: "Memória", art: "WEB", lead: "Veja e edite o que os agentes lembram.",
+  { id: "memory", title: "Memória", print: memoryArt, lead: "Veja e edite o que os agentes lembram.",
     what: "O harness em 3D: por onde os pedidos passam, a memória de cada agente e o que o sistema aprendeu, ao vivo.",
     why: "Entender de onde vem o contexto de uma resposta e limpar o que está velho ou errado.",
     how: "Gire e aproxime a cena, clique num agente ou numa nota e edite logo abaixo." },
 ];
 
-/** Tela principal do AI Research Lab: cada área com o personagem 3D que a representa. */
+/** Tela principal do AI Research Lab: Agentes com o personagem 3D; Memória com a ilustração em pontos. */
 export function LabHub({ onOpen }: { onOpen: (area: LabArea) => void }) {
   return (
     <div className="lab-hub" role="list" aria-label="Áreas do laboratório">
       {AREAS.map((area) => (
         <button key={area.id} type="button" role="listitem" className="lab-hub-card" onClick={() => onOpen(area.id)}>
-          <span className="lab-hub-art cx-agent-stage" style={{ "--cx-stage-tint": getAgentColorPreset("auto").hex } as CSSProperties} aria-hidden>
-            <AgentAvatar agent={area.art} size={220} decorative interactive frameless />
-          </span>
+          {area.print ? (
+            <span className="lab-hub-art lab-hub-print" aria-hidden><img src={area.print} alt="" /></span>
+          ) : (
+            <span className="lab-hub-art cx-agent-stage" style={{ "--cx-stage-tint": getAgentColorPreset("auto").hex } as CSSProperties} aria-hidden>
+              <AgentAvatar agent={area.art!} size={220} decorative interactive frameless />
+            </span>
+          )}
           <span className="lab-hub-text">
             <strong>{area.title}</strong>
             <span className="lab-hub-lead">{area.lead}</span>
@@ -61,18 +65,16 @@ export function LabHub({ onOpen }: { onOpen: (area: LabArea) => void }) {
 }
 
 export const DRAFTS_DIR = "10 Agentes/Rascunhos";
-type Draft = { rel: string; name: string; color?: AgentColorId; form?: Exclude<AgentFormId, "companion">; icon?: string };
+type Draft = { rel: string; name: string; color?: AgentColorId; form?: "orb"; icon?: string };
 
 function parseDraftFrontmatter(text: string): Pick<Draft, "color" | "form" | "icon"> {
   const m = /^---\s*\n([\s\S]*?)\n---/.exec(text);
   if (!m) return {};
   const body = m[1]!;
-  const colorMatch = /^cor:\s*([a-z]+)\s*$/m.exec(body);
+  const colorMatch = /^cor:\s*"?(#[0-9a-fA-F]{6}|[a-z]+)"?\s*$/m.exec(body);
   const formMatch = /^forma:\s*([a-z]+)\s*$/m.exec(body);
-  const color = AGENT_COLOR_PRESETS.some((c) => c.id === colorMatch?.[1]) ? (colorMatch![1] as AgentColorId) : undefined;
-  const form = AGENT_FORM_PRESETS.some((f) => f.id !== "companion" && f.id === formMatch?.[1])
-    ? (formMatch![1] as Exclude<AgentFormId, "companion">)
-    : undefined;
+  const color = parseAgentColor(colorMatch?.[1]);
+  const form = parseAgentForm(formMatch?.[1]) === "orb" ? "orb" : undefined;
   const icon = /^icone:\s*(art:[A-Z]+)\s*$/m.exec(body)?.[1];
   return { color, form, icon };
 }
@@ -85,7 +87,7 @@ function draftNote(draft: AgentProfileDraft): string {
     "---",
     "tipo: agente-rascunho",
     `base: ${base}`,
-    `cor: ${draft.color}`,
+    `cor: ${draft.color.startsWith("#") ? `"${draft.color}"` : draft.color}`,
     `forma: ${"form" in parts ? parts.form : "companion"}`,
     `icone: ${draft.icon}`,
     `criado: ${new Date().toLocaleDateString("sv-SE")}`,
@@ -109,7 +111,7 @@ function AppAgentCard({ id, onOpen, onCustomize }: { id: string; onOpen: () => v
         character={<AgentAvatar agent={id} size={248} decorative interactive frameless celebrate={mood.celebrating} />}
         corner={
           <button type="button" className="lab-agent-customize-btn" aria-label={`Personalizar visual de ${displayName}`}
-            title={`Personalizar cor, forma e animação de ${displayName}`} onClick={onCustomize}>
+            title={`Personalizar cor, corpo e animação de ${displayName}`} onClick={onCustomize}>
             <Icon name="palette" size={14} />
           </button>
         } />
@@ -194,7 +196,7 @@ export function AgentList({ onOpenMaestro, onOpenSpecialist, initialOpenId = "",
                   <ProfileAvatar icon={d.icon} color={d.color ?? "auto"} size={132} />
                 ) : d.form ? (
                   <span className="inline-flex h-[132px] w-[132px] items-center justify-center">
-                    <GrokBotShapeSvg form={d.form} hex={hex} uid={`draft-${d.rel}`} />
+                    <SphereSvg hex={hex} uid={`draft-${d.rel}`} />
                   </span>
                 ) : (
                   <Icon name="file-text" size={34} weight={1.3} />

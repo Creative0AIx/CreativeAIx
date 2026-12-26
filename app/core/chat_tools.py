@@ -82,9 +82,11 @@ class ReadScope:
 
     @classmethod
     def for_conversation(cls, user_texts: Iterable[str] = (), attached: Iterable[str] = (),
-                         home: Optional[str] = None, include_home: bool = False) -> "ReadScope":
+                         home: Optional[str] = None, include_home: bool = False,
+                         reading: bool = False) -> "ReadScope":
         """Raizes = pasta do usuario + pastas que a pessoa citou ou anexou (nunca as que o modelo inventa).
-        include_home=False: so o que a pessoa citou/anexou (escopo para abrir conteudo ativo)."""
+        include_home=False: so o que a pessoa citou/anexou (escopo para abrir conteudo ativo).
+        reading=True: escopo só de leitura, que entende a frase que continua depois do caminho."""
         from core.paths import existing_prefix, extract_path, is_network_path
         roots: list[Path] = []
 
@@ -106,7 +108,7 @@ class ReadScope:
         for text in user_texts:
             cited = extract_path(text or "")
             if cited:
-                add(existing_prefix(cited))
+                add(existing_prefix(cited, reading=reading))
         for f in attached:
             add(f)
         return cls(roots)

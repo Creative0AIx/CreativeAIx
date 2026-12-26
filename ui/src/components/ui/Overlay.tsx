@@ -38,6 +38,7 @@ export function AppDialog({
   description,
   children,
   actions,
+  wide = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -45,6 +46,8 @@ export function AppDialog({
   description?: string;
   children?: React.ReactNode;
   actions?: React.ReactNode;
+  /** Para conteúdo em duas colunas. */
+  wide?: boolean;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -52,7 +55,8 @@ export function AppDialog({
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" />
         <Dialog.Content
           className={cn(
-            "animate-enter fixed left-1/2 top-1/2 z-50 w-[min(440px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2",
+            "animate-enter fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2",
+            wide ? "w-[min(840px,calc(100vw-32px))]" : "w-[min(440px,calc(100vw-32px))]",
             "rounded-r4 border border-edge bg-glass-hi p-6 shadow-[0_24px_60px_var(--shadow)] backdrop-blur-2xl",
             // Nunca maior que a janela: o miolo rola e título e botões continuam à vista
             "flex max-h-[calc(100vh-32px)] flex-col",

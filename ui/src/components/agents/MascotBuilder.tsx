@@ -17,6 +17,8 @@ export function MascotBuilder({ value, color, onChange }: {
   onChange: (next: string) => void;
 }) {
   const spec = parseMascot(value);
+  // um mascote salvo antes das peças novas tem o texto mais curto, mas é o mesmo modelo
+  const current = value.startsWith("mod:") ? serializeMascot(spec) : "";
   const hex = getAgentColorPreset(color).hex;
   const pick = (key: MascotPartKey, id: string) => onChange(serializeMascot({ ...spec, [key]: id }));
 
@@ -26,7 +28,7 @@ export function MascotBuilder({ value, color, onChange }: {
         {MASCOT_PRESETS.map((preset) => {
           const art = serializeMascot(preset.spec);
           return (
-            <button key={preset.id} type="button" role="radio" aria-checked={art === value} aria-label={`Modelo ${preset.label}`}
+            <button key={preset.id} type="button" role="radio" aria-checked={art === current} aria-label={`Modelo ${preset.label}`}
               title={preset.label} onClick={() => onChange(art)} className="cx-grok-form-btn"
               style={{ width: "62px", padding: "4px 3px", "--cx-studio-hex": hex } as CSSProperties}>
               <span className="inline-flex h-[44px] w-[44px]">

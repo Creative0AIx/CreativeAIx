@@ -21,7 +21,7 @@ MAX_SCAN_ROWS = 10000       # limite de trabalho por aba, independente da previa
 MAX_SCAN_COLUMNS = 128
 
 _ASK = re.compile(
-    r"\b(?:resum\w*|explic\w*|analis\w*|me (?:diz|diga|fala|fale|conta|conte|mostra)|o que (?:tem|diz|mostra)|"
+    r"\b(?:resum\w*|explic\w*|analis\w*|me (?:diz|diga|fala|fale|conta|conte|mostra)|o que (?:tem|diz|mostra|faz (?:o|a|es[st][ea]))|"
     r"quais (?:sao|são)|quanto (?:deu|da|dá|é|e)|qual (?:o|a|e|é) (?:total|saldo|maior|menor|media|média|valor)|"
     r"total|saldo|principais|destaques|entender)\b", re.I)
 _REFERS = re.compile(
@@ -67,15 +67,34 @@ _QUESTION = re.compile(r"^(?:e\s+)?(?:quanto|qual|quais|o que|como|me (?:explica
                        r"|\?\s*$", re.I)
 
 
-def wants_answer(task: str, files: list[str], just_created: bool = False) -> Optional[str]:
-    """Caminho do arquivo quando o pedido e uma PERGUNTA sobre algo criado; senao None.
-    just_created: o pedido anterior acabou de criar o arquivo — "quanto deu o total?" e sobre ele."""
+_EXPLAIN = re.compile(r"^(?:e\s+)?(?:o que|como|qual|quais|quanto|por que|para que|me (?:explica|diz|fala|conta)|"
+                      r"resum|explic|analis)", re.I)
+
+
+def _named(task: str, files: list[str], folder: Optional[str]) -> Optional[str]:
+    """Arquivo citado pelo nome entre os da conversa e os da pasta em foco."""
+    paths = list(files or [])
+    if folder and os.path.isdir(folder):
+        paths = [os.path.join(folder, n) for n in os.listdir(folder)] + paths
+    hits = [p for p in paths if p.lower().endswith(READABLE)
+            and re.search(r"(?<![\w-])" + re.escape(os.path.basename(p).lower()), task.lower()) and os.path.isfile(p)]
+    return hits[-1] if hits else None
+
+
+def wants_answer(task: str, files: list[str], just_created: bool = False,
+                 folder: Optional[str] = None) -> Optional[str]:
+    """Caminho do arquivo quando o pedido e uma PERGUNTA sobre um arquivo da conversa; senao None.
+    just_created: o pedido anterior acabou de criar o arquivo — "quanto deu o total?" e sobre ele.
+    folder: pasta em foco — "o que faz o app.py dessa pasta?" le o arquivo, nao cria um projeto."""
     t = (task or "").strip()
+    if _CHANGE.search(re.sub(r"\b(?:que (?:voc[eê] )?(?:criou|gerou|fez)|acabou de (?:ser )?\w+)", "", t)):
+        return None
+    named = _named(t, files, folder) if _EXPLAIN.search(t) else None
+    if named:
+        return named
     if not files or not _ASK.search(t):
         return None
     if not _REFERS.search(t) and not (just_created and _QUESTION.search(t)):
-        return None
-    if _CHANGE.search(re.sub(r"\b(?:que (?:voc[eê] )?(?:criou|gerou|fez)|acabou de (?:ser )?\w+)", "", t)):
         return None
     return pick_file(t, files)
 

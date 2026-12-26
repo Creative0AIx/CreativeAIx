@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AppDialog, AppMenu, Button, Chip, EmptyState, Field, Icon, IconButton, Segmented, Skeleton } from "../components/ui";
+import { Switch } from "./Page";
 import { core, openExternal } from "../lib/host";
 import { BranchExplorer } from "../components/BranchExplorer";
 
@@ -114,6 +115,18 @@ export function BrainView({ initialNote }: { initialNote?: string }) {
   const [folderField, setFolderField] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const dirty = !!note && draft !== note.text;
+
+  // Sem isto, os agentes não leem as notas que a pessoa escreveu (o mesmo botão que o Diário tem)
+  const [shareNotes, setShareNotes] = useState(false);
+  useEffect(() => {
+    void call(core().call("getSettings")).then((r) => setShareNotes(!!(r as { notes_in_chat?: boolean }).notes_in_chat));
+  }, []);
+  const toggleShareNotes = (on: boolean) => {
+    void call(core().call("saveSettings", JSON.stringify({ notes_in_chat: on }))).then((r) => {
+      if (r.ok === false) return setError("Não deu para salvar.");
+      setShareNotes(!!(r as { notes_in_chat?: boolean }).notes_in_chat);
+    });
+  };
 
   const say = (m: string) => {
     setToast(m);
@@ -273,6 +286,7 @@ export function BrainView({ initialNote }: { initialNote?: string }) {
     setNote(null);
     setSuggestion(null);
     setMode("ler");
+    setMapFocus("");
   };
 
   return (
@@ -294,6 +308,10 @@ export function BrainView({ initialNote }: { initialNote?: string }) {
               ))}
             </ul>}
           </div>
+          <label className="flex items-center gap-2 text-sm text-fg-muted">
+            Usar na Conversa
+            <Switch label="Usar minhas notas na Conversa" checked={shareNotes} onChange={toggleShareNotes} />
+          </label>
           <Button size="compact" icon="network" onClick={() => setMode("mapa")}>Mapa</Button>
           <Button size="compact" icon="plus" disabled={!ov.writable} onClick={() => { setNameField(""); setFolderField(branch); setDialog("note"); }}>Nova nota</Button>
           <AppMenu trigger={<IconButton icon="more" label="Opções do Cérebro" />} items={[
@@ -584,8 +602,10 @@ function BrainMap({ graph, current, onOpen, onFocus }: { graph: Graph | null; cu
       </div>
     );
   }
-  const out = [...new Set(graph.edges.filter((e) => e.from === current && e.to !== current).map((e) => e.to))];
-  const inn = [...new Set(graph.edges.filter((e) => e.to === current && e.from !== current).map((e) => e.from))].filter((x) => !out.includes(x));
+  // As coleções de casos (dezenas de notas por agente) vão para o fim: não podem empurrar as outras para fora dos 14
+  const casesLast = (ids: string[]) => ids.sort((a, b) => Number(/\/Casos\/Casos de /i.test(a)) - Number(/\/Casos\/Casos de /i.test(b)));
+  const out = casesLast([...new Set(graph.edges.filter((e) => e.from === current && e.to !== current).map((e) => e.to))]);
+  const inn = casesLast([...new Set(graph.edges.filter((e) => e.to === current && e.from !== current).map((e) => e.from))].filter((x) => !out.includes(x)));
   const MAX = 14;
   const W = 920;
   const rows = Math.max(Math.min(out.length, MAX), Math.min(inn.length, MAX), 1);

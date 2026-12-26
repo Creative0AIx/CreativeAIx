@@ -102,23 +102,41 @@ def _messages(system, messages):
 
 
 class OllamaProvider:
+    # Sem num_ctx o Ollama usa 4.096 e corta o prompt dos agentes em silêncio (planos inválidos)
+    CONTEXT_TOKENS = 16384
     capabilities = ModelCapabilities()
     url = "http://127.0.0.1:11434/api/chat"
 
     def __init__(self, transport=None):
         self.transport = transport
 
-    def generate(self, model, system, messages, *, max_tokens, tools=(), schema=None, timeout=60,
-                 on_text=None, cancelled=lambda: False, context_limit=None) -> ModelResponse | None:
+    def generate(self, model, system, messages, **kwargs) -> ModelResponse | None:
+        try:
+            return self._generate(model, system, messages, **kwargs)
+        except ProviderError as error:
+            # Ollama fechado: o app liga o serviço e tenta uma vez
+            from core.ollama_server import ensure
+            if self.transport is None and isinstance(error.__cause__, httpx.ConnectError) and ensure():
+                return self._generate(model, system, messages, **kwargs)
+            raise
+
+    def _generate(self, model, system, messages, *, max_tokens, tools=(), schema=None, timeout=60,
+                  on_text=None, cancelled=lambda: False, context_limit=None, extra=None,
+                  options=None) -> ModelResponse | None:
         tag = model.removeprefix("ollama:")
         if not re.fullmatch(r"[a-zA-Z0-9_.:-]+", tag) or "cloud" in tag.casefold():
             raise ProviderError("Informe uma tag local do Ollama.")
-        payload = {"model": tag, "messages": _messages(system, messages), "stream": True,
-                   "options": {"num_predict": max_tokens}}
-        if context_limit is not None:
-            payload["options"]["num_ctx"] = context_limit
+        # O ajuste de fábrica do Qwen3.5 (temperatura 1, presence_penalty 1,5) fez o modelo responder "Cancún" para a
+        # capital da Austrália e inventar tabelas; com pouca aleatoriedade e sem a penalidade ele acerta
+        payload = {"model": tag, "messages": _messages(system, messages), "stream": True, "think": False,
+                   "options": {"num_predict": max_tokens, "num_ctx": context_limit or self.CONTEXT_TOKENS,
+                               "temperature": 0.3, "presence_penalty": 0, "top_p": 0.9}}
         if schema is not None:
             payload["format"] = schema
+            if max_tokens <= 4096:                    # decisão e plano curto: mesmo pedido, mesma resposta
+                payload["options"]["temperature"] = 0  # (em texto longo, o modelo pequeno entra em repetição)
+        payload["options"].update(options or {})
+        payload.update(extra or {})                # "think" e "keep_alive" do ajudante local
         names = set()
         if tools:
             if any("input_schema" not in tool for tool in tools):

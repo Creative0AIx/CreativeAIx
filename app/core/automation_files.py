@@ -46,7 +46,13 @@ class FileActions:
         manifest = validate_project(p.get('manifest'))
         # Pasta decidida pelo host antes do efeito (run_context); chamada direta cai em Documentos/Creative AIx
         folder = p.get('_project_folder') or project_target(manifest['name'])
-        return build_project(manifest, folder=folder)
+        result = build_project(manifest, folder=folder)
+        pending = [str(item)[:200] for item in p.get('pending') or []]
+        if pending:
+            # Gravado e conferido não é entregue: a avaliação do objetivo lê isto e marca como incompleto
+            result['artifacts']['pending'] = pending
+            result['result'] += '\nIncompleto. Falta ou não confere: ' + '; '.join(pending[:8])
+        return result
 
     def _create_document(self, p):
         from core.document_artifact import build_document
@@ -144,7 +150,7 @@ class FileActions:
             try: s = self._fmt(os.path.getsize(f))
             except: s = "?"
             items.append(f"{t} {i} ({s})")
-        return {"success": True, "verified": True, "entries": names,
+        return {"success": True, "verified": True, "entries": names, "artifacts": {"listed": path},
                 "result": "\n".join(items) if items else "Vazio"}
 
     def _move_file(self, p):
@@ -250,6 +256,24 @@ class FileActions:
         except FileExistsError:
             return {"success": False, "effect_started": False, "result": "Arquivo já existe; preservado."}
         return {"success": True, "verified": True, "result": f"Arquivo vazio criado: {target.name}"}
+
+    def _create_text_file(self, p):
+        target = pathlib.Path(expand(p.get("path", "")))
+        content = str(p.get("content", ""))
+        from core.native_workflows import _plain_path
+        if self.dry_run:
+            return f"[SIM] Criar o arquivo {target.name} ({len(content)} caracteres)"
+        if not target.parent.is_dir() or not _plain_path(target):
+            return {"success": False, "effect_started": False,
+                    "result": f"A pasta {target.parent} não existe. Nada foi gravado."}
+        try:
+            with target.open("x", encoding="utf-8", newline="") as stream:
+                stream.write(content)
+        except FileExistsError:
+            return {"success": False, "effect_started": False,
+                    "result": f"Já existe um arquivo {target.name}; ele foi preservado."}
+        return {"success": True, "result": f"Arquivo criado: {target}",
+                "artifacts": {"folder": str(target.parent), "files": [str(target)]}}
 
     def _write_file(self, p):
         path, content = expand(p.get("path","")), p.get("content","")

@@ -53,8 +53,11 @@ _FOLLOW = re.compile(
 _PRAISE = (r"legal|bacana|maravilha|maravilhoso|sensacional|incrivel|adorei|amei|gostei|curti|uau|nossa|"
            r"show de bola|muito bom|muito boa|ficou (?:bom|boa|otimo|otima|lindo|linda|show|perfeito|legal|top|massa|demais)|"
            r"que (?:legal|lindo|linda|bom|otimo|massa|show|bacana|maravilha)")
+# Dispensa ("deixa pra lá", "deixa, depois eu vejo"): é conversa; o ajudante local chegou a executar isto
+_DISMISS = (r"deixa(?: isso)? (?:pra|para) la|deixa quieto|(?:deixa[\s,]+)?depois (?:eu )?vejo")
 _CHAT = re.compile(r"^(?:valeu|vlw|obrigad[oa]|brigad[oa]|tmj|tamo junto|oi|ola|e ai|eai|opa|salve|bom dia|"
-                   r"boa tarde|boa noite|era isso|so isso|e isso|beleza|show|top|perfeito|massa|otimo|" + _PRAISE + r")\b"
+                   r"boa tarde|boa noite|era isso|so isso|e isso|beleza|show|top|perfeito|massa|otimo|"
+                   + _DISMISS + "|" + _PRAISE + r")\b"
                    r"(?:[\s,!.]*(?:mano|cara|era isso|so isso|valeu|obrigad[oa]|por enquanto|ai|ta|demais|mesmo|bom dia|boa tarde|"
                    r"boa noite|"
                    + _PRAISE + r"))*[\s!.]*$")
@@ -67,6 +70,16 @@ _SELF_CONTAINED = re.compile(r"^(?:pesquis[ae]|procur[ae]|busc[ae]|abr[ae]|entr[
                              r"mand[ae]|envi[ae]|apag[ae])\b(?:\s+\S+){2,}")
 
 PENDING_TTL_S = 180
+# Ajuste no que acabou de ser gerado: "muda o aluguel para 1300", "acrescenta uma conclusão"
+_EDIT_IT = re.compile(r"^(?:agora |entao |e )?(?:mud|alter|troc|ajust|corrij|corrig|acrescent|adicion|atualiz|refac|"
+                      r"refaz|inclu|remov|tir[ae]|coloc|coloqu|aument|diminu|melhor)\w*\b")
+_OFFICE_FILES = (".xlsx", ".docx", ".pptx", ".pdf")
+_ABOUT_IT = re.compile(r"\b(?:planilha|documento|texto|apresentacao|slides?|el[ae]|n?iss[oa]|nel[ae])\b")
+_NEW_VALUE = re.compile(r"\b(?:o |a |os |as )?(?P<label>[a-z]{3,}(?: [a-z]{2,}){0,2}?) para (?:r\$ ?)?(?P<value>\d(?:[\d.,]*\d)?)")
+_NOT_A_TOPIC = {"para", "como", "mais", "menos", "essa", "esse", "isso", "pela", "pelo", "sobre", "entre", "quando"}
+# Pergunta que continua a anterior sem repetir o assunto: "e a da Nova Zelândia?", "e se for à vista?"
+_ELLIPSIS = re.compile(r"^(?:e|mas)\s+(?:a|o|as|os|da|do|das|dos|de|na|no|nas|nos|em|para|pra|com|sem|se|quanto|"
+                       r"qual|quais|quem|quando|onde|como|um|uma)\b")
 # A resposta a uma pergunta de esclarecimento é anexada ao pedido; cada marca é uma rodada já respondida
 ANSWER_MARK = " — resposta à pergunta "
 
@@ -288,6 +301,59 @@ def _invented_places(task: str, said: str, context: str) -> bool:
     return False
 
 
+def is_cancel(said: str) -> bool:
+    """"para", "cancela": a fala é só um pedido de parar."""
+    return bool(_CANCEL.match(_norm((said or "").strip())))
+
+
+# Ordinais, números e textos entre aspas: o modelo pequeno não pode perder nem trocar ("o segundo" virou o primeiro)
+_EXACT = re.compile(r"\d+|\"[^\"]+\"|\b(?:primeir|segund|terceir|quart|quint|ultim)[oa]s?\b")
+
+
+def _trusted_local(data: dict, n: str, context: str = "", items: tuple = ()) -> bool:
+    """O que se aceita do ajudante local; o resto segue para o modelo principal. Continuação errada executa a
+    coisa errada, e edição de projeto ("code") custa caro demais para um modelo de 2B decidir."""
+    kind, target = data.get("kind"), data.get("target")
+    if kind == "continue":
+        if _QUESTION.search(n) and not _asks_action(n):
+            return False                              # "quanto era na loja B?" virava um clique
+        task = _norm(str(data.get("task", "")))
+        # o que a pessoa citou da conversa ou da tela continua no pedido: nome de arquivo ("o metas" virou
+        # "a lista") e palavra de um item visível ("o do piano" abriu outro vídeo)
+        names = re.findall(r"\b(\w{3,})\.\w{2,5}\b", _norm(context))
+        names += [word for item in items for word in re.findall(r"\w{4,}", _norm(item)) if word != "para"]
+        cited = [name for name in names if re.search(rf"\b{re.escape(name)}\b", n)]
+        return target not in ("code", "none", "") and all(part in task for part in _EXACT.findall(n) + cited)
+    if kind == "new":
+        return not _FOLLOW.search(n)
+    if kind in ("question", "chat"):                  # sem isto "pausa isso" virava "vou pausar", sem pausar
+        return bool(_QUESTION.search(n) or re.search(_PRAISE, n))
+    return False                                      # esclarecer e desfazer ficam com o modelo principal
+
+
+def _revision(said: str, n: str, session: Session) -> str:
+    """O pedido original mais a mudança, quando a fala ajusta o documento que acabou de sair. Sem isto a fala solta
+    caía no agente de arquivos, que só listava a pasta e a planilha ficava como estava."""
+    last = session.turns[-1] if session.turns else None
+    files = (getattr(last, "artifacts", None) or {}).get("files") or []
+    if not any(str(name).lower().endswith(_OFFICE_FILES) for name in files) or not _EDIT_IT.match(n) \
+            or re.search(r"\b(?:pasta|nome do arquivo|renome\w*)\b", n):
+        return ""
+    words = lambda text: set(re.findall(r"[a-z0-9]{4,}", text)) - _NOT_A_TOPIC
+    if not (words(n) & words(_norm(last.resolved))) and not _ABOUT_IT.search(n):
+        return ""
+    # "muda o aluguel para 1300": o número é trocado no próprio pedido. Só acrescentado no fim, o modelo pequeno
+    # repetia o valor antigo, e a conferência da planilha ainda o exigia
+    original, change = last.resolved, _NEW_VALUE.search(n)
+    if change:
+        folded = _norm(original)
+        old = re.search(rf"\b{change['label'].split()[-1]}\b\s*:?\s*(?:r\$ ?)?(\d(?:[\d.,]*\d)?)", folded)
+        if old and len(folded) == len(original):
+            # sem nota no fim: a lista ditada continua legível para o app montar a planilha sem modelo
+            return original[:old.start(1)] + change["value"] + original[old.end(1):]
+    return f"{original}. Mudança pedida depois, que vale no lugar do que foi dito antes: {said}"
+
+
 def resolve(said: str, session: Session,
             llm: Optional[Callable[[str, str], str]] = None, *, chat_enabled: bool = False) -> dict:
     """-> {"kind", "task", "target", "answer", "question", "via"}"""
@@ -325,6 +391,8 @@ def resolve(said: str, session: Session,
     if _CHAT.match(n) and len(n.split()) <= 6:
         # Papo ("valeu", "oi", "era isso"): responde como numa conversa, sem executar nada
         from core.voice.persona import get_persona
+        if re.match(_DISMISS, n):
+            session.clear_pending()                  # quem desiste não está respondendo à pergunta pendente
         greeting = re.match(r"(?:oi|ola|e ai|eai|opa|salve|bom dia|boa tarde|boa noite)\b", n)
         mood = "hello" if greeting and not re.search(r"valeu|obrigad|brigad|tmj|era isso|so isso", n) else "thanks"
         return {**base, "kind": "question", "answer": get_persona().pick(mood), "via": "papo"}
@@ -381,6 +449,10 @@ def resolve(said: str, session: Session,
     if session.empty and obvious:
         return base
 
+    revised = "" if session.pending else _revision(said, n, session)
+    if revised:
+        return {**base, "task": revised, "via": "revisao"}
+
     # Cita um app/site que NAO esta aberto na conversa -> pedido novo. Ex.: com o
     # YouTube aberto, "abra a configuracao do windows" nao e a config do YouTube.
     try:
@@ -390,6 +462,11 @@ def resolve(said: str, session: Session,
         mentioned = []
     if mentioned and not any(session.target(alvo) for alvo in mentioned):
         return {**base, "via": "app-novo"}
+
+    # Nada aberto e a pergunta só troca o assunto: é a mesma conversa. Sem o contexto, virava tarefa no navegador
+    if (chat_enabled and not session.pending and not session.targets() and "?" in said
+            and _ELLIPSIS.match(n) and not _asks_action(n)):
+        return {**base, "kind": "question", "via": "chat"}
 
     # Com algo ABERTO na conversa, o modelo decide se a fala continua nele. Antes so
     # frases com "agora/esse/o segundo..." chegavam aqui e "clica em sistema" com as
@@ -407,11 +484,25 @@ def resolve(said: str, session: Session,
     # Alvos abertos, referências e pendências conservam a resolução existente.
     if (chat_enabled and not session.pending and not session.targets()
             and not obvious and not ask_model and not _FOLLOW.search(n)):
-        return {**base, "kind": "question", "via": "chat"}
+        # Sem verbo nem pergunta ("preciso de um orçamento em planilha"): pode ser pedido; o controlador pergunta
+        # ao modelo local antes de tratar como comentário
+        return {**base, "kind": "question", "via": "chat", "sem_verbo": True}
 
     user = f"{session.context_block()}\n\nFALA NOVA: \"{said}\"\nJSON puro."
+    d = None
+    if llm is None:                        # ajudante local primeiro (se ligado no config.yaml); sem resposta, segue como antes
+        from core.local_helper import get_helper
+        d = get_helper().follow_up(user, list(session.targets()))
+        items = tuple(item for target in session.targets().values() for item in target.get("visible", []))
+        if d and not _trusted_local(d, n, user, items):
+            d = None
+        elif d and d.get("kind") == "new":
+            d["task"] = said          # pedido novo não tem o que completar: o 2B inventava ("liga o trânsito")
+        from core.ai_client import local_brain
+        if d is None and local_brain():
+            d = {}                    # o mesmo modelo com o prompt longo só erraria mais devagar
     try:
-        d = _parse((llm or _default_llm)(SYSTEM, user))
+        d = _parse((llm or _default_llm)(SYSTEM, user)) if d is None else d
     except Exception as e:
         if not obvious:
             # Sem o modelo, uma fala que nao pede nada nao vira tarefa

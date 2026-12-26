@@ -1,4 +1,5 @@
-// Praia tropical: mar turquesa transparente sobre areia branca, coqueiros, ilhas verdes e nuvens de tarde.
+// Praia tropical: mar turquesa transparente sobre areia branca, coqueiros, vegetacao de restinga, ilhas verdes e
+// nuvens de tarde.
 // exposure: 0.8
 // samples: 176
 // saturation: 1.2
@@ -86,15 +87,97 @@ float props(vec3 p) {
   if (d < 0.7) d += (fbm3(p * 2.2) - 0.5) * 0.35 + (vnoise3(p * 11.0) - 0.5) * 0.04;
   return d;
 }
+// Vegetacao de restinga nas laterais (o centro fica limpo, atras do texto do app): capim de duna, salsa-da-praia
+// (folhas rasteiras e flores) e moitas de uva-da-praia. y e sempre a altura sobre a areia.
+float tuft(vec3 q, float seed) {
+  float bound = length(q - vec3(0.0, 0.65, 0.0)) - 1.6;
+  if (bound > 0.2) return bound;
+  float d = 1e5;
+  for (int i = 0; i < 19; i++) {
+    float fi = float(i);
+    float a = fi * 2.39996 + seed * 6.0;                         // angulo aureo: folhas espalhadas sem repetir
+    float r = 0.15 + 0.95 * hash11(fi + seed * 31.0);
+    float len = 0.85 + 0.85 * hash11(fi * 3.1 + seed * 17.0);
+    vec3 dir = vec3(cos(a), 0.0, sin(a));
+    vec3 mid = dir * r * 0.35 + vec3(0.0, len * 0.78, 0.0);
+    vec3 tip = dir * r + vec3(0.0, len * (1.0 - 0.5 * r), 0.0);
+    d = min(d, sdTaper(q, dir * 0.08, mid, 0.05, 0.036));
+    d = min(d, sdTaper(q, mid, tip, 0.036, 0.005));
+  }
+  return d;
+}
+const vec3 TUFTS[14] = vec3[](                                   // x, z, tamanho
+  vec3(-9.0, 14.4, 1.05), vec3(-7.2, 16.4, 0.7), vec3(-11.0, 14.6, 1.2), vec3(-9.8, 16.8, 0.8),
+  vec3(-14.6, 9.6, 1.1), vec3(-12.0, 10.2, 0.8), vec3(-16.4, 6.0, 1.2),
+  vec3(10.2, 15.0, 1.0), vec3(11.8, 14.0, 1.25), vec3(8.4, 16.5, 0.65), vec3(12.8, 16.0, 0.85),
+  vec3(17.2, 5.2, 1.1), vec3(19.8, 3.0, 1.0), vec3(15.8, 8.0, 0.8));
+float grass(vec3 p, float y) {
+  float d = 1e5;
+  for (int i = 0; i < 14; i++) {
+    vec3 t = TUFTS[i];
+    vec3 q = vec3(p.x - t.x, y, p.z - t.y) / t.z;
+    d = min(d, tuft(q, float(i) * 0.37) * t.z);
+  }
+  return d;
+}
+float patches(vec2 xz) {
+  float m = 1.0 - length((xz - vec2(-9.2, 15.3)) / vec2(3.6, 2.4));
+  m = max(m, 1.0 - length((xz - vec2(10.6, 14.6)) / vec2(4.0, 2.8)));
+  m = max(m, 1.0 - length((xz - vec2(-13.8, 9.2)) / vec2(3.8, 2.6)));
+  m = max(m, 1.0 - length((xz - vec2(17.6, 4.0)) / vec2(3.4, 3.2)));
+  return m + 0.8 * (noise(xz * 1.3) - 0.5);
+}
+vec2 vines(vec3 p, float y) {
+  if (y > 0.7) return vec2(y - 0.5, 7.0);
+  if (patches(p.xz) < -0.7) return vec2(0.5, 7.0);
+  const float C = 0.27;
+  vec2 id = floor(p.xz / C), r = hash22(id);
+  vec2 c = (id + 0.4 + 0.2 * r) * C;
+  if (patches(c) < 0.14) return vec2(0.07, 7.0);
+  vec3 q = vec3(p.x - c.x, y - 0.05 - 0.09 * hash12(id + 3.0), p.z - c.y);
+  q.xy = rot((r.x - 0.5) * 1.0) * q.xy;
+  q.zy = rot((r.y - 0.5) * 1.0) * q.zy;
+  vec2 res = vec2(sdEllipsoid(q, vec3(0.108, 0.026, 0.108)), 7.0);
+  if (hash12(id + 11.0) > 0.93) res = opU(res, vec2(sdEllipsoid(q - vec3(0.0, 0.11, 0.0), vec3(0.07, 0.048, 0.07)), 8.0));
+  res.x = min(res.x, 0.07);                                       // nunca saltar a celula vizinha
+  return res;
+}
+float bush(vec3 q, vec3 r) {
+  float bound = sdEllipsoid(q, r);
+  if (bound > 0.3) return bound;
+  const float C = 0.4;
+  vec3 id = floor(q / C), f = q - (id + 0.5) * C;
+  float h = hash13(id + 1.3), h2 = hash13(id + 7.1);
+  f.xy = rot((h - 0.5) * 2.2) * f.xy;
+  f.zy = rot((h2 - 0.5) * 2.2) * f.zy;
+  float leaf = hash13(id + 4.7) > 0.12 ? sdEllipsoid(f, vec3(0.19, 0.035, 0.19)) : 0.2;
+  float core = sdEllipsoid(q, r * 0.55) + 0.25 * (vnoise3(q * 3.0) - 0.5);   // miolo fechado, sem ver atraves
+  return min(max(min(leaf, C * 0.25), bound), core);
+}
+vec2 plants(vec3 p, float ground) {
+  float y = p.y - ground;
+  vec2 res = vec2(grass(p, y) * 0.85, 6.0);
+  res = opU(res, vines(p, y));
+  float b = bush(vec3(p.x + 13.4, y - 0.75, p.z - 12.4), vec3(2.3, 1.35, 1.8));
+  b = min(b, bush(vec3(p.x + 17.0, y - 0.6, p.z - 7.0), vec3(2.4, 1.3, 1.8)));
+  b = min(b, bush(vec3(p.x - 14.2, y - 0.7, p.z - 11.6), vec3(2.4, 1.3, 1.9)));
+  b = min(b, bush(vec3(p.x - 21.0, y - 0.6, p.z - 2.0), vec3(2.6, 1.4, 2.0)));
+  return opU(res, vec2(b * 0.9, 9.0));
+}
 vec2 map(vec3 p) {
   float h = terrain(p.xz);
   vec2 res = vec2((p.y - h) * 0.6, 1.0);
   if (p.z > -12.0 && p.y > -1.0) res = opU(res, palms(p));
   res = opU(res, vec2(props(p), 2.0));
+  if (p.z > -1.0 && p.y < 4.0 && abs(p.x) < 26.0) res = opU(res, plants(p, h));
   return res;
 }
 
 Mat material(float id, vec3 p, inout vec3 n) {
+  if (id > 8.5) return Mat(mix(vec3(0.016, 0.06, 0.008), vec3(0.085, 0.14, 0.024), noise(p.xz * 3.1 + p.y * 2.0)), 0.55, 0.03, 0.0, vec3(0), 0);
+  if (id > 7.5) return matte(mix(vec3(0.55, 0.07, 0.3), vec3(0.75, 0.32, 0.6), noise(p.xz * 9.0)), 0.6);
+  if (id > 6.5) return Mat(mix(vec3(0.022, 0.085, 0.012), vec3(0.08, 0.18, 0.03), noise(p.xz * 2.4)), 0.38, 0.04, 0.0, vec3(0), 0);
+  if (id > 5.5) return matte(mix(vec3(0.11, 0.17, 0.035), vec3(0.5, 0.4, 0.13), smoothstep(0.35, 0.75, noise(p.xz * 1.7 + p.y))), 0.75);
   if (id > 4.5) return Mat(mix(vec3(0.025, 0.075, 0.012), vec3(0.09, 0.14, 0.02), noise(p.xz * 2.0 + p.y)), 0.42, 0.04, 0.0, vec3(0), 0);
   if (id > 3.5) return matte(mix(vec3(0.09, 0.055, 0.03), vec3(0.2, 0.14, 0.085), noise(vec2(p.y * 3.4, p.x * 8.0))), 0.85);
   if (id > 1.5) return matte(mix(vec3(0.06, 0.05, 0.04), vec3(0.19, 0.15, 0.11), fbm3(p * 2.6)), p.y < 0.2 ? 0.45 : 0.85);

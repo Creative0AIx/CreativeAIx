@@ -122,8 +122,10 @@ class Suggestions:
         return {"rel": rel}
 
 
-def from_execution(entry: dict, records: list, has_reference: bool, redact=lambda t: t) -> Optional[dict]:
-    """Sugestao a partir do resultado de uma tarefa real (ou None)."""
+def from_execution(entry: dict, records: list, has_reference, redact=lambda t: t) -> Optional[dict]:
+    """Sugestao a partir do resultado de uma tarefa real (ou None).
+
+    has_reference: bool, ou função consultada só quando há procedimento a sugerir (procurar no Cérebro lê as notas)."""
     if entry.get("dry_run") or not entry.get("task"):
         return None
     task = _clean(redact(entry["task"]), 160)
@@ -147,7 +149,7 @@ def from_execution(entry: dict, records: list, has_reference: bool, redact=lambd
     if entry.get("goal_verified") is not True or entry.get("evidence_level") != 4 or not verified_success(records):
         return None
     steps = [r for r in records if r.get("action") != "wait"]
-    if has_reference or len(steps) < 2:
+    if len(steps) < 2 or (has_reference() if callable(has_reference) else has_reference):
         return None                            # ja existe caminho comprovado, ou nao ha caminho
     path = " → ".join(_clean(r.get("action", ""), 40) + (f" ({_clean(redact(str(r.get('description') or '')), 50)})"
                                                             if r.get("description") else "") for r in steps[:10])

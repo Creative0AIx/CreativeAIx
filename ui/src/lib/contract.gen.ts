@@ -198,6 +198,7 @@ export interface Events {
   resolved: unknown;
   runningChanged: boolean;
   sessionReset: unknown;
+  sideReply: unknown;
   stepDone: unknown;
   stepStart: unknown;
   taskDone: unknown;

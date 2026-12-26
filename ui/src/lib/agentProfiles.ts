@@ -1,6 +1,6 @@
 // Agentes persistentes criados no AI Research Lab (app/core/agent_profiles.py).
 
-import { AGENT_FORM_PRESETS, ART_AGENTS, type AgentColorId, type AgentFormId } from "./agentCustomization";
+import { AGENT_FORM_PRESETS, ART_AGENTS, type AgentColorId } from "./agentCustomization";
 import { isModular } from "./mascot";
 import { getAgentPresentation } from "./agents";
 import { core } from "./host";
@@ -9,7 +9,7 @@ export type AgentTool = "FILE" | "DATA" | "CODE" | "WEB" | "DESKTOP" | "BRAIN";
 
 export const AGENT_TOOLS: ReadonlyArray<{ id: AgentTool; label: string; hint: string }> = [
   { id: "FILE", label: "Arquivos", hint: "Ler, listar e organizar arquivos" },
-  { id: "DATA", label: "Dados", hint: "Planilhas, gráficos e cálculos" },
+  { id: "DATA", label: "Dados", hint: "Dados, gráficos e cálculos" },
   { id: "CODE", label: "Código", hint: "Criar e alterar projetos" },
   { id: "WEB", label: "Web", hint: "Pesquisar e usar sites" },
   { id: "DESKTOP", label: "Desktop", hint: "Usar programas do computador" },
@@ -48,12 +48,10 @@ export const AGENT_ICONS: ReadonlyArray<{ id: string; label: string }> = [
   ...AGENT_FORM_PRESETS.filter((f) => f.id !== "companion").map((f) => ({ id: `form:${f.id}`, label: f.label })),
 ];
 
-export function iconParts(icon: string): { art: string } | { form: Exclude<AgentFormId, "companion"> } {
+export function iconParts(icon: string): { art: string } | { form: "orb" } {
   if (isModular(icon)) return { art: icon };
   const [kind, value = ""] = icon.split(":");
-  if (kind === "art") return { art: value };
-  const form = AGENT_FORM_PRESETS.find((f) => f.id === value && f.id !== "companion");
-  return { form: (form?.id ?? "orb") as Exclude<AgentFormId, "companion"> };
+  return kind === "art" ? { art: value } : { form: "orb" };     // a única forma simples; as antigas caem nela
 }
 
 export function toolsLabel(tools: readonly AgentTool[]): string {

@@ -3,6 +3,7 @@
 MCP de entrada (Claude/ChatGPT chamando o app) não é um provedor de respostas.
 Só um servidor de saída aprovado, com ferramenta de conversa compatível, pode responder aqui.
 """
+import json
 import re
 
 
@@ -17,6 +18,8 @@ def validate_selection(value):
         model = value.get("model")
         if isinstance(model, str) and model and valid_model(model):
             return {"mode": mode, "model": model}
+    if mode == "cli" and set(value) == {"mode", "tool"} and value.get("tool") in ("claude", "codex"):
+        return {"mode": mode, "tool": value["tool"]}
     if mode == "mcp" and set(value) == {"mode", "server", "tool"}:
         if all(isinstance(value.get(k), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", value[k])
                for k in ("server", "tool")):
@@ -96,13 +99,59 @@ def respond_mcp(selection, said, *, should_stop=None, on_text=None, on_tool=None
         return ChatResult("failed", str(error))
 
 
-def selected_planner(maestro):
-    """API escolhida pensa o plano; a instância original e os agentes executores conservam seus modelos."""
+def remote_call(chosen: dict):
+    """Como pedir um plano à fonte marcada no seletor (modelo de API ou conexão MCP): texto entra, texto sai."""
+    from core.brain_planner import RULES
+    if chosen.get("mode") == "api":
+        def call(prompt: str) -> str:
+            from core.ai_client import get_client
+            return get_client().message(model=chosen["model"], system=RULES, user_content=prompt, max_tokens=16000,
+                                        agent="PLANNER")
+        return call
+
+    def call(prompt: str) -> str:
+        from core.chat_tools import mask_secrets
+        from core.egress import require_online
+        from core.mcp_client import McpError, get_mcp_clients
+        server, name = chosen["server"], chosen["tool"]
+        require_online("planejamento por MCP externo")
+        manager = get_mcp_clients()
+        manager.revive()
+        if not any(s["id"] == server and s.get("status") == "conectado" for s in manager.list_servers()):
+            raise McpError("Conexão MCP indisponível. Conecte o servidor em Configurações › Conexões.")
+        argument = prompt_argument(next((t for t in manager.tools(server)["tools"] if t["name"] == name), {}))
+        if not argument:
+            raise McpError("A ferramenta escolhida não oferece uma resposta de conversa autorizada e compatível.")
+        result = manager.call(server, name, {argument: mask_secrets(RULES + "\n\n" + prompt)}).get("result") or {}
+        if result.get("isError"):
+            raise McpError("O servidor MCP informou um erro ao planejar.")
+        structured = result.get("structuredContent")
+        if isinstance(structured, dict) and "subtasks" in structured:
+            return json.dumps(structured, ensure_ascii=False)
+        return "\n\n".join(block["text"] for block in result.get("content", [])
+                            if block.get("type") == "text" and isinstance(block.get("text"), str))
+    return call
+
+
+def selection() -> dict:
     from core.user_settings import load
-    selection = load().get("chat_response", {"mode": "platform"})
-    if selection["mode"] != "api":
-        return maestro
-    from copy import copy
-    planner = copy(maestro)
-    planner.model = selection["model"]
-    return planner
+    return load().get("chat_response", {"mode": "platform"})
+
+
+def local_model(config) -> str:
+    """Modelo local que pensa quando a pessoa não escolheu um modelo de API ("" = modo API, ou regra desligada).
+
+    Regra do dono: em "Agentes da plataforma" quem pensa são os nossos agentes com o modelo local, sem API paga e
+    sem Claude. Com MCP ou assinatura marcados, eles planejam e o que sobra (entender a fala, rotear) é local."""
+    return platform_model(config) if selection().get("mode") in ("platform", "mcp", "cli") else ""
+
+
+def platform_model(config) -> str:
+    """O modelo local da plataforma ("" = regra desligada). Também roteia de graça quando a fonte é outra."""
+    return str(config.get("chat.platform_model", "") or "") if config is not None else ""
+
+
+def api_model() -> str:
+    """Modelo de API marcado no seletor ("" = nenhum): ele faz tudo o que o pedido precisar."""
+    chosen = selection()
+    return chosen["model"] if chosen.get("mode") == "api" else ""

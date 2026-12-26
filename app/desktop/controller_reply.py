@@ -55,6 +55,22 @@ def _opened_path(path: str) -> str:
     return f"Abri {name}."
 
 
+def _file_reply(action, result, params) -> str:
+    """Operação de arquivo dita pelo que aconteceu; a conferência só descreve a si mesma ("listagem conferida")."""
+    path = str(params.get("path") or "")
+    name = os.path.basename(path.rstrip("\\/")) or path
+    text = str(result.get("result") or "")
+    if action == "create_text_file":
+        return f"Criei o arquivo {name} em {os.path.dirname(path)}."
+    if action == "create_folder":
+        return f"Pasta {name} pronta em {os.path.dirname(path)}."
+    if action == "read_file":
+        return f"Conteúdo de {name}:\n{text[:1500]}" if text else f"{name} está vazio."
+    if action == "list_files":
+        return f"A pasta {name} está vazia." if text == "Vazio" else f"Em {name}:\n{text[:1500]}"
+    return ""
+
+
 def step_reply(turn, result, pilot_text):
     """A espera não substitui o efeito. Falhas nunca herdam a fala de sucesso."""
     action = result.get("action")
@@ -73,7 +89,10 @@ def step_reply(turn, result, pilot_text):
         return
     params = result.get("params") or {}
     name = params.get("name") or params.get("app_name")
-    if action in ("app_search", "open_app") and name and str(result.get("result")).startswith("✅"):
+    said_file = _file_reply(action, result, params) if result.get("success") else ""
+    if said_file:
+        turn["say"] = said_file
+    elif action in ("app_search", "open_app") and name and str(result.get("result")).startswith("✅"):
         turn["say"] = f"Pronto, {name} está aberto."
     elif action in ("app_search", "open_app") and name:
         turn["say"] = f"Solicitei a abertura de {name}, mas não consegui confirmar a janela."
@@ -169,7 +188,7 @@ class ReplyMixin:
                     # Plano do Claude pelo MCP: resposta determinística, sem outra chamada a modelo
                     brain = turn.get("brain_reply") if entry.get("success") else ""    # /claude: a frase do Claude
                     reply = noted(str(turn.get("say") or brain or turn.get("summary") or err or "Execução concluída."))
-                    bus.emit("assistant_message", {"said": said, "text": reply, "speak": False,
+                    bus.emit("assistant_message", {"said": said, "text": reply, "speak": bool(turn.get("voice")),
                              "success": bool(entry.get("success")), "verified": bool(entry.get("verified")),
                              "run_id": reply_run_id, "session_id": reply_session_id, "source": "external_plan"})
                 elif turn.get("voice") and kind != "cancel":
@@ -444,10 +463,14 @@ class ReplyMixin:
         from core import artifact_qa
         last = self.session.turns[-1] if self.session.turns else None
         just_created = bool(last and last.success and set(last.agents) & {"DATA", "CODE"})
-        art = artifact_qa.wants_answer(task, getattr(self.session, "files", []), just_created)
+        art = artifact_qa.wants_answer(task, getattr(self.session, "files", []), just_created,
+                                       folder=getattr(self.session, "folder", None))
         if art and not dry_run:
             self._emit("phase", {"phase": "maestro", "msg": "Lendo o arquivo..."})
             try:
+                if art not in getattr(self.session, "files", []):
+                    from core.file_egress import track
+                    track(art)       # arquivo da pessoa: um modelo de API so o recebe com autorização
                 ans = artifact_qa.answer(task, art)
             except Exception as qa_err:
                 ans = ""

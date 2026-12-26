@@ -1,9 +1,9 @@
 {
-  "descricao": "Avaliação de relevância do knowledge_context sobre o vault de fábrica. Rótulos definidos pelo título e assunto de cada nota, antes de executar o ranker; 'aceitas' = notas que respondem; vazio = a resposta correta é abster-se.",
+  "descricao": "Avaliação de relevância do knowledge_context sobre o vault de fábrica. Rótulos definidos pelo título e assunto de cada nota, antes de executar o ranker; 'aceitas' = notas que respondem; vazio = a resposta correta é abster-se. Em 23/12/2026 a conversa passou a consultar as notas de fábrica dos especialistas: os playbooks de Configurações do Windows e de Planilha com gráfico respondem dois casos e entraram como aceitas.",
   "versao": 1,
   "casos": [
     {"consulta": "qual o atalho de teclado para copiar e colar", "aceitas": ["70 Dicionario/Atalhos de teclado.md"]},
-    {"consulta": "onde fica a configuração de bluetooth no Windows", "aceitas": ["70 Dicionario/Configuracoes do Windows.md"]},
+    {"consulta": "onde fica a configuração de bluetooth no Windows", "aceitas": ["70 Dicionario/Configuracoes do Windows.md", "10 Agentes/Desktop/Playbook - Configuracoes do Windows.md"]},
     {"consulta": "o que significa a gíria 'de boa'", "aceitas": ["70 Dicionario/Girias e expressoes.md"]},
     {"consulta": "como falar datas e horários por voz", "aceitas": ["70 Dicionario/Numeros e tempo.md", "70 Dicionario/Dicionario de voz.md"]},
     {"consulta": "transcrição confundiu palavras parecidas", "aceitas": ["70 Dicionario/Confusoes de transcricao.md"]},
@@ -19,6 +19,6 @@
     {"consulta": "cotação do dólar hoje", "aceitas": []},
     {"consulta": "resultado do jogo do Corinthians", "aceitas": []},
     {"consulta": "quais remédios tomar para dor de cabeça", "aceitas": []},
-    {"consulta": "gráfico das vendas do trimestre", "aceitas": []}
+    {"consulta": "gráfico das vendas do trimestre", "aceitas": ["10 Agentes/Data/Playbook - Planilha com grafico.md"]}
   ]
 }

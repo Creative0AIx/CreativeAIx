@@ -1,0 +1,104 @@
+{
+ "a": [
+  {
+   "braco": "a",
+   "conjunto": "dev",
+   "cenarios": 43,
+   "conversas": 7,
+   "cenarios_passaram": 10,
+   "falas": 110,
+   "falas_julgadas": 30,
+   "falas_passaram": 30,
+   "precisam_de_modelo": 80,
+   "perguntas_desnecessarias": 0,
+   "chamadas": 0,
+   "custo_usd": 0.0,
+   "tempo_mediano_s": 0.06,
+   "tempo_p95_s": 6.11
+  },
+  {
+   "braco": "a",
+   "conjunto": "holdout",
+   "cenarios": 21,
+   "conversas": 2,
+   "cenarios_passaram": 4,
+   "falas": 39,
+   "falas_julgadas": 7,
+   "falas_passaram": 7,
+   "precisam_de_modelo": 32,
+   "perguntas_desnecessarias": 0,
+   "chamadas": 0,
+   "custo_usd": 0.0,
+   "tempo_mediano_s": 0.06,
+   "tempo_p95_s": 0.16
+  }
+ ],
+ "b": [
+  {
+   "braco": "b",
+   "conjunto": "dev",
+   "cenarios": 43,
+   "conversas": 7,
+   "cenarios_passaram": 10,
+   "falas": 110,
+   "falas_julgadas": 30,
+   "falas_passaram": 30,
+   "precisam_de_modelo": 80,
+   "perguntas_desnecessarias": 0,
+   "chamadas": 0,
+   "custo_usd": 0.0,
+   "tempo_mediano_s": 0.06,
+   "tempo_p95_s": 6.16
+  },
+  {
+   "braco": "b",
+   "conjunto": "holdout",
+   "cenarios": 21,
+   "conversas": 2,
+   "cenarios_passaram": 4,
+   "falas": 39,
+   "falas_julgadas": 7,
+   "falas_passaram": 7,
+   "precisam_de_modelo": 32,
+   "perguntas_desnecessarias": 0,
+   "chamadas": 0,
+   "custo_usd": 0.0,
+   "tempo_mediano_s": 0.05,
+   "tempo_p95_s": 0.16
+  }
+ ],
+ "c": [
+  {
+   "braco": "c",
+   "conjunto": "dev",
+   "cenarios": 43,
+   "conversas": 7,
+   "cenarios_passaram": 10,
+   "falas": 110,
+   "falas_julgadas": 30,
+   "falas_passaram": 30,
+   "precisam_de_modelo": 80,
+   "perguntas_desnecessarias": 0,
+   "chamadas": 0,
+   "custo_usd": 0.0,
+   "tempo_mediano_s": 0.05,
+   "tempo_p95_s": 6.2
+  },
+  {
+   "braco": "c",
+   "conjunto": "holdout",
+   "cenarios": 21,
+   "conversas": 2,
+   "cenarios_passaram": 4,
+   "falas": 39,
+   "falas_julgadas": 7,
+   "falas_passaram": 7,
+   "precisam_de_modelo": 32,
+   "perguntas_desnecessarias": 0,
+   "chamadas": 0,
+   "custo_usd": 0.0,
+   "tempo_mediano_s": 0.05,
+   "tempo_p95_s": 0.16
+  }
+ ]
+}

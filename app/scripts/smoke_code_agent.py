@@ -662,46 +662,6 @@ def test_ai_client_pricing():
     return passed == total
 
 
-def test_retry_engine_v2():
-    """RetryEngine v2 — backoff + memoria de falhas + MUTATE."""
-    print("\n=== RetryEngine v2 ===")
-    from core.retry_engine import RetryEngine
-
-    passed = total = 0
-
-    cases = [
-        ("element not found",       0, "WAIT_AND_RETRY"),
-        ("permission denied",       0, "ABORT"),
-        ("stale element reference", 1, "MUTATE"),
-        ("cookie popup blocked",    0, "ALTERNATIVE_PATH"),
-        ("foco perdido na janela",  0, "RECOVER_STATE"),
-        ("not found",               1, "ESCALATE_METHOD"),
-    ]
-    re = RetryEngine()
-    for err, attempt, expected in cases:
-        total += 1
-        d = re._diagnose(err, "ctx", attempt)
-        ok = d["action"] == expected
-        print(f"{'OK  ' if ok else 'FAIL'} | {err!r:35} att={attempt} => {d['action']}")
-        if ok: passed += 1
-
-    # Memoria de falhas
-    RetryEngine.reset_memory()
-    total += 1
-    ok = len(RetryEngine._failure_memory) == 0
-    print(f"{'OK  ' if ok else 'FAIL'} | reset_memory()")
-    if ok: passed += 1
-
-    # Backoff
-    total += 1
-    ok = RetryEngine.BACKOFF_BASE_S == 2
-    print(f"{'OK  ' if ok else 'FAIL'} | BACKOFF_BASE_S == 2")
-    if ok: passed += 1
-
-    print(f"\n{passed}/{total} passou")
-    return passed == total
-
-
 def test_js_site_type():
     """Site com JS pedido nunca vira static_site (que proibe .js)."""
     print("\n=== Tipo de site com JavaScript ===")
@@ -2692,6 +2652,13 @@ def test_latency_round5():
     ctl._on_llm_progress("REPLY", "writing", 50)
     check("andamento so durante a tarefa e so de agentes da tarefa",
           out == ["Montando a planilha · 2.400 caracteres"])
+    ctl._touch = lambda: None
+    ctl._log = lambda *a, **k: None
+    ctl._planning_progress("CODE", "Escrevendo os arquivos 4-6 de 30")
+    ctl._on_llm_progress("CODE", "writing", 2400)
+    ctl._on_llm_progress("DATA", "writing", 10)
+    check("contador acompanha a etapa do plano, so no agente dela",
+          out[-2:] == ["Escrevendo os arquivos 4-6 de 30 · 2.400 caracteres", "Montando a planilha · 10 caracteres"])
     print(f"\n{passed}/{total} passou")
     return passed == total
 
@@ -2943,7 +2910,7 @@ def test_round7_fluid_conversation(_scratch):
     check("controller responde lendo o arquivo ANTES de planejar",
           "artifact_qa.wants_answer" in answer_src
           and run_src.index("self._answer_without_running(") < run_src.index("continue_plan(")
-          < run_src.index("selected_planner(self.maestro).analyze("))
+          < run_src.index("self.maestro.analyze("))
     from core.observer import observe
     s2 = Session()
     observe("DATA", {}, {"files": [xlsx], "primary_path": xlsx}, s2)
@@ -3310,7 +3277,6 @@ if __name__ == "__main__":
     ok10 = test_file_agent_skills()
     ok11 = test_memory_agent_policies()
     ok12 = test_ai_client_pricing()
-    ok13 = test_retry_engine_v2()
     ok14 = test_code_skills_detection()
     ok15 = test_code_validators_pipeline()
     ok16 = test_code_prompts_modular()
@@ -3340,7 +3306,7 @@ if __name__ == "__main__":
     ok40 = test_round8_spreadsheet_reader()
     ok41 = test_round9_brain_speed_app()
     sys.exit(0 if all([ok1, ok2, ok3, ok4, ok5, ok6, ok7, ok8,
-                       ok9, ok10, ok11, ok12, ok13, ok14, ok15, ok16,
+                       ok9, ok10, ok11, ok12, ok14, ok15, ok16,
                        ok17, ok18, ok19, ok20, ok21, ok22, ok23, ok24,
                        ok25, ok26, ok27, ok28, ok29, ok30, ok31, ok32, ok33, ok34, ok35,
                        ok36, ok37, ok38, ok39, ok40, ok41]) else 1)

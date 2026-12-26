@@ -24,6 +24,7 @@ from typing import Any, Dict, Optional
 
 from desktop.event_bus import bus
 from desktop import history_store
+from desktop.controller_aside import AsideMixin
 from desktop.controller_follow import FollowMixin
 from desktop.controller_gates import GateMixin
 from desktop.controller_reply import ReplyMixin
@@ -37,7 +38,7 @@ from desktop.controller_telemetry import TelemetryMixin
 NO_SCREENSHOT = {
     "wait", "hotkey", "type_text", "app_type", "app_search", "focus_window",
     "vision_click", "vision_type", "uia_click", "uia_type", "run_python",
-    "run_command", "write_file", "create_folder", "read_file", "list_files",
+    "run_command", "write_file", "create_folder", "create_text_file", "read_file", "list_files",
     "move_file", "copy_file", "delete_file", "find_files", "pip_install",
     "excel_write", "wait_for_window", "wait_for_element", "browser_read", "open_path", "browser_task", "app_task", "edit_project",
     "revert_project", "blank_document",
@@ -58,6 +59,19 @@ MAX_TASK_LENGTH = 2000
 SLASH_TOOL = re.compile(r"^/(claude|codex)(?:\s+|$)(.*)$", re.I | re.S)
 ANSWER_KEEP = 4000                  # resposta guardada no histórico (o MCP devolve em task_result)
 _FAILURE = "Algo deu errado do meu lado e a tarefa parou. O detalhe técnico ficou no registro local."
+
+
+def local_limit(message: str) -> str:
+    """Falha com o modelo local: diz o limite dele e como pedir o mesmo a um modelo maior."""
+    from core.ai_client import local_brain
+    if not local_brain():
+        return message
+    from core.ollama_server import problem
+    why = problem(local_brain())            # Ollama fechado ou modelo ausente: diz isso, não "não entendi"
+    if why:
+        return why
+    return ("O modelo local não conseguiu montar este pedido (" + str(message).rstrip(" .")[:200] + "). "
+            "Para fazer assim mesmo, escolha um modelo de API ou uma conexão MCP no seletor do chat.")
 
 
 def user_error(exc: BaseException) -> str:
@@ -94,7 +108,7 @@ def turn_content(subtasks: list, request: str = "") -> str:
     return " | ".join(parts)
 
 
-class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
+class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin):
     """Coracao do desktop. Executa tarefas em background e publica eventos."""
 
     # Troca de conversa (nova/abrir) x resposta escrita em segundo plano: a resposta de um pedido so e
@@ -222,6 +236,10 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
             bus.emit("error",
                      {"msg": f"Tarefa muito longa (max {MAX_TASK_LENGTH} chars)."})
             return False
+        busy = (self.state["running"] and not (tool or external_plan)
+                and (session_id is None or session_id == self.session.id))
+        if busy and self._aside(task, source):
+            return True
         with self._lock:
             if session_id is not None and self.session.id != session_id:
                 return False
@@ -243,10 +261,18 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
             bus.emit("voice_command", {"text": task, "heard": heard, "executing": True,
                                        "run_id": run_id, "session_id": self.session.id})
 
+        if not tool and external_plan is None:
+            from core.chat_response import selection
+            chosen_source = selection()
+            if chosen_source.get("mode") == "cli":       # assinatura marcada no seletor: o mesmo caminho do /claude
+                tool = chosen_source["tool"]
         queued_at = time.perf_counter()
+        # Um modelo marcado no seletor faz o pedido inteiro; sem ele vale a regra do modelo local (ai_client)
+        from core.chat_response import api_model
+        chosen = "" if tool or external_plan is not None else api_model()
 
         def run():
-            from core.ai_client import block_models
+            from core.ai_client import block_models, force_model
             self._tls.voice = source == "voice"
             self._tls.source, self._tls.chain = source, None
             self._tls.voice_usage = voice_usage if self._tls.voice else None
@@ -255,13 +281,16 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
             # sem chamar modelo nenhum nesta thread (uma chamada escondida falha em vez de gastar API).
             self._tls.external_plan = external_plan
             self._tls.tool_request = {"tool": tool, "folder": folder or ""} if tool else None
+            self._tls.planner = None                     # quem planejou de fora, para corrigir uma falha
             block_models(external_plan is not None or bool(tool))
+            force_model(chosen)
             try:
                 self._run(task, dry_run, generate_report, run_id)
             finally:
                 self._tls.external_plan = None
                 self._tls.tool_request = None
                 block_models(False)
+                force_model("")
 
         threading.Thread(target=run, daemon=True).start()
         return True
@@ -396,6 +425,15 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
         Rota: agentes + tipo de ação (sem conteúdo), só com objetivo verificado. Plano aprendido: o resultado
         ensina (ou desensina) o molde do pedido; só planos do Maestro ou já aprendidos (atalho sem IA não
         precisa) e passo pulado na revisão não conta como sucesso do plano."""
+        if not skipped and workflow_steps:
+            try:
+                from core import recall
+                from core.chat_response import selection
+                if recall.recording() and self._alive():
+                    recall.record(task, [(s.get("agent"), workflow_steps.get(i)) for i, s in enumerate(subtasks, 1)],
+                                      all_success, source=selection().get("mode", "platform"))
+            except Exception as recall_error:
+                self._log('WARN', 'MEMORY', f'Experiência não registrada: {type(recall_error).__name__}')
         if goal_verified:
             try:
                 mem = self.memory.record(task, subtasks, all_success, run=run)
@@ -673,7 +711,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                 if self._tls.resume.resumable:
                     task = self._tls.resume.goal       # contrato e políticas valem para o pedido ORIGINAL
             config = getattr(self, "_config", {})
-            usd = float(config.get("execution.model_budget_usd", 0))
+            from core.ai_client import api_task_cap, local_brain
+            usd = 0.0 if local_brain() else float(config.get("execution.model_budget_usd", 0)) or api_task_cap(config)
             timeout = float(config.get("execution.run_limit_s", 0))
             cancelled = lambda: not self._alive()
             from core.lab_budget import current as current_budget
@@ -819,6 +858,76 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                     return
         threading.Thread(target=watch, daemon=True, name="task-watchdog").start()
 
+    def _source_plan(self, task: str, entry: dict, turn: dict) -> Optional[dict]:
+        """Plano da fonte marcada (API ou MCP) para um pedido de ação. None = segue o caminho normal;
+        {} = já respondeu (conversa ou erro)."""
+        from core.chat_response import platform_model, selection
+        chosen = selection()
+        if chosen.get("mode") not in ("api", "mcp"):
+            return None
+        from core.local_helper import local_agent
+        agent = local_agent(task, model=platform_model(getattr(self, "_config", None)))
+        # Pesquisa na web pede ler o resultado no meio: no modo API fica com o agente Web, que usa o mesmo modelo
+        if not agent or (agent == "WEB" and chosen["mode"] == "api"):
+            return None
+        self._tls.planner = {"source": chosen, "task": task, "repaired": False, "done": ""}
+        plan = self._remote_plan(task, entry, turn)
+        if plan is None and chosen["mode"] == "api":
+            self._tls.planner = None              # o plano único não saiu: o Maestro faz, com o mesmo modelo
+        return plan
+
+    def _remote_plan(self, task: str, entry: dict, turn: dict, *, failure: str = "") -> Optional[dict]:
+        """Pede o plano, valida com as mesmas políticas e bloqueia outras chamadas a modelo na execução."""
+        from core import brain_planner
+        from core.ai_client import block_models
+        from core.chat_response import remote_call
+        from core.external_plan import ExternalPlanError, build
+        state = self._tls.planner
+        source = state["source"]
+        name = {"api": "O modelo de API", "mcp": "A conexão MCP"}.get(source["mode"], "O planejador")
+        self._emit("phase", {"phase": "maestro", "msg": f"{name} está planejando; os agentes executam...",
+                             "run_id": self._tls.run_id})
+        plan, brain, error, capped = None, {}, "", False
+        for _ in range(2):                                    # uma segunda chance, dizendo o que foi recusado
+            try:
+                said_failure = "\n".join(filter(None, (failure, error)))
+                if source["mode"] == "cli":                  # a assinatura: a CLI oficial, sem ferramentas
+                    brain = brain_planner.plan(source["tool"], task, should_stop=self._cancel_event.is_set,
+                                               context=said_failure and "A execução falhou: " + said_failure)
+                else:
+                    brain = brain_planner.ask_remote(remote_call(source), task, failure=said_failure)
+                if not brain["subtasks"]:
+                    self._emit("answer", {"msg": brain["reply"], "run_id": self._tls.run_id})
+                    entry.update(route="conversa", answer=brain["reply"][:ANSWER_KEEP], success=bool(brain["reply"]))
+                    turn["kind"], turn["summary"] = "question", brain["reply"]
+                    return {}
+                plan = build(task, brain["summary"] or brain["reply"], brain["subtasks"])
+                break
+            except ExternalPlanError as refused:
+                error = str(refused)
+            except Exception as problem:
+                error = str(problem) if type(problem).__name__ in ("BrainError", "McpError") else user_error(problem)
+                capped = type(problem).__name__ == "RequestLimit"
+                if capped:
+                    error = f"o pedido passaria do teto de gasto ({problem}); o teto está em chat.api_task_cap_usd"
+                break
+        if plan is None:
+            self._log("WARN", "MAESTRO", f"{name} não devolveu um plano utilizável: {error[:300]}")
+            if source["mode"] == "api" and not capped:
+                return None
+            message = (f"{name} não devolveu um plano utilizável ({error[:200]}). Para fazer com os agentes da "
+                       "plataforma, troque a fonte no seletor do chat.")
+            self._emit("error", {"msg": message})
+            entry.update(error=message[:300], success=False)
+            turn["kind"], turn["summary"] = "question", message
+            return {}
+        plan["fast_path"] = "planejador"
+        state["done"] = brain.get("done") or ""
+        entry["planner"] = {"mode": source["mode"], "model": source.get("model") or source.get("server", "")}
+        turn["external"], turn["brain_reply"] = True, state["done"]
+        block_models(True)          # o conteúdo já veio no plano: a execução não chama (nem cobra) outro modelo
+        return plan
+
     def _tool_plan(self, req: dict, task: str, entry: dict, turn: dict) -> Optional[dict]:
         """Plano do /claude ou /codex. None = já respondeu (conversa, pergunta ou erro) e a execução termina."""
         from core.coding_agents import NAMES
@@ -856,6 +965,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
             finish(f"{name}: {error}", False)
             return None
         entry["brain"] = {"tool": tool, "elapsed_s": brain.get("elapsed_s")}
+        self._tls.planner = {"source": {"mode": "cli", "tool": tool}, "task": task, "repaired": False,
+                             "done": brain.get("done") or ""}
         if not brain["subtasks"]:
             finish(brain["reply"] or "Não há nada a executar.", True)
             return None
@@ -1004,7 +1115,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                 if asked or just_read or Journal.open_words(said):
                     journal = get_brain().journal
                     diary = journal.local_result(said, self.session.diary_reference if asked or just_read else (),
-                                                 follow=just_read)
+                                                 follow=just_read, ask_chat=self._chat_enabled(dry_run, from_voice))
                     if diary is not None:
                         self._answer_diary(diary, journal, run, entry, turn, said)
                         return
@@ -1029,6 +1140,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                 res = from_hint(said, self.session, self._voice_hints.pop(said.strip(), None)) \
                     or resolve(said, self.session, chat_enabled=self._chat_enabled(dry_run, from_voice)
                                and not from_voice and self._config.get("chat.direct_comments", True) is True)
+            from core.ai_client import following_selector
+            if res.get("sem_verbo") and following_selector():          # quem decide se é pedido é o modelo local
+                from core.chat_response import platform_model
+                from core.local_helper import local_agent
+                if local_agent(said, model=platform_model(getattr(self, "_config", None))):
+                    res["kind"] = "new"
             self._emit_usage()
             lap("resolve")
             kind, target = res["kind"], res.get("target")
@@ -1041,6 +1158,9 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                 self._log("INFO", "MAESTRO", f"Entendido ({kind}): {res['task'][:120]}")
             task = res["task"]
             entry["resolved"] = task
+            if res.get("via") == "revisao":        # o formato vem do pedido original que acompanha a mudança
+                artifact_format = requested_format(task)
+                artifact_waits_for_web = requires_web_source(task)
             # Escopo de arquivos da conversa: "abra o relatorio" (sem caminho) pode usar a pasta que a pessoa
             # citou antes ou o arquivo que o app criou nesta conversa. Vale so nesta thread, ate o fim do _run.
             from core.file_contracts import CONVERSATION_ROOTS
@@ -1050,7 +1170,9 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
             # Pergunta que o resolvedor respondeu so com o resumo da conversa: com a conversa ligada, quem
             # responde e ela (historico inteiro + leitura de arquivos). Papo e confirmacao seguem sem modelo.
             chat_on = self._chat_enabled(dry_run, from_voice)
+            # Uma revisão sempre é executada: reescrita sem o verbo de mudança, ela era lida como pergunta sobre o arquivo
             if handed is None and external_plan is None and not direct_plan and kind != "undo" \
+                    and res.get("via") != "revisao" \
                     and not (document_request or read_request or artifact_format) and self._answer_without_running(res, said, task, target, entry, turn, ledger, task_id, dry_run,
                                             from_voice, chat_on):
                 entry.setdefault("route", "resposta")          # panorama do harness (core/panorama.py)
@@ -1095,7 +1217,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                 undo_plan = {"analysis": undo_step["description"], "subtasks": [
                     {"agent": "CODE", "task": said, "params": {}}]}
             from core.document_artifact import artifact_route
-            artifact_plan = artifact_route(said, run.contract.sources) if artifact_format else None
+            artifact_plan = artifact_route(task if res.get("via") == "revisao" else said,
+                                           run.contract.sources) if artifact_format else None
             fixed_plan = undo_plan is not None or inventory is not None
             resume_plan = ({"analysis": "Retomada de " + resume.task_id + ": " + resume.summary(),
                             "subtasks": [dict(sub) for sub in resume.subtasks], "fast_path": "retomada"}
@@ -1115,6 +1238,9 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                 or continue_plan(route_task, kind, target, self.session) \
                 or (learned_workflow['plan'] if learned_workflow is not None else None) \
                 or (get_learned().plan_for(route_task) if learnable else None)
+            if plan is None and learnable and not target:
+                from core import recall                    # o mesmo pedido que já deu certo: sem modelo
+                plan = recall.replay(route_task) if recall.recording() else None
             if handed is not None:
                 plan = None
             if learned_workflow is not None and plan is not learned_workflow['plan']:
@@ -1129,22 +1255,38 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                 # Rota aplicada no Lab: o perfil decide o agente antes da conversa (que reescreveria o pedido)
                 if not plan and kind == "new" and not target:
                     plan = profile_plan(route_task)
+            # API ou MCP marcados: um pedido de ação recebe UM plano deles e os agentes executam. Quem decide se é
+            # ação é o modelo local (de graça); conversa segue para a conversa com a fonte escolhida
+            if not plan and handed is None and resume is None and external_plan is None and kind == "new" \
+                    and not (target or dry_run or self.session.pending or self.session.agent_id):
+                plan = self._source_plan(route_task, entry, turn)
+                if plan == {}:
+                    return
             # Comando direto ("cria uma planilha de gastos"): o planejador recebe a fala sem a conversa na frente
             direct_command = (kind == "new" and not target and not self.session.pending
                               and quick_routes.plain_command(route_task)
                               and self._config.get("chat.direct_commands", True) is True)
+            # Modo local: ação vai direto ao planejador; só o que é conversa passa pelo modelo pequeno como conversa
+            from core.ai_client import local_brain
+            if local_brain() and not (plan or direct_command or target or self.session.pending) and kind == "new" \
+                    and handed is None:
+                from core.local_helper import local_agent
+                direct_command = bool(local_agent(route_task))
             if handed is not None or (not plan and not direct_command and chat_on
                     and (not artifact_format or artifact_waits_for_web) and kind in ("new", "question")):
                 lap("resolve")
                 # So pedido novo pode virar acao; pergunta/comentario a conversa apenas responde
+                from core.local_helper import asks_only
+                acts = kind == "new" and not (local_brain() and asks_only(said))   # pergunta só recebe resposta
                 chat = handed if handed is not None else \
-                    self._run_chat(said, task, entry, spoken=from_voice, allow_actions=kind == "new")
+                    self._run_chat(said, task, entry, spoken=from_voice, allow_actions=acts)
                 lap("maestro")
                 if chat is not None and chat.kind == "diary":
                     from core.brain import get_brain
                     journal = get_brain().journal
-                    self._answer_diary(journal.answer_request(chat.plan["acao"], chat.plan["termo"]),
-                                       journal, run, entry, turn)
+                    self._answer_diary(journal.answer_request(chat.plan["acao"], chat.plan["termo"],
+                                                              chat.plan.get("pasta", ""), chat.plan.get("quando", "")),
+                                       journal, run, entry, turn, said)
                     return
                 if chat is not None and chat.kind == "cancelled":
                     self._emit("cancelled", {"msg": "Cancelado."})
@@ -1159,7 +1301,10 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                 if chat is None and kind == "question":
                     # Conversa indisponivel numa pergunta/comentario: fica a resposta do resolvedor. Nunca cai no
                     # Maestro, que poderia transformar "legal, ficou bom" em tarefa (regra da main).
-                    answer = res.get("answer") or "Não consegui responder agora. Pode tentar de novo?"
+                    from core.ai_client import local_brain
+                    from core.ollama_server import problem
+                    answer = (res.get("answer") or problem(local_brain())
+                              or "Não consegui responder agora. Pode tentar de novo?")
                     self._emit("answer", {"msg": answer, "run_id": self._tls.run_id})
                     turn["kind"], turn["summary"] = "question", answer
                     entry["success"] = bool(res.get("answer"))
@@ -1207,11 +1352,15 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                     if not plan and tool_in(said):
                         handed = extcode_plan(route_task, self.session)
                         plan = handed if handed and not handed.get("reroute") else None
+                    if not plan and resume is None and not (target or dry_run or self.session.agent_id):
+                        plan = self._source_plan(route_task, entry, turn)   # API/MCP: um plano só
+                        if plan == {}:
+                            return
             if not plan:
                 from core.panorama import activity
                 activity("planning", agent="MAESTRO", status="started")
-                from core.chat_response import selected_planner
-                plan = selected_planner(self.maestro).analyze(route_task, conversation=conversation, continue_in=target or "")
+                plan = self.maestro.analyze(route_task, conversation=conversation, continue_in=target or "",
+                                            **({"understood": True} if handed_by_chat else {}))
             if plan.get("learned_key"):
                 self._log("INFO", "MAESTRO", plan.get("analysis", "Plano aprendido"))
             # Por onde o pedido passou: o panorama do harness mostra ao vivo e soma o trafego no historico
@@ -1246,8 +1395,9 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
             if plan.get("error"):
                 if plan.get("rejected_plan") and not dry_run and not self.session.agent_id:
                     brain_plan = self._brain.write_plan(task, plan["rejected_plan"])
-                self._emit("error", {"msg": plan.get("message", "Erro do Maestro.")})
-                entry["error"] = plan.get("message", "maestro_error")
+                message = local_limit(plan.get("message", "Erro do Maestro."))
+                self._emit("error", {"msg": message})
+                entry["error"] = message
                 return
 
             # Ponto único das ferramentas do agente do Lab: vale para atalho, plano aprendido, Maestro e MCP
@@ -1467,8 +1617,13 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                 elif inventory:
                     agent_plan = {"agent": agent_name, "steps": inventory.steps(agent_name)}
                 else:
+                    if agent is not None:
+                        # Andamento de planos demorados (projeto em etapas) aparece na tela e zera o vigia
+                        agent.progress = lambda message, name=agent_name: self._planning_progress(name, message)
+                    self._plan_step = ("", "")
                     agent_plan = self._agent_plan(agent, agent_name, agent_task, original_task, subtask_params,
                                                   legacy_ctx, **workflow_args)
+                    self._plan_step = ("", "")     # a execução não herda o rótulo da última etapa do plano
                 if objective_replan and not fixed_plan:
                     agent_plan = self._recover_plan(run, node, agent, agent_name, agent_plan, agent_task,
                                                     original_task, subtask_params, legacy_ctx, ledger, task_id)
@@ -1489,7 +1644,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                     why = agent_plan.get('error') or agent_plan.get('reason') or 'sem steps'
                     self._log("ERROR", agent_name, f"Plano falhou: {why}")
                     if not entry.get("error"):
-                        entry["error"] = f"O agente {agent_name} não montou o plano: {why}"[:300]
+                        entry["error"] = (str(why)[:300] if agent_plan.get("final")
+                                          else local_limit(f"O agente {agent_name} não montou o plano: {why}"[:300]))
                     return StageOutcome.FAILED
 
                 agent_steps = agent_plan.get("steps", [])
@@ -1788,6 +1944,10 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin):
                 entry["project_tests"] = run.test_status
                 if run.test_status != "reported_pass":
                     entry["error"] = MESSAGES[run.test_status]
+            missing = [item for row in all_records for item in (row.get("artifacts") or {}).get("pending") or []]
+            if missing and not entry.get("error"):
+                entry["error"] = ("Criei só parte do projeto. Falta ou não confere: " + "; ".join(missing[:6])
+                                  + ". Peça para continuar o projeto para completar.")
             checked = assess(run, all_success, skipped=bool(skipped_steps))
             if all_success and not checked.success:
                 all_success = False

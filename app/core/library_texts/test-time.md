@@ -177,7 +177,7 @@ O revisor de código, em `app/agents/code_validators.py` e chamado pelo subagent
 
 ### Retentativas na execução
 
-Em `app/core/retry_engine.py` está a retentativa no nível das ações, depois que o plano já existe. Ela não é raciocínio do modelo, mas segue os mesmos princípios de orçamento. Há um número máximo de tentativas e espera crescente entre elas. Um diagnóstico do erro decide a estratégia: esperar e tentar de novo, fechar um diálogo que bloqueia, recuperar o estado, pedir uma ação diferente ao chamador, escalar para outro método ou abortar, como no caso de permissão negada. E há uma memória de falhas: se a mesma ação já falhou repetidamente na sessão, o motor escala direto, sem repetir. É o anti-padrão "retentativa sem mudança" tratado no código.
+Em `app/desktop/controller.py` está a retentativa no nível das ações, depois que o plano já existe. Ela não é raciocínio do modelo, mas segue o mesmo princípio de orçamento. Só cliques se repetem sozinhos, uma única vez, e só quando o alvo nem foi encontrado. Um clique que aconteceu sem efeito aparente não se repete, porque poderia curtir ou seguir duas vezes; digitar também não se repete, para não duplicar texto. É o anti-padrão "retentativa sem mudança" tratado no código: quando repetir pode mudar o efeito pedido, o app não repete.
 
 O registro de tarefas, `app/core/task_ledger.py`, complementa isso com um evento próprio para retentativas e a regra de que um passo iniciado sem fim registrado nunca é repetido às cegas, porque pode ter tido efeito. É a forma como o app lida com a diferença entre tentar de novo uma resposta e tentar de novo uma ação.
 

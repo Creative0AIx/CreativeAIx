@@ -268,6 +268,29 @@ class SameChoicesAsTheScreen(unittest.TestCase):
         self.assertEqual(sorted(profiles.ICONS), sorted(expected))
 
 
+class OldVisuals(Store):
+    def test_old_shapes_become_the_sphere_without_losing_the_rest_of_the_profile(self):
+        saved = profiles.save(draft(instructions="Responda em tópicos."))
+        path = profiles.AGENTS_DIR / f"{saved['id']}.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["icon"] = "form:capsule"                                   # como ficou salvo antes
+        data["memory"] = [{"id": "m1", "text": "O prazo é de 30 dias."}]
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+        again = profiles.get(saved["id"])
+
+        self.assertEqual(again["icon"], "form:orb")
+        for key in ("name", "goal", "instructions", "color", "tools"):
+            self.assertEqual(again[key], saved[key])
+        self.assertEqual(again["memory"], data["memory"])
+
+    def test_own_color_is_kept_as_lowercase_hex_and_text_is_refused(self):
+        self.assertEqual(profiles.save(draft(color="#1F7A4A"))["color"], "#1f7a4a")
+        for bad in ("verde", "#12", "#gggggg", None):
+            with self.assertRaises(ValueError):
+                profiles.save(draft(color=bad))
+
+
 class ToolLimits(Store):
     def chat(self, client):
         from agents.chat_agent import ChatAgent

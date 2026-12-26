@@ -1,0 +1,947 @@
+{
+ "cases": {
+  "summary": {
+   "model": "qwen3.5:2b-q4_K_M",
+   "digest": "1e2d21a4f03a",
+   "split": "cases",
+   "cases": 25,
+   "by_rule": 3,
+   "by_rule_ok": 2,
+   "asked_model": 22,
+   "local_decided": 14,
+   "local_decided_ok": 14,
+   "abstained_to_main": 8,
+   "median_s": 0.945,
+   "max_s": 2.01,
+   "helper": {
+    "calls": 22,
+    "answers": 22,
+    "failures": 0,
+    "skipped": 0,
+    "ms": 21039
+   }
+  },
+  "rows": [
+   {
+    "id": "yt1",
+    "said": "agora abra o segundo",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 2.01,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "agora abra o segundo",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "yt2",
+    "said": "toca o de baixo desse primeiro",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.0,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba 'jazz para estudar - YouTube' já aberta, tocar a faixa de baixo do primeiro álbum",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "yt3",
+    "said": "pausa isso aí",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.89,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "pausa isso aí",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "yt4",
+    "said": "legal, gostei dessa lista",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.86,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "legal, gostei dessa lista",
+     "answer": "Que bom que gostou! 😊",
+     "question": ""
+    }
+   },
+   {
+    "id": "yt5",
+    "said": "agora pesquise rock instrumental",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.86,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba já aberta, pesquisar rock instrumental",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "bl1",
+    "said": "agora acrescente uma linha dizendo levar o relatório",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.0,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "na janela 'Bloco de Notas' atual, adicione a linha 'levar o relatório'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "bl2",
+    "said": "troca o 10h por 11h",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.06,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "na janela 'Bloco de Notas' atual, troque a hora '10h' por '11h'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "bl3",
+    "said": "apaga essa última parte sobre a equipe",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.95,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "apaga essa última parte sobre a equipe",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "bl4",
+    "said": "salva isso como pauta",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.11,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "no Bloco de Notas já aberto, salvar o texto 'Reunião às 10h com a equipe' como 'pauta'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "bl5",
+    "said": "nossa, ficou ótimo",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "nossa, ficou ótimo",
+     "answer": "De nada. Qualquer coisa, me chama.",
+     "question": ""
+    }
+   },
+   {
+    "id": "st1",
+    "said": "troque a cor do fundo para verde escuro",
+    "ok": false,
+    "wrong": [
+     "tipo question",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.97,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "troque a cor do fundo para verde escuro",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "st2",
+    "said": "agora coloque um formulário de contato nele",
+    "ok": false,
+    "wrong": [
+     "tipo question",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.01,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "agora coloque um formulário de contato nele",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "st3",
+    "said": "troque algumas coisas",
+    "ok": false,
+    "wrong": [
+     "tipo question"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.92,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "troque algumas coisas",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "st4",
+    "said": "deixa os botões mais redondos",
+    "ok": false,
+    "wrong": [
+     "tipo question",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.94,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "deixa os botões mais redondos",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "st5",
+    "said": "tô cansado hoje",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.91,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "tô cansado hoje",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "pa1",
+    "said": "agora mostra só os PDFs dessa pasta",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.94,
+    "got": {
+     "kind": "continue",
+     "target": "folder",
+     "task": "na pasta C:\\Exemplo\\Relatorios, mostrar apenas os arquivos .pdf",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "pa2",
+    "said": "abre o resumo dali",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.94,
+    "got": {
+     "kind": "continue",
+     "target": "folder",
+     "task": "na pasta C:\\Exemplo\\Relatorios, abrir o arquivo resumo.txt",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "pa3",
+    "said": "quantos arquivos tinha mesmo?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.76,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "quantos arquivos tinha mesmo?",
+     "answer": "Eram 3 arquivos.",
+     "question": ""
+    }
+   },
+   {
+    "id": "pa4",
+    "said": "cria ali um arquivo chamado pendencias.txt",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.95,
+    "got": {
+     "kind": "continue",
+     "target": "folder",
+     "task": "na pasta C:\\Exemplo\\Relatorios, criar o arquivo pendencias.txt",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "pr1",
+    "said": "qual era o mais barato?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.84,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "qual era o mais barato?",
+     "answer": "R$ 1.299",
+     "question": ""
+    }
+   },
+   {
+    "id": "pr2",
+    "said": "e na loja B, quanto era?",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "resposta sem '1.450'"
+    ],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "e na loja B, quanto era?",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "pr3",
+    "said": "adiciona esse no carrinho",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.99,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba já aberta, adicionar o produto 'Monitor Exemplo 27' ao carrinho",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "of1",
+    "said": "pode",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.94,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba 'Receitas de pão caseiro' já aberta, clicar no primeiro item",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "of2",
+    "said": "na verdade abre a de fermentação lenta",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.02,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba 'Receitas de pão caseiro' já aberta, clicar no item 'Pão de fermentação lenta'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "of3",
+    "said": "agora abra o Excel",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "agora abra o Excel",
+     "answer": "",
+     "question": ""
+    }
+   }
+  ]
+ },
+ "holdout": {
+  "summary": {
+   "model": "qwen3.5:2b-q4_K_M",
+   "digest": "1e2d21a4f03a",
+   "split": "holdout",
+   "cases": 10,
+   "by_rule": 3,
+   "by_rule_ok": 0,
+   "asked_model": 7,
+   "local_decided": 4,
+   "local_decided_ok": 4,
+   "abstained_to_main": 3,
+   "median_s": 0.91,
+   "max_s": 1.81,
+   "helper": {
+    "calls": 7,
+    "answers": 7,
+    "failures": 0,
+    "skipped": 0,
+    "ms": 6528
+   }
+  },
+  "rows": [
+   {
+    "id": "h01",
+    "said": "coloca o terceiro pra tocar",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.81,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba já aberta, clicar no terceiro item",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "h02",
+    "said": "muito bom, valeu demais por essa",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.81,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "muito bom, valeu demais por essa",
+     "answer": "Que bom que gostou!",
+     "question": ""
+    }
+   },
+   {
+    "id": "h03",
+    "said": "agora escreve embaixo confirmar presença",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.19,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "na janela 'Sem título - Bloco de Notas', escrever abaixo do texto 'Reunião às 10h com a equipe' a frase 'confirmar presença'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "h04",
+    "said": "o que foi que eu pedi pra escrever?",
+    "ok": false,
+    "wrong": [
+     "resposta sem '10h'"
+    ],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "o que foi que eu pedi pra escrever?",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "h05",
+    "said": "melhore isso",
+    "ok": false,
+    "wrong": [
+     "tipo question",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.86,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "melhore isso",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "h06",
+    "said": "aumenta o tamanho do título",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.91,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "aumenta o tamanho do título",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "h07",
+    "said": "me mostra o metas que tá nela",
+    "ok": false,
+    "wrong": [
+     "tipo question",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.92,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "me mostra o metas que tá nela",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "h08",
+    "said": "abre esse outro site da loja B",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "alvo None"
+    ],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.02,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "abre esse outro site da loja B",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "h09",
+    "said": "quantas receitas você achou?",
+    "ok": false,
+    "wrong": [
+     "resposta sem 'tr'"
+    ],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "quantas receitas você achou?",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "h10",
+    "said": "gostei, ficou bem organizado",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.83,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "gostei, ficou bem organizado",
+     "answer": "Que bom que gostou!",
+     "question": ""
+    }
+   }
+  ]
+ },
+ "fresh": {
+  "summary": {
+   "model": "qwen3.5:2b-q4_K_M",
+   "digest": "1e2d21a4f03a",
+   "split": "fresh",
+   "cases": 16,
+   "by_rule": 3,
+   "by_rule_ok": 3,
+   "asked_model": 13,
+   "local_decided": 6,
+   "local_decided_ok": 6,
+   "abstained_to_main": 7,
+   "median_s": 0.89,
+   "max_s": 1.81,
+   "helper": {
+    "calls": 13,
+    "answers": 13,
+    "failures": 0,
+    "skipped": 0,
+    "ms": 12088
+   }
+  },
+  "rows": [
+   {
+    "id": "f01",
+    "said": "não, o outro, o terceiro",
+    "ok": false,
+    "wrong": [
+     "tipo question",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.81,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "não, o outro, o terceiro",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "f02",
+    "said": "aumenta o volume desse vídeo",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.88,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba já aberta, aumentar o volume do vídeo",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "f03",
+    "said": "quanto tempo tem o primeiro?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.84,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "quanto tempo tem o primeiro?",
+     "answer": "O que você quer saber sobre o tempo?",
+     "question": "Quanto tempo tem o primeiro?"
+    }
+   },
+   {
+    "id": "f04",
+    "said": "escreve também que são 45 minutos",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.19,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "na janela 'Bloco de Notas' já aberta, adicione a linha 'Reunião às 10h com a equipe' e escreva também que são 45 minutos",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "f05",
+    "said": "põe \"confirmado\" no final",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.02,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "põe \"confirmado\" no final",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "f06",
+    "said": "agora abre a calculadora",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "agora abre a calculadora",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "f07",
+    "said": "apaga o metas dali",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.97,
+    "got": {
+     "kind": "continue",
+     "target": "folder",
+     "task": "na pasta C:\\Exemplo\\Relatorios, apague o arquivo 'metas.docx'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "f08",
+    "said": "que arquivos tinha?",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "que arquivos tinha?",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "f09",
+    "said": "agora pesquisa na internet o que é PDF",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.01,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "agora pesquisa na internet o que é PDF",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "f10",
+    "said": "ficou caro demais, deixa pra lá",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.81,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "ficou caro demais, deixa pra lá",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "f11",
+    "said": "volta pra página anterior",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.88,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "volta pra página anterior",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "f12",
+    "said": "não quero mais, obrigado",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.83,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "não quero mais, obrigado",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "f13",
+    "said": "abre a segunda",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.0,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "abre a segunda",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "f14",
+    "said": "fecha essa aba",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.89,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "fecha essa aba",
+     "answer": "(iria ao modelo remoto)",
+     "question": ""
+    }
+   },
+   {
+    "id": "f15",
+    "said": "apaga tudo e escreve reunião cancelada",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.08,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "na janela 'Sem título - Bloco de Notas', apague o texto atual e escreva 'reunião cancelada'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "f16",
+    "said": "qual arquivo você criou?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 0.75,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "qual arquivo você criou?",
+     "answer": "O que você quer saber?",
+     "question": ""
+    }
+   }
+  ]
+ }
+}

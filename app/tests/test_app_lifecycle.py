@@ -112,6 +112,8 @@ class Closing(unittest.TestCase):
         Controller.execute_task = lambda *a, **k: None
         from desktop import background
         background._wanted = lambda: False      # o teste não depende da opção de segundo plano da pessoa
+        from desktop import mcp_gateway
+        mcp_gateway.start = lambda *a, **k: None    # o arquivo de conexão é o do app aberto: ao fechar, o teste o apagava
         # Simula o que travava: uma thread que nao e daemon e nao termina nunca
         threading.Thread(target=lambda: time.sleep(600), daemon=False).start()
         from PySide6.QtCore import QTimer

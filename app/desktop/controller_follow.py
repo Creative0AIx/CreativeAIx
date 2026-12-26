@@ -27,7 +27,11 @@ class FollowMixin:
         a execução não responde nem libera o app agora."""
         from core import action_result
         chain = getattr(self._tls, "chain", None)
-        if chain is None:
+        planner = getattr(self._tls, "planner", None)        # plano de API ou MCP: falhou, ele corrige uma vez
+        if planner and chain is None:
+            if not executed or run.dry_run or planner["repaired"] or entry.get("success") or not self._alive():
+                return False
+        elif chain is None:
             if chat_result is None or not executed or getattr(self._tls, "source", None) != "text" \
                     or run.dry_run or not self._follow_enabled():
                 return False
@@ -37,15 +41,21 @@ class FollowMixin:
             run.evidence, denied=getattr(self, "_denied_run", None) == self._tls.run_id)
         asked = bool(chat_result is not None and chat_result.follow)
         if chain is None:
-            if not action_result.should_follow(result, asked=asked, leg=1):
+            if planner and not result["pode_repetir"]:      # com efeito feito ou desconhecido, não refaz sozinho
+                return False
+            if not planner and not action_result.should_follow(result, asked=asked, leg=1):
                 return False
             session_id, recorded = reply_target
             chain = self._tls.chain = {"said": said, "session_id": session_id or self.session.id,
-                                       "recorded": recorded, "results": [], "external": False, "first": entry.get("id")}
+                                       "recorded": recorded, "results": [], "external": False, "first": entry.get("id"),
+                                       "planner": planner}
             follow = True
         else:
             self._follow_artifacts(chain, entry)
-            follow = executed and action_result.should_follow(result, asked=asked, leg=len(chain["results"]) + 1)
+            follow = not chain.get("planner") and executed \
+                and action_result.should_follow(result, asked=asked, leg=len(chain["results"]) + 1)
+        result["artefato"] = any(str(s.get("agent", "")).upper() in ("CODE", "DATA")
+                                 for s in entry.get("subtasks") or [] if isinstance(s, dict))
         chain["results"].append(result)
         chain["external"] = chain["external"] or action_result.external_content(run.evidence)
         chain.update(entry=entry, follow=follow, executed=executed, next=None)
@@ -91,10 +101,14 @@ class FollowMixin:
         if not chain["follow"]:
             # Negado, cancelado ou parado antes de executar: a tela já mostra o motivo; sem outra chamada a modelo
             if chain["executed"] and result["estado"] != "cancelado":
-                self._follow_reply(chain, action_result.fallback_text(result))
+                done = (chain.get("planner") or {}).get("done")
+                self._follow_reply(chain, done if done and result["estado"] in ("verificado", "executado")
+                                   else action_result.fallback_text(result))
             elif chain.get("recorded") is not None:
                 self._store_reply(chain["session_id"], chain["recorded"], action_result.fallback_text(result))
             return None
+        if chain.get("planner"):
+            return self._repair_plan(chain, result, budget)
         self._emit("phase", {"phase": "follow_up", "msg": "Conferindo o resultado...", "run_id": self._tls.run_id})
         answer = self._follow_ask(chain, result, budget)
         if not self._alive() or (answer is not None and answer.kind == "cancelled"):
@@ -109,12 +123,37 @@ class FollowMixin:
             chain["next"] = answer
             self._log("INFO", "CHAT", f"Próxima ação: {task[:160]}")
             return task
-        if answer is not None and answer.kind == "answer" and answer.text.strip():
+        if answer is not None and answer.stop_reason == "file_egress_denied":
+            # A recusa protege o conteúdo; não pode apagar o relato do que o app fez e conferiu no computador
+            text = (action_result.fallback_text(result)
+                    + " Não enviei o conteúdo dos arquivos ao provedor, então a conferência foi só local.")
+        elif answer is not None and answer.kind == "answer" and answer.text.strip():
             text = answer.text.strip()
         else:
             text = action_result.fallback_text(result)
         note = str(chain["entry"].get("effects_note") or "")
         self._follow_reply(chain, f"{text} {note}".strip() if note and note not in text else text)
+        return None
+
+    def _repair_plan(self, chain: dict, result: dict, budget) -> Optional[str]:
+        """A execução de um plano de API/MCP falhou: o mesmo planejador recebe o erro e manda o plano corrigido."""
+        from agents.chat_agent import ChatResult
+        from core import action_result
+        from core.ai_client import block_models
+        from core.lab_budget import budget_scope
+        planner = chain["planner"]
+        planner["repaired"] = True
+        block_models(False)
+        self._emit("phase", {"phase": "follow_up", "msg": "Não deu certo; pedindo a correção...",
+                             "run_id": self._tls.run_id})
+        with budget_scope(budget):
+            plan = self._remote_plan(planner["task"], chain["entry"], {}, failure=action_result.to_text(result))
+        if plan and self._alive():
+            chain["next"] = ChatResult("act", task=planner["task"], plan=plan)
+            chain["follow"] = False
+            return planner["task"]
+        if plan != {}:                       # {} = o planejador já respondeu à pessoa
+            self._follow_reply(chain, action_result.fallback_text(result))
         return None
 
     def _follow_ask(self, chain: dict, result: dict, budget):
@@ -132,8 +171,28 @@ class FollowMixin:
         self._record_reply_usage(chain["entry"], usage)
         return answer
 
+    def _follow_partial(self, chain: dict, text: str) -> str:
+        """Só parte do pedido original saiu: o cartão, o Histórico e a conversa dizem "Incompleto"."""
+        from core import action_result
+        if not action_result.reduced_delivery(chain["results"]):
+            return text
+        entry = chain["entry"]
+        warning = "Entreguei só parte do pedido original: a primeira tentativa falhou e continuei com um escopo menor."
+        entry.update(result_state="parcial", error=warning)
+        try:
+            from desktop import history_store
+            history_store.append(entry)
+            self._emit("history_changed", {"entry": entry})
+        except Exception as error:
+            self._log("WARN", "CHAT", f"Não gravei o estado incompleto ({type(error).__name__}).")
+        if chain.get("recorded") is not None:
+            chain["recorded"].success = False
+        return f"{warning}\n\n{text}"
+
     def _follow_reply(self, chain: dict, text: str) -> None:
         success = chain["results"][-1]["estado"] in ("verificado", "executado")
+        partial = self._follow_partial(chain, text)
+        success, text = success and partial == text, partial
         self._emit("answer", {"msg": text, "run_id": self._tls.run_id})
         bus.emit("assistant_message", {"said": chain["said"], "text": text, "speak": False, "success": success,
                                        "run_id": self._tls.run_id, "session_id": chain["session_id"],

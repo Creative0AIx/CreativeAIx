@@ -1,0 +1,7 @@
+braco,conjunto,cenarios,conversas,cenarios_passaram,falas,falas_julgadas,falas_passaram,precisam_de_modelo,perguntas_desnecessarias,chamadas,custo_usd,tempo_mediano_s,tempo_p95_s
+a,dev,43,7,10,110,30,30,80,0,0,0.0,0.06,6.11
+a,holdout,21,2,4,39,7,7,32,0,0,0.0,0.06,0.16
+b,dev,43,7,10,110,30,30,80,0,0,0.0,0.06,6.16
+b,holdout,21,2,4,39,7,7,32,0,0,0.0,0.05,0.16
+c,dev,43,7,10,110,30,30,80,0,0,0.0,0.05,6.2
+c,holdout,21,2,4,39,7,7,32,0,0,0.0,0.05,0.16

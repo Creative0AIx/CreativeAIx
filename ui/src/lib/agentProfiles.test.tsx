@@ -39,7 +39,7 @@ describe("agentes criados pela pessoa", () => {
       expect(iconParts(art)).toEqual({ art });
       expect(renderToStaticMarkup(<ProfileAvatar icon={art} color="teal" size={96} />)).toContain('data-character="montado"');
     }
-    expect(parseMascot("mod:ouro.azul.inexistente")).toEqual(DEFAULT_MASCOT);
+    expect(parseMascot("mod:bronze.azul.inexistente")).toEqual(DEFAULT_MASCOT);
     expect(isModular("mod:<script>")).toBe(false);
   });
 

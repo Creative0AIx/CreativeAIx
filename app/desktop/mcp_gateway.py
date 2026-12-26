@@ -178,7 +178,7 @@ def _all_tools() -> list[dict]:
              {"method": text, "params": params, "reason": text}, ["method", "reason"], False),
         tool("run_task", "Executar um pedido no app",
              "Envia um pedido em linguagem natural ao Creative AIx, como se a pessoa digitasse; os modelos do próprio "
-             "app planejam (usa a API configurada no app). Para você planejar sem custo no app, use agents_run_plan. "
+             "app planejam (o modelo escolhido no chat; com Agentes da plataforma, o local). Se você for planejar, use agents_run_plan. "
              "Pede aprovação no app; revisões de plano e confirmações normais continuam valendo.",
              {"text": text, "wait_seconds": seconds}, ["text"], False),
         tool("use_coding_agent", "Usar Claude Code ou Codex dentro do app",

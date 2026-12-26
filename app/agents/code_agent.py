@@ -85,7 +85,8 @@ _TYPE_TOKEN_BONUS = {
 
 
 _CREATE = (r"\b(?:cri\w*|fa[cz]\w*|fizer|ger[ae]\w*|mont\w*|desenvolv\w*|constru\w*|program(?:e|ar|a um|a uma)\b|escrev\w*|"
-           r"implement\w*|novo|nova|preciso de um|quero um|landing)\b")
+           r"implement\w*|novo|nova|(?:preciso|quero|queria|gostaria) (?:de )?uma?|landing|"
+           r"^uma? (?:programa\w*|script|sites?|sitezinho|aplicativo|app|jogo|joguinho|sistema|pagina|codigo))\b")
 _CHANGE = (_CREATE[:-3] + r"|alter\w*|mud\w*|adicion\w*|acrescent\w*|corrig\w*|consert\w*|troc\w*|remov\w*|tir\w*|"
            r"ajust\w*|melhor\w*|coloc\w*|bot\w*|inclu\w*|atualiz\w*|edit\w*|refator\w*|substitu\w*|deix\w*|"
            r"aument\w*|diminu\w*|traduz\w*|aplic\w*|insir\w*|pon\w*|"

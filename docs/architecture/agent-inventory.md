@@ -12,7 +12,7 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | DATA | `agents/data_agent.py` | 3 | 2 | 2 |
 | DESKTOP | `agents/desktop_agent.py` | 23 | 17 | 0 |
 | EXTCODE | `agents/extcode_agent.py` | 2 | 1 | 0 |
-| FILE | `agents/file_agent.py` | 10 | 6 | 5 |
+| FILE | `agents/file_agent.py` | 11 | 7 | 6 |
 | WEB | `agents/web_agent.py` | 13 | 9 | 0 |
 
 ## Agentes sem ferramentas próprias
@@ -65,6 +65,7 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | FILE | `copy_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `create_empty_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `create_folder` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
+| FILE | `create_text_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `delete_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `find_files` | leitura | sim | sim (só pastas do pedido) | roda de novo |
 | FILE | `list_files` | leitura | sim | sim (só pastas do pedido) | roda de novo |

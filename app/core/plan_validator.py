@@ -94,7 +94,7 @@ def _wants_generated_content(task: str) -> bool:
     return bool(_WRITE_VERBS.search(task or "")) and bool(_CREATIVE.search(task or ""))
 
 
-def validate_plan(task: str, plan: dict) -> Validation:
+def validate_plan(task: str, plan: dict, *, tool_chosen: bool = False) -> Validation:
     """Checa o plano do Maestro (lista de subtasks) contra as politicas."""
     v = Validation()
     # Forma primeiro (core/plan_schema.py, Pydantic); daqui em diante so regras de negocio
@@ -132,7 +132,7 @@ def validate_plan(task: str, plan: dict) -> Validation:
         # projeto") sem ninguem pedir, e falhava na pasta do proprio app.
         if agent == "EXTCODE":
             from core.coding_agents import tool_in
-            if not tool_in(task):
+            if not (tool_chosen or tool_in(task)):     # escolhida na caixa (/claude) ou no seletor
                 v.add("POL-011", "o pedido nao chama o Claude Code nem o Codex; use os agentes do app "
                                  "(para so ler ou analisar arquivos, a conversa responde lendo as pastas)", i)
                 continue

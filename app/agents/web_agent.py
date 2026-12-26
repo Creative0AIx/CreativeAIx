@@ -13,7 +13,7 @@ MUDANÇAS v17 (vs v16):
   da MESMA tarefa, escala em vez de devolver o mesmo seletor pela 4a vez.
 - Estrategia de fallback: 2a tentativa muda seletor primario, 3a tentativa
   usa fallback nativo se Playwright nao estiver disponivel.
-- report_failure(task): API publica para retry_engine/orchestrator marcar
+- report_failure(task): API publica para o orquestrador marcar
   que a ultima execucao falhou.
 """
 
@@ -137,6 +137,10 @@ def pilot_steps(task: str, params: dict = None) -> list:
         urls = re.findall(r"https?://[^\s,]+|www\.[^\s,]+", task or "")
         if urls:
             start = urls[0] if urls[0].startswith("http") else "https://" + urls[0]
+    if not start:
+        from core.user_browser import open_site_request
+        asked = open_site_request(task)                 # "abra o site python.org": começa nele, sem aba em branco
+        start = asked["url"] if asked else ""
     if not start:
         # O PRIMEIRO site citado: "abra o google, pesquise gmail e entre no gmail" comeca na busca
         cands = dict(SITES, google="about:blank", youtube="https://www.youtube.com")

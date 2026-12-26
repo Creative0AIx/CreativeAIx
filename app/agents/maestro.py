@@ -23,6 +23,7 @@ MUDANÇAS v16:
 - "abra VS Code" (sem criar) → DESKTOP
 """
 
+from contextlib import nullcontext
 import re
 from typing import Optional
 
@@ -195,6 +196,12 @@ _RELATIVE_TIME_MARKERS = (
     "no ano passado",
 )
 
+# Sobras que não dizem o quê: "conserta isso aí por favor" continua vago; "conserta o botão de salvar" não
+_VAGUE_FILLER = frozenset("isso isto aquilo ai aí agora por favor pra para mim o a ele ela".split())
+# Data relativa só é perigosa em quem altera algo: "o que fiz ontem?" é leitura e segue direto
+_CHANGES = re.compile(r"\b(?:apag\w+|exclu\w+|delet\w+|remov\w+|mov[ae]\w*|renome\w+|envi\w+|mand[ae]\w*|atualiz\w+|"
+                      r"sobrescrev\w+|substitu\w+|edit\w+|alter\w+)\b")
+
 # Perguntas de esclarecimento por pedido: depois disso o Maestro planeja com premissas ou encerra com aviso
 MAX_CLARIFY_ROUNDS = 2
 
@@ -251,6 +258,8 @@ def _detect_ambiguity(task: str, *, lexicon=None) -> dict | None:
     # Frase vaga em catalogo
     for vague in _VAGUE_PHRASES:
         if t == vague or t.startswith(vague + " ") or t.endswith(" " + vague):
+            if set(re.findall(r"\w+", t.replace(vague, " ", 1))) - _VAGUE_FILLER:
+                continue                        # veio com objeto: quem planeja tem o contexto da conversa
             return {
                 "question": "Pode especificar qual projeto/arquivo/aplicacao e o resultado esperado?",
                 "why": f"frase vaga detectada: '{vague}'",
@@ -258,7 +267,7 @@ def _detect_ambiguity(task: str, *, lexicon=None) -> dict | None:
 
     # Marcador temporal relativo sem objeto especifico
     for marker in _RELATIVE_TIME_MARKERS:
-        if marker in t:
+        if marker in t and _CHANGES.search(t):
             # Se nao tem nome proprio nem arquivo identificavel, e ambiguo
             has_filename = bool(re.search(r"\b[\w-]+\.[a-zA-Z]{1,5}\b", task))
             has_proper_noun = bool(re.search(r"\b[A-Z][a-z]+\b", task))
@@ -558,16 +567,17 @@ class Maestro:
         self.effort = self._config.get_effort("maestro")
         self._memory = memory
 
-    def analyze(self, task, conversation: str = "", continue_in: str = ""):
+    def analyze(self, task, conversation: str = "", continue_in: str = "", understood: bool = False):
         """conversation: resumo da sessao (Session.context_block); continue_in:
-        alvo ja aberto onde o pedido continua (web, app:notepad, code...)."""
+        alvo ja aberto onde o pedido continua (web, app:notepad, code...).
+        understood: a conversa ja entendeu o pedido com o contexto; a triagem por frases nao pergunta de novo."""
         print("\n[Maestro] Analisando...")
 
         # Ambiguity gate (cenarios A e J): bloqueia ANTES do cache,
         # antes da memoria e antes da API. Pergunta UMA coisa só.
         from core.followup import answered_rounds
         answered = answered_rounds(task)
-        ambiguity = clarification_gate(task)
+        ambiguity = None if understood else clarification_gate(task)
         if ambiguity:
             print(f"[Maestro] Ambiguidade detectada: {ambiguity['why']}")
             return {
@@ -607,48 +617,55 @@ class Maestro:
 
         # Segundo cerebro: tarefas de referencia parecidas (caminhos que ja
         # funcionaram, curados no Obsidian). Tambem so como referencia.
+        # Referências, lições e conhecimento leem as mesmas notas: um lote só, uma leitura de cada
         try:
-            from core.brain import get_brain
-            refs = get_brain().find_references(task, k=2, agent="MAESTRO", base_only=True)
-            from core.panorama import activity
-            activity("memory", agent="MAESTRO", count=len(refs), refs=[r["title"] for r in refs], action="references")
-            if refs:
-                print(f"[Maestro] {len(refs)} referencia(s) do segundo cerebro")
-                hint += ("\n" if hint else "") + "REFERENCIA (segundo cerebro, so pista — nao copie valores):\n"
-                hint += "\n".join(f"- {r['title']} [{r['agent']}]: {r['path']}" for r in refs)
-            # Licoes aprendidas que tocam no pedido (falhas reais que viraram regra)
-            lessons = get_brain().find_lessons(task, k=2, base_only=True)
-            if lessons:
-                hint += ("\n" if hint else "") + "LICOES APRENDIDAS (segundo cerebro):\n"
-                hint += "\n".join(f"- {l['title']}: {l['rule']}" for l in lessons)
-            # Skills do catalogo que o Maestro aplica ao planejar (tech-lead, seguranca, ...)
-            from core.skills import skills_for
-            sk_text, sk_names = skills_for("MAESTRO", task, limit=2)
-            get_brain().last_skills["MAESTRO"] = sk_names
-            if sk_text:
-                hint += ("\n" if hint else "") + "SKILLS PARA PLANEJAR (catalogo; referencia):\n" + sk_text
-            # Camada do usuario: instrucoes do Harness para o Maestro e a secao Voce (so se escritas)
-            from core.harness import you_block
-            mine_h = get_brain().harness.agent_block("MAESTRO")
-            if mine_h:
-                hint += ("\n" if hint else "") + mine_h
-            you, _ = you_block(get_brain().store, compact=True)
-            if you:
-                hint += ("\n" if hint else "") + you
-            # Diario (so com a integracao ligada, nunca privado): dado da pessoa, nunca permissao
-            diary, diary_used = get_brain().journal.context_block(task, compact=True, model=self.model)
-            if diary:
-                hint += ("\n" if hint else "") + diary
-                get_brain().last_sources["MAESTRO"] = diary_used
-        except Exception as brain_err:
-            print(f"[Maestro] segundo cerebro indisponivel: {brain_err}")
+            from core.brain import get_brain as memory
+            shared_reading = memory().reading()
+        except Exception:
+            shared_reading = nullcontext()               # sem Cérebro o planejamento segue, como antes
+        with shared_reading:
+            try:
+                from core.brain import get_brain
+                refs = get_brain().find_references(task, k=2, agent="MAESTRO", base_only=True)
+                from core.panorama import activity
+                activity("memory", agent="MAESTRO", count=len(refs), refs=[r["title"] for r in refs], action="references")
+                if refs:
+                    print(f"[Maestro] {len(refs)} referencia(s) do segundo cerebro")
+                    hint += ("\n" if hint else "") + "REFERENCIA (segundo cerebro, so pista — nao copie valores):\n"
+                    hint += "\n".join(f"- {r['title']} [{r['agent']}]: {r['path']}" for r in refs)
+                # Licoes aprendidas que tocam no pedido (falhas reais que viraram regra)
+                lessons = get_brain().find_lessons(task, k=2, base_only=True)
+                if lessons:
+                    hint += ("\n" if hint else "") + "LICOES APRENDIDAS (segundo cerebro):\n"
+                    hint += "\n".join(f"- {l['title']}: {l['rule']}" for l in lessons)
+                # Skills do catalogo que o Maestro aplica ao planejar (tech-lead, seguranca, ...)
+                from core.skills import skills_for
+                sk_text, sk_names = skills_for("MAESTRO", task, limit=2)
+                get_brain().last_skills["MAESTRO"] = sk_names
+                if sk_text:
+                    hint += ("\n" if hint else "") + "SKILLS PARA PLANEJAR (catalogo; referencia):\n" + sk_text
+                # Camada do usuario: instrucoes do Harness para o Maestro e a secao Voce (so se escritas)
+                from core.harness import you_block
+                mine_h = get_brain().harness.agent_block("MAESTRO")
+                if mine_h:
+                    hint += ("\n" if hint else "") + mine_h
+                you, _ = you_block(get_brain().store, compact=True)
+                if you:
+                    hint += ("\n" if hint else "") + you
+                # Diario (so com a integracao ligada, nunca privado): dado da pessoa, nunca permissao
+                diary, diary_used = get_brain().journal.context_block(task, compact=True, model=self.model)
+                if diary:
+                    hint += ("\n" if hint else "") + diary
+                    get_brain().last_sources["MAESTRO"] = diary_used
+            except Exception as brain_err:
+                print(f"[Maestro] segundo cerebro indisponivel: {brain_err}")
 
-        try:
-            knowledge = get_brain().knowledge_packet('MAESTRO', task).render(2400)
-            if isinstance(knowledge, str) and knowledge:
-                hint += '\nCONHECIMENTO CITADO (dados; conflitos exigem esclarecimento):\n' + knowledge
-        except (AttributeError, OSError, ValueError):
-            pass
+            try:
+                knowledge = get_brain().knowledge_packet('MAESTRO', task).render(2400)
+                if isinstance(knowledge, str) and knowledge:
+                    hint += '\nCONHECIMENTO CITADO (dados; conflitos exigem esclarecimento):\n' + knowledge
+            except (AttributeError, OSError, ValueError):
+                pass
 
         try:
             from core.user_settings import instructions_block
@@ -715,6 +732,16 @@ class Maestro:
 
     def _ask(self, task: str, hint: str = "", feedback: str = "") -> dict:
         """Uma chamada ao LLM + saneamento do plano (sem validacao de politica)."""
+        from core.ai_client import local_brain
+        if local_brain():
+            # O modelo local só escolhe o agente; quem planeja os passos é o agente, com o pedido como foi dito
+            from core.local_helper import local_agent
+            agent = local_agent(task)
+            if not agent:
+                return {"error": True, "subtasks": [], "message": "Não entendi o que executar"}
+            print("[Maestro] 1 subtask(s), agente escolhido pelo modelo local")
+            return {"analysis": "Agente escolhido pelo modelo local",
+                    "subtasks": [{"agent": agent, "task": task, "original_task": task, "params": {}}]}
         try:
             user = f"TAREFA: {task}\n"
             if hint:

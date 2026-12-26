@@ -1,0 +1,1220 @@
+{
+ "only": {
+  "summary": {
+   "remote": "only",
+   "correct": 30,
+   "cost_usd": 0.0422,
+   "model": "qwen3.5:2b-q4_K_M",
+   "digest": "1e2d21a4f03a",
+   "split": "blind3",
+   "cases": 32,
+   "by_rule": 5,
+   "by_rule_ok": 5,
+   "asked_model": 27,
+   "local_decided": 0,
+   "local_decided_ok": 0,
+   "abstained_to_main": 27,
+   "median_s": 0.94,
+   "max_s": 1.36,
+   "helper": {
+    "calls": 0,
+    "answers": 0,
+    "failures": 0,
+    "skipped": 0,
+    "ms": 0
+   }
+  },
+  "rows": [
+   {
+    "id": "t01",
+    "said": "bota o café com jazz",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.19,
+    "via": "llm",
+    "cost_usd": 0.005881,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba do YouTube já aberta com os resultados de 'jazz para estudar', abrir o vídeo 'Café com jazz ao piano'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t02",
+    "said": "ativa a legenda",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.92,
+    "via": "llm",
+    "cost_usd": 0.001329,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba do YouTube já aberta, ativar a legenda do vídeo",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t03",
+    "said": "curti essa seleção",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.92,
+    "via": "chat",
+    "cost_usd": 0.001309,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "curti essa seleção",
+     "answer": "Que bom que curtiu! Quer que eu toque alguma dessas playlists?",
+     "question": ""
+    }
+   },
+   {
+    "id": "t04",
+    "said": "agora abre a calculadora",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "via": "app-novo",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "agora abre a calculadora",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t05",
+    "said": "qual foi a minha busca?",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "via": "chat",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "qual foi a minha busca?",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t06",
+    "said": "traça a rota até a farmácia boa saúde",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.97,
+    "via": "llm",
+    "cost_usd": 0.001488,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba do Google Maps já aberta com os resultados de farmácias, traçar a rota até a Farmácia Boa Saúde",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t07",
+    "said": "mostra a primeira",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.94,
+    "via": "llm",
+    "cost_usd": 0.001461,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba do Google Maps já aberta, mostrar os detalhes da primeira farmácia da lista (Farmácia Central)",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t08",
+    "said": "não precisa mais, valeu",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.89,
+    "via": "chat",
+    "cost_usd": 0.001217,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "não precisa mais, valeu",
+     "answer": "Beleza, fico à disposição!",
+     "question": ""
+    }
+   },
+   {
+    "id": "t09",
+    "said": "aumenta o volume",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.98,
+    "via": "llm",
+    "cost_usd": 0.001327,
+    "got": {
+     "kind": "continue",
+     "target": "app:spotify",
+     "task": "no Spotify já aberto, tocando a playlist Foco Profundo, aumentar o volume",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t10",
+    "said": "pausa um instante",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.84,
+    "via": "llm",
+    "cost_usd": 0.001295,
+    "got": {
+     "kind": "continue",
+     "target": "app:spotify",
+     "task": "no Spotify já aberto, pausar a reprodução da playlist Foco Profundo",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t11",
+    "said": "que playlist é essa?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.91,
+    "via": "llm",
+    "cost_usd": 0.001248,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "que playlist é essa?",
+     "answer": "É a playlist Foco Profundo, que está tocando no Spotify.",
+     "question": ""
+    }
+   },
+   {
+    "id": "t12",
+    "said": "deixa pra lá",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.02,
+    "via": "papo",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "deixa pra lá",
+     "answer": "Imagina! Se precisar, é só chamar.",
+     "question": ""
+    }
+   },
+   {
+    "id": "t13",
+    "said": "acrescenta: trazer crachá",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.05,
+    "via": "llm",
+    "cost_usd": 0.001681,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "no Bloco de Notas já aberto, acrescentar ao texto existente 'Reunião às 10h com a equipe' a linha 'trazer crachá'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t14",
+    "said": "apaga a palavra equipe",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.08,
+    "via": "llm",
+    "cost_usd": 0.001627,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "no Bloco de Notas já aberto, apagar a palavra \"equipe\" do texto \"Reunião às 10h com a equipe\"",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t15",
+    "said": "o que está escrito mesmo?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.78,
+    "via": "llm",
+    "cost_usd": 0.001329,
+    "got": {
+     "kind": "question",
+     "target": "app:bloco de notas",
+     "task": "o que está escrito mesmo?",
+     "answer": "Reunião às 10h com a equipe",
+     "question": ""
+    }
+   },
+   {
+    "id": "t16",
+    "said": "traduz isso para inglês",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.91,
+    "via": "llm",
+    "cost_usd": 0.001555,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "no Bloco de Notas já aberto, traduzir o texto 'Reunião às 10h com a equipe' para inglês",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t17",
+    "said": "abre o metas",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.98,
+    "via": "llm",
+    "cost_usd": 0.001368,
+    "got": {
+     "kind": "continue",
+     "target": "folder",
+     "task": "na pasta C:\\Exemplo\\Relatorios já aberta, abrir o arquivo metas.docx",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t18",
+    "said": "move o vendas para a área de trabalho",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.05,
+    "via": "llm",
+    "cost_usd": 0.001495,
+    "got": {
+     "kind": "continue",
+     "target": "folder",
+     "task": "na pasta C:\\Exemplo\\Relatorios já aberta, mover o arquivo vendas.pdf para a Área de Trabalho",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t19",
+    "said": "esse relatório é de quando?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.36,
+    "via": "llm",
+    "cost_usd": 0.001539,
+    "got": {
+     "kind": "question",
+     "target": "folder",
+     "task": "esse relatório é de quando?",
+     "answer": "Não tenho essa informação na conversa — só sei que a pasta contém vendas.pdf, metas.docx e resumo.txt, sem datas.",
+     "question": ""
+    }
+   },
+   {
+    "id": "t20",
+    "said": "agora pesquisa passagens para o Recife",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.72,
+    "via": "llm",
+    "cost_usd": 0.001109,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "pesquisar passagens para Recife",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t21",
+    "said": "abre a página da loja B",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.88,
+    "via": "llm",
+    "cost_usd": 0.001409,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "abrir a página do Monitor Exemplo 27 na Loja B",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t22",
+    "said": "quanto eu economizo na loja A?",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.02,
+    "via": "chat",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "quanto eu economizo na loja A?",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t23",
+    "said": "coloca dois no carrinho",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.94,
+    "via": "llm",
+    "cost_usd": 0.001562,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba da Loja A já aberta, adicionar dois Monitor Exemplo 27 ao carrinho",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t24",
+    "said": "achei salgado",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.06,
+    "via": "chat",
+    "cost_usd": 0.001573,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "achei salgado",
+     "answer": "Entendi, realmente não é tão barato. Quer que eu procure outras opções mais em conta?",
+     "question": ""
+    }
+   },
+   {
+    "id": "t25",
+    "said": "quero a integral",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.86,
+    "via": "llm",
+    "cost_usd": 0.001369,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba de busca de receitas já aberta, abrir a receita 'Pão integral'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t26",
+    "said": "a última, por favor",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.95,
+    "via": "llm",
+    "cost_usd": 0.001481,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba de Receitas de pão caseiro já aberta, abrir a receita 'Pão de fermentação lenta'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t27",
+    "said": "pão de queijo tem aí?",
+    "ok": false,
+    "wrong": [
+     "tipo new"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.69,
+    "via": "llm",
+    "cost_usd": 0.001231,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "pesquisar receitas de pão de queijo",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t28",
+    "said": "agora abre o bloco de notas e anota farinha",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "via": "app-novo",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "agora abre o bloco de notas e anota farinha",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t29",
+    "said": "muda o título para Grão Bom",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.84,
+    "via": "llm",
+    "cost_usd": 0.001292,
+    "got": {
+     "kind": "continue",
+     "target": "code",
+     "task": "no projeto da cafeteria já aberto, mudar o título do site para 'Grão Bom'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t30",
+    "said": "tira o formulário",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 0.76,
+    "via": "llm",
+    "cost_usd": 0.001193,
+    "got": {
+     "kind": "continue",
+     "target": "code",
+     "task": "no projeto da cafeteria já aberto, remover o formulário do site",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t31",
+    "said": "melhora isso um pouco",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.12,
+    "via": "llm",
+    "cost_usd": 0.001389,
+    "got": {
+     "kind": "clarify",
+     "target": "code",
+     "task": "melhora isso um pouco",
+     "answer": "",
+     "question": "Quer melhorar o quê: o design visual, o conteúdo/textos, ou a responsividade do site?"
+    }
+   },
+   {
+    "id": "t32",
+    "said": "em que pasta ficou?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.06,
+    "via": "llm",
+    "cost_usd": 0.001449,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "em que pasta ficou?",
+     "answer": "O projeto ficou salvo em C:\\Exemplo\\cafeteria, com os arquivos index.html e estilo.css.",
+     "question": ""
+    }
+   }
+  ]
+ },
+ "fallback": {
+  "summary": {
+   "remote": "fallback",
+   "correct": 30,
+   "cost_usd": 0.0153,
+   "model": "qwen3.5:2b-q4_K_M",
+   "digest": "1e2d21a4f03a",
+   "split": "blind3",
+   "cases": 32,
+   "by_rule": 5,
+   "by_rule_ok": 5,
+   "asked_model": 27,
+   "local_decided": 16,
+   "local_decided_ok": 15,
+   "abstained_to_main": 11,
+   "median_s": 1.36,
+   "max_s": 6.69,
+   "helper": {
+    "calls": 26,
+    "answers": 26,
+    "failures": 0,
+    "skipped": 1,
+    "ms": 25787
+   }
+  },
+  "rows": [
+   {
+    "id": "t01",
+    "said": "bota o café com jazz",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 6.69,
+    "via": "llm",
+    "cost_usd": 0.001591,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba do YouTube já aberta com a busca 'jazz para estudar', abrir e tocar o vídeo 'Café com jazz ao piano'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t02",
+    "said": "ativa a legenda",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.5,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba 'jazz para estudar - YouTube' já aberta, ativar as legendas",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t03",
+    "said": "curti essa seleção",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.14,
+    "via": "chat",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "curti essa seleção",
+     "answer": "Que bom que gostou!",
+     "question": ""
+    }
+   },
+   {
+    "id": "t04",
+    "said": "agora abre a calculadora",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "via": "app-novo",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "agora abre a calculadora",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t05",
+    "said": "qual foi a minha busca?",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "via": "chat",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "qual foi a minha busca?",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t06",
+    "said": "traça a rota até a farmácia boa saúde",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.3,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba já aberta, traçar a rota até a Farmácia Boa Saúde",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t07",
+    "said": "mostra a primeira",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.17,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba já aberta, mostrar a primeira farmácia",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t08",
+    "said": "não precisa mais, valeu",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 2.12,
+    "via": "chat",
+    "cost_usd": 0.001267,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "não precisa mais, valeu",
+     "answer": "De nada! Qualquer coisa é só chamar.",
+     "question": ""
+    }
+   },
+   {
+    "id": "t09",
+    "said": "aumenta o volume",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.31,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "continue",
+     "target": "app:spotify",
+     "task": "na janela 'Spotify - Foco Profundo', aumentar o volume",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t10",
+    "said": "pausa um instante",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 2.01,
+    "via": "llm",
+    "cost_usd": 0.001294,
+    "got": {
+     "kind": "continue",
+     "target": "app:spotify",
+     "task": "no Spotify já aberto, pausar a reprodução da playlist Foco Profundo",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t11",
+    "said": "que playlist é essa?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.17,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "que playlist é essa?",
+     "answer": "A playlist de foco profundo.",
+     "question": ""
+    }
+   },
+   {
+    "id": "t12",
+    "said": "deixa pra lá",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.02,
+    "via": "papo",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "deixa pra lá",
+     "answer": "Tamo junto. Tô por aqui.",
+     "question": ""
+    }
+   },
+   {
+    "id": "t13",
+    "said": "acrescenta: trazer crachá",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.34,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "na janela 'Sem título - Bloco de Notas', adicione a linha 'trazer crachá'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t14",
+    "said": "apaga a palavra equipe",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 2.38,
+    "via": "llm",
+    "cost_usd": 0.001697,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "no Bloco de Notas já aberto, apagar a palavra 'equipe' do texto 'Reunião às 10h com a equipe', deixando o restante do texto",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t15",
+    "said": "o que está escrito mesmo?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.19,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "o que está escrito mesmo?",
+     "answer": "Reunião às 10h com a equipe",
+     "question": ""
+    }
+   },
+   {
+    "id": "t16",
+    "said": "traduz isso para inglês",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.47,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "continue",
+     "target": "app:bloco de notas",
+     "task": "na janela 'Bloco de Notas' já aberta, traduz o texto 'Reunião às 10h com a equipe' para inglês",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t17",
+    "said": "abre o metas",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.36,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "continue",
+     "target": "folder",
+     "task": "na pasta C:\\Exemplo\\Relatorios, abrir o arquivo 'metas.docx'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t18",
+    "said": "move o vendas para a área de trabalho",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.36,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "continue",
+     "target": "folder",
+     "task": "na pasta C:\\Exemplo\\Relatorios, mover o arquivo vendas.pdf para a área de trabalho",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t19",
+    "said": "esse relatório é de quando?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.11,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "esse relatório é de quando?",
+     "answer": "Eles são de 2018.",
+     "question": ""
+    }
+   },
+   {
+    "id": "t20",
+    "said": "agora pesquisa passagens para o Recife",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 1.86,
+    "via": "llm",
+    "cost_usd": 0.001109,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "pesquisar passagens para Recife",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t21",
+    "said": "abre a página da loja B",
+    "ok": false,
+    "wrong": [
+     "tipo new",
+     "alvo None"
+    ],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.17,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "abre a página da loja B",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t22",
+    "said": "quanto eu economizo na loja A?",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.0,
+    "via": "chat",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "quanto eu economizo na loja A?",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t23",
+    "said": "coloca dois no carrinho",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.19,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba já aberta, adicionar dois itens ao carrinho",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t24",
+    "said": "achei salgado",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 2.34,
+    "via": "chat",
+    "cost_usd": 0.001613,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "achei salgado",
+     "answer": "Entendo, realmente não é barato. Quer que eu busque outras opções ou lojas com preço melhor?",
+     "question": ""
+    }
+   },
+   {
+    "id": "t25",
+    "said": "quero a integral",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.28,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba 'Receitas de pão caseiro' já aberta, clicar no segundo item 'Pão integral'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t26",
+    "said": "a última, por favor",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 2.23,
+    "via": "llm",
+    "cost_usd": 0.001431,
+    "got": {
+     "kind": "continue",
+     "target": "web",
+     "task": "na aba de busca de receitas já aberta, abrir a receita 'Pão de fermentação lenta'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t27",
+    "said": "pão de queijo tem aí?",
+    "ok": false,
+    "wrong": [
+     "tipo new"
+    ],
+    "model": true,
+    "abstained": true,
+    "seconds": 2.08,
+    "via": "llm",
+    "cost_usd": 0.00123,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "pesquisar receitas de pão de queijo",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t28",
+    "said": "agora abre o bloco de notas e anota farinha",
+    "ok": true,
+    "wrong": [],
+    "model": false,
+    "abstained": false,
+    "seconds": 0.02,
+    "via": "app-novo",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "new",
+     "target": null,
+     "task": "agora abre o bloco de notas e anota farinha",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t29",
+    "said": "muda o título para Grão Bom",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 2.33,
+    "via": "llm",
+    "cost_usd": 0.001393,
+    "got": {
+     "kind": "continue",
+     "target": "code",
+     "task": "no projeto da cafeteria já aberto (index.html, estilo.css), mudar o título do site para 'Grão Bom'",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t30",
+    "said": "tira o formulário",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 2.02,
+    "via": "llm",
+    "cost_usd": 0.001273,
+    "got": {
+     "kind": "continue",
+     "target": "code",
+     "task": "no projeto da cafeteria já aberto (index.html, estilo.css), remover o formulário",
+     "answer": "",
+     "question": ""
+    }
+   },
+   {
+    "id": "t31",
+    "said": "melhora isso um pouco",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": true,
+    "seconds": 2.39,
+    "via": "llm",
+    "cost_usd": 0.001399,
+    "got": {
+     "kind": "clarify",
+     "target": "code",
+     "task": "melhora isso um pouco",
+     "answer": "",
+     "question": "Quer melhorar o quê: o visual/design, o conteúdo dos textos ou a responsividade do site?"
+    }
+   },
+   {
+    "id": "t32",
+    "said": "em que pasta ficou?",
+    "ok": true,
+    "wrong": [],
+    "model": true,
+    "abstained": false,
+    "seconds": 1.33,
+    "via": "llm",
+    "cost_usd": 0.0,
+    "got": {
+     "kind": "question",
+     "target": null,
+     "task": "em que pasta ficou?",
+     "answer": "A pasta C:\\Exemplo\\cafeteria já existe.",
+     "question": "Onde está o arquivo index.html e estilo.css?"
+    }
+   }
+  ]
+ }
+}

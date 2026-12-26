@@ -167,7 +167,7 @@ O harness do app está espalhado por alguns arquivos com papéis bem definidos.
 
 `app/core/harness.py` é a camada que a pessoa ajusta sem código: instruções por agente, padrão de resposta e aparência, validadas por esquema e com versões para desfazer. O texto entra no contexto explicitamente marcado como preferência que não amplia permissões. Essa é a fronteira que vale entender: o Harness da barra lateral muda o que o modelo lê, não o que o executor permite.
 
-`app/desktop/controller.py` amarra o laço: valida os passos de cada agente com `validate_steps`, registra cada passo no registro durável e só considera a execução verificada quando todos os registros de passo voltaram verificados. `app/core/task_ledger.py` é esse registro durável, gravado antes e depois de cada passo, e `app/core/retry_engine.py` cuida de novas tentativas com espera crescente.
+`app/desktop/controller.py` amarra o laço: valida os passos de cada agente com `validate_steps`, registra cada passo no registro durável e só considera a execução verificada quando todos os registros de passo voltaram verificados. `app/core/task_ledger.py` é esse registro durável, gravado antes e depois de cada passo, e só um clique cujo alvo não foi encontrado se repete, uma única vez (`should_retry`).
 
 Para o critério de término, `app/core/artifact_builder.py` mostra o padrão de verificação independente: depois de gravar uma planilha, ele a reabre e compara com o manifesto antes de declarar sucesso. `app/core/outcome_grader.py` faz o mesmo de forma offline, lendo artefatos de casos de teste e tratando o texto do trace como algo que não é evidência. `app/agents/subagents.py` mostra a autonomia mínima: ajudantes determinísticos que entendem, montam e conferem sem gastar tokens.
 

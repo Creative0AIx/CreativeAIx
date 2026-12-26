@@ -27,6 +27,7 @@ import getpass
 from typing import Optional
 
 from agents.base_agent import BaseAgent
+from core.file_contracts import FIELDS
 from core.json_validator import PlanDecodeError, safe_parse
 
 
@@ -146,6 +147,23 @@ _INSPECT_ONLY = {"list_files", "find_files", "read_file"}
 _ACTING_OPS = {"organize", "move", "copy", "rename"}
 _FULFILLING = {"copy_file", "move_file"}          # o que de fato move, copia ou renomeia; criar pasta não cumpre
 _OBSERVE_MAX = 3000
+# Verbos de mudança no imperativo/infinitivo: com um deles no pedido, plano que só olha não é entrega
+_CHANGE = re.compile(r"\b(?:cri[ae]r?|gere|gerar|grave|gravar|escreva|escrever|salve|salvar|apag(?:a|ar|ue)|"
+                     r"exclu(?:i|a|ir)|delet(?:a|ar|e)|remov(?:a|e|er)|mud(?:a|e|ar)|alter(?:a|e|ar)|troc(?:a|ar)|troque|"
+                     r"edit(?:a|e|ar)|acrescent(?:a|e|ar)|adicion(?:a|e|ar)|atualiz(?:a|e|ar)|corrij[ae]|corrige|"
+                     r"organiz(?:a|e|ar)|arrum(?:a|e|ar)|mov(?:a|e|er)|copi(?:a|e|ar)|renome(?:ia|ie|ar))\b", re.I)
+_NOT_DONE = "Só consultei a pasta; o que você pediu não foi feito e nada foi alterado."
+_TEXT_NAME = re.compile(r"(?<![\w.\\/])[\w()-]+\.(?:txt|md|csv|json|log)\b", re.I)      # arquivo de texto citado
+_READ = re.compile(r"\b(?:leia|ler|mostre? o (?:conte[uú]do|texto))\b", re.I)
+_WHOLE_FOLDER = re.compile(r"\b(?:apag\w+|exclu\w+|delet\w+|remov\w+)\s+(?:(?:a|essa|esta|minha)\s+)?pasta\b", re.I)
+
+
+def _missing_names(steps: list, asked: str) -> bool:
+    """Pedido de mudança que cita um arquivo: o plano tem que mexer nele ("cria recados.txt" virava só a pasta)."""
+    names = {name.lower() for name in _TEXT_NAME.findall(asked)} if _CHANGE.search(asked) else set()
+    written = " ".join(str(value) for st in steps if st.get("action") not in _INSPECT_ONLY
+                       for key, value in (st.get("params") or {}).items() if key != "content").lower()
+    return any(name not in written for name in names)
 
 
 def _observe(steps: list) -> str:
@@ -223,7 +241,9 @@ def _mentions_sensitive_path(task: str) -> Optional[str]:
 
 BASE_PROMPT = """Voce planeja operacoes de arquivo declarativas. Nunca gere Python ou shell.
 Ferramentas: list_files(path), find_files(path,pattern), read_file(path), create_folder(path),
-copy_file(source,destination), move_file(source,destination), delete_file(path).
+create_text_file(path,content), copy_file(source,destination), move_file(source,destination), delete_file(path).
+create_text_file cria um arquivo novo (.txt, .md, .csv, .json) com o texto pedido em content.
+Para CRIAR um arquivo ou uma pasta nova, planeje a criacao direto, sem listar antes.
 Use apenas caminhos dentro das PASTAS RESOLVIDAS e do escopo do pedido.
 Nao invente nomes de arquivos: se nao conhece o conteudo da pasta, liste primeiro e pare.
 Nao sobrescreva destinos. Maximo 40 operacoes. Exclusao somente com confirmacao explicita.
@@ -303,6 +323,33 @@ class FileAgent(BaseAgent):
             self._metrics["successful_plans"] += 1
             return {"steps": direct, "agent": "FILE", "subagents": self._traces}
 
+        # Sem confirmação (ou numa pasta inteira) o plano só podia listar, e a tela mostrava "feito e conferido"
+        refusal = ""
+        if op == "delete" and _WHOLE_FOLDER.search(original):
+            refusal = ("Não apago uma pasta inteira por pedido; nada foi apagado. Apague pelo Explorador de Arquivos "
+                       "ou peça para eu apagar arquivos específicos de dentro dela.")
+        elif op == "delete" and not has_confirm:
+            refusal = ("Apagar precisa da sua confirmação; nada foi apagado. "
+                       f"Para confirmar, peça de novo começando com \"confirmo\": confirmo {original.strip()}")
+        # Ler um arquivo citado não precisa de modelo; se ele não existe, a resposta é essa, não uma listagem
+        names = _TEXT_NAME.findall(original)
+        reading = bool(names and _READ.search(original) and not _CHANGE.search(original))
+        found = [os.path.join(root, name) for name in names for root in self._allowed_roots
+                 if os.path.isfile(os.path.join(root, name))] if reading else []
+        if reading and not found and self._allowed_roots:
+            refusal = f"Não encontrei {', '.join(names)} em {self._allowed_roots[-1]}; nada foi lido."
+        if refusal:
+            self._metrics["total_plans"] += 1
+            self._metrics["failed_plans"] += 1
+            # "final": é a resposta do pedido, não um limite do modelo (o app não sugere um modelo pago para isso)
+            return {"steps": [], "agent": "FILE", "subagents": self._traces, "error": refusal, "final": True}
+        if found:
+            self._metrics["total_plans"] += 1
+            self._metrics["successful_plans"] += 1
+            return {"steps": [{"step": i, "action": "read_file", "params": {"path": path},
+                               "description": f"Ler {os.path.basename(path)}"} for i, path in enumerate(found, 1)],
+                    "agent": "FILE", "subagents": self._traces}
+
         ctx = ""
         if context:
             ctx = "\nCONTEXTO: " + json.dumps(context)
@@ -319,14 +366,16 @@ class FileAgent(BaseAgent):
         result = self._call_and_validate(task_text + ctx + hints,
                                          retry_feedback=None)
         if result["ok"]:
-            return self._wrap_steps(self._act_after_looking(op, result["steps"], task_text + ctx + hints))
+            steps = self._act_after_looking(op, result["steps"], task_text + ctx + hints, asked=original)
+            return self._wrap_steps([] if _missing_names(steps, original) else steps)
 
         first_failure = result.get("planning_failure")
         self.logger.warning(f"Retry com feedback: {result['reason']}")
         result = self._call_and_validate(task_text + ctx + hints,
                                          retry_feedback=result["reason"])
         if result["ok"]:
-            return self._wrap_steps(result["steps"])
+            steps = self._act_after_looking(op, result["steps"], task_text + ctx + hints, asked=original)
+            return self._wrap_steps([] if _missing_names(steps, original) else steps)
 
         self.logger.error(f"Falhou apos 2 tentativas: {result['reason']}")
         self._metrics["total_plans"] += 1
@@ -409,21 +458,26 @@ class FileAgent(BaseAgent):
 
         return {"ok": True, "steps": steps, "reason": ""}
 
-    def _act_after_looking(self, op: Optional[str], steps: list, prompt: str, *, lab_root=None) -> list:
+    def _act_after_looking(self, op: Optional[str], steps: list, prompt: str, *, lab_root=None,
+                           asked: str = "") -> list:
         """O prompt manda listar e parar quando nao conhece a pasta. Num pedido de ACAO isso terminava a tarefa
         sem mover/copiar nada (achado no AI Research Lab, conferido no disco). Aqui a leitura ja validada no
         escopo roda localmente (so leitura) e o modelo planeja de novo com os nomes reais. Uma rodada, no maximo.
 
         Vale tambem para "listar + criar a pasta de destino" sem a operacao (RSI de 21/12/2026: as duas versoes
         criavam 2025/ e 2026/ e nao moviam nada)."""
-        if op not in _ACTING_OPS or not steps:
+        acting = op in _ACTING_OPS
+        if not steps or not (acting or _CHANGE.search(asked)):
             return steps
-        if any(st.get("action") in _FULFILLING for st in steps):
+        done = _FULFILLING if acting else set(FIELDS) - _INSPECT_ONLY     # o que cumpre o pedido
+        if acting and any(st.get("action") in done for st in steps):
             return _drop_blind_inspections(steps)
         reads = [st for st in steps if st.get("action") in _INSPECT_ONLY]
         if not reads:
             return steps
         only_reads = len(reads) == len(steps)
+        if not acting and not only_reads:
+            return steps
         seen = _observe(reads)
         if not seen:
             return [] if only_reads else steps
@@ -431,9 +485,11 @@ class FileAgent(BaseAgent):
             seen = seen.replace(str(lab_root), "{ws}")
         second = self._call_and_validate(
             prompt + "\n\nO QUE HA NA PASTA (leitura real, ja feita):\n" + seen
-            + "\nAgora planeje a operacao pedida usando esses nomes reais, incluindo cada arquivo a mover ou copiar "
-              "(criar a pasta nao basta). Nao liste de novo.", retry_feedback=None, lab_root=lab_root)
-        if second["ok"] and any(st.get("action") in _FULFILLING for st in second["steps"]):
+            + ("\nAgora planeje a operacao pedida usando esses nomes reais, incluindo cada arquivo a mover ou copiar "
+               "(criar a pasta nao basta). Nao liste de novo." if acting else
+               "\nAgora planeje o passo que faz o que foi pedido (criar ou gravar). Nao liste de novo."),
+            retry_feedback=None, lab_root=lab_root)
+        if second["ok"] and any(st.get("action") in done for st in second["steps"]):
             self.logger.info("Segunda rodada: acao planejada depois de inspecionar a pasta")
             return _drop_blind_inspections(second["steps"])
         # Sem a operacao: plano so de leitura nao e entrega; um plano que tambem escrevia segue como veio.
@@ -443,14 +499,11 @@ class FileAgent(BaseAgent):
         if not steps:
             self._metrics["total_plans"] += 1
             self._metrics["failed_plans"] += 1
-            return {"steps": [], "agent": "FILE", "error": "Inspeção realizada, mas a operação solicitada não foi planejada."}
+            return {"steps": [], "agent": "FILE", "error": _NOT_DONE}
         self._metrics["total_plans"] += 1
         self._metrics["successful_plans"] += 1
         self.logger.info(f"Plano declarativo: {len(steps)} operacoes")
-        traces = list(getattr(self, "_traces", []))
-        if getattr(self, "_last_audit", None):
-            traces.append(self._last_audit)
-        return {"steps": steps, "agent": "FILE", "subagents": traces}
+        return {"steps": steps, "agent": "FILE", "subagents": list(getattr(self, "_traces", []))}
 
 def verify_inventory_files(spec):
     """Observe only local names requested by the user, never enumerate the directory."""

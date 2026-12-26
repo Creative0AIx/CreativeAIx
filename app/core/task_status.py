@@ -12,12 +12,20 @@ import re
 import unicodedata
 from typing import Optional
 
+# O que "como está X" precisa citar para ser andamento: o próprio trabalho ("como está o clima?" é outra pergunta)
+_WORK = (r"(?:tarefa|pedido|site|projeto|planilha|documento|arquivo|apresentacao|desenvolvimento|criacao|download|"
+         r"instalacao|execucao|trabalho|processo|servico|codigo|aplicativo|pagina|relatorio|pesquisa|envio)s?")
 _STATUS = re.compile(
-    r"\b(?:como (?:esta|ta|anda|vai|ficou)|qual (?:e |eh )?o (?:status|andamento|estado)|em que pe|"
-    r"(?:ja )?(?:terminou|acabou|concluiu|ficou pronto)|(?:esta|ta) pronto|andamento|"
+    r"\b(?:qual (?:e |eh )?o (?:status|andamento)|em que pe|andamento|"
+    rf"qual (?:e |eh )?o estado (?:d[oa]s? )?{_WORK}|"
     r"verific\w* (?:o |como (?:esta|ta) o )?(?:estado|status|andamento)|"
     r"(?:informa\w*|diz\w*|me fala\w*) (?:o )?(?:status|andamento|estado)|"
-    r"o que (?:voce )?(?:ta|esta) fazendo|ainda (?:ta|esta) (?:fazendo|rodando|executando)|deu certo|funcionou)\b")
+    r"o que (?:voce )?(?:ta|esta) fazendo|ainda (?:ta|esta) (?:fazendo|rodando|executando)|"
+    r"como (?:esta|ta|anda|ficou|estao|andam|ficaram)(?: (?:indo|ficando|isso|aquilo))? ?[?.!]*$|"
+    rf"como (?:esta|ta|anda|vai|ficou|estao|tao|andam|vao|ficaram)(?! ficar| ser)\b.*\b(?:isso|aquilo|{_WORK})\b)")
+# "já terminou?", "deu certo?": só em frase curta; "quando acabou a guerra?" é outra pergunta
+_DONE = re.compile(r"\b(?:terminou|acabou|concluiu|ficou pronto|(?:esta|ta) pronto|deu certo|funcionou)\b")
+_OTHER_QUESTION = re.compile(r"^(?:quando|quem|onde|quanto|por ?que|como|o que (?:e|significa)|qual)\b")
 # Pedido de fazer algo nunca e pergunta de andamento ("abrir a pagina de status do servidor")
 _ACTION = re.compile(r"^(?:abr[aei]\w*|cri[ae]\w*|faz\w*|faca|escrev\w*|mand[ae]\w*|envi[ae]\w*|pesquis\w*|"
                      r"procur\w*|busc\w*|organiz\w*|apag\w*|exclu\w*|instal\w*|baix\w*|toc[ae]\w*|coloc\w*)\b")
@@ -32,7 +40,9 @@ def is_status_question(text: str) -> bool:
     n = _norm(text)
     if not n or _ACTION.match(n) or len(n.split()) > 22:
         return False
-    return bool(_STATUS.search(n))
+    if _STATUS.search(n):
+        return True
+    return bool(_DONE.search(n)) and len(n.split()) <= 7 and not _OTHER_QUESTION.match(n)
 
 
 def _goal(task: dict) -> str:
@@ -101,4 +111,5 @@ def describe(ledger=None, running: Optional[str] = None, queued: Optional[list] 
         parts.append(f"{word}: {_goal(t)}" + (f" — {result}" if result else ""))
     if not parts:
         return "Não há nenhuma tarefa rodando nem na fila agora."
-    return ". ".join(p.rstrip(".") for p in parts) + "."
+    # Pedido que termina em pergunta não ganha um ponto depois do "?"
+    return " ".join(p if p.endswith(("?", "!", "…")) else p.rstrip(".") + "." for p in parts)

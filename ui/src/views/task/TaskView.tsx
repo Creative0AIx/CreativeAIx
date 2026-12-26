@@ -6,7 +6,7 @@ import { ProfileAvatar } from "../../components/agents/ProfileAvatar";
 import { getAgentDisplayName } from "../../lib/agents";
 import type { AgentProfile } from "../../lib/agentProfiles";
 import { useAllAgentCustomizations } from "../../lib/agentCustomization";
-import { deriveAgentExecution, statusFromTurnStatus, type AgentStatusState } from "../../lib/agentExecution";
+import { deriveAgentExecution, doneLabel, statusFromTurnStatus, type AgentStatusState } from "../../lib/agentExecution";
 import { cn } from "../../lib/cn";
 import { dispatchTask, useTask } from "../../lib/stores";
 import { core, openExternal } from "../../lib/host";
@@ -78,7 +78,7 @@ function WithPanorama({ children }: { children: React.ReactNode }) {
 // os passos em tempo real e o resultado (o que foi criado e o custo real).
 
 const SUGGESTIONS: Array<{ icon: IconName; text: string }> = [
-  { icon: "chart", text: "Crie uma planilha de gastos do mês com gráfico" },
+  { icon: "sparkle", text: "Abra o YouTube e toque uma música para focar" },
   { icon: "globe", text: "Pesquise no Google sobre inteligência artificial" },
   { icon: "code", text: "Crie um site sobre uma cafeteria artesanal" },
   { icon: "folder", text: "Organize os arquivos da pasta Downloads por tipo" },
@@ -144,7 +144,7 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
   // Acompanha a resposta enquanto ela e escrita (streamText cresce a cada trecho)
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end", behavior: s.streamText ? "auto" : "smooth" });
-  }, [s.turns.length, s.steps.length, s.plan.length, s.status, s.assistantText, s.reportSummary, s.streamText, s.review]);
+  }, [s.turns.length, s.steps.length, s.plan.length, s.status, s.assistantText, s.reportSummary, s.streamText, s.review, s.asides.length]);
 
   if (idle && !hasConversation) {
     const devOn = !!dev?.enabled;
@@ -170,7 +170,7 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
                   type="button"
                   onClick={() => setCustomizerOpen(true)}
                   className="ink-chip inline-flex items-center gap-1.5 rounded-full border border-hairline bg-glass px-2.5 py-0.5 text-xs text-fg-muted transition-colors hover:border-edge hover:bg-glass-hi hover:text-fg"
-                  title="Alterar cor, forma estilo Grok Bot e animação do Maestro"
+                  title="Alterar cor, corpo, mascote e animação do Maestro"
                 >
                   <Icon name="palette" size={12} />
                   <span>Personalizar</span>
@@ -178,10 +178,12 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
               </div>
             </div>
             )}
-            <h1 className="text-fg">{owner ? owner.name : (devOn && dev?.greeting) || "Você é o criador, eu apenas executo."}</h1>
-            <p className="photo-ink-muted mx-auto mt-2 max-w-lg text-[15px] text-fg-muted">
-              {owner ? owner.goal : (devOn && dev?.hint) || "Pergunte qualquer coisa, peça para eu ler uma pasta ou descreva uma tarefa."}
-            </p>
+            <div className="intro-headline">
+              <h1 className="text-fg">{owner ? owner.name : (devOn && dev?.greeting) || "Você é o criador, eu apenas executo."}</h1>
+              <p className="mx-auto mt-2 max-w-lg text-[15px] text-fg-muted">
+                {owner ? owner.goal : (devOn && dev?.hint) || "Pergunte qualquer coisa, peça para eu ler uma pasta ou descreva uma tarefa."}
+              </p>
+            </div>
           </div>
           <div>
             <Composer home running={false} onSubmit={submitDraft} autoFocus prefill={prefill} placeholder="Pergunte algo ou descreva uma tarefa…" />
@@ -379,7 +381,8 @@ function Current({ s, owner, onDraft }: { s: TaskState; owner: AgentProfile | nu
         liveStatus
       >
         <div className="flex flex-col gap-3">
-          <PhaseStepper index={phaseIndex(s)} busy={s.busy} msg={s.phaseMsg} dryRun={s.dryRun} />
+          <PhaseStepper index={phaseIndex(s)} busy={s.busy} msg={s.phaseMsg} dryRun={s.dryRun}
+            done={doneLabel(s.resultState)} />
           {s.review && <ReviewCard review={s.review} />}
           {s.plan.length > 0 && s.steps.length === 0 && <PlanCard plan={s.plan} />}
           {s.steps.length > 0 && <StepList steps={s.steps} said={s.status === "running" ? "" : s.errorMsg} />}
@@ -392,13 +395,19 @@ function Current({ s, owner, onDraft }: { s: TaskState; owner: AgentProfile | nu
           <p className="border-t border-hairline pt-2 text-[12px] tabular-nums text-fg-muted">{usageLine(s, ms)}</p>
         </div>
       </Assistant>
+      {s.asides.map((a, i) => (
+        <div key={i} className="flex flex-col gap-2">
+          <UserBubble text={a.said} />
+          <p data-chat-said className="select-text whitespace-pre-wrap text-fg">{a.text}</p>
+        </div>
+      ))}
     </div>
   );
 }
 
 const PHASES = ["Entender", "Planejar", "Executar", "Concluir"];
 
-function PhaseStepper({ index, busy, msg, dryRun }: { index: number; busy: boolean; msg: string; dryRun: boolean }) {
+function PhaseStepper({ index, busy, msg, dryRun, done }: { index: number; busy: boolean; msg: string; dryRun: boolean; done: string }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5" aria-label="Etapas">
       <ol className="flex items-center gap-1.5">
@@ -415,7 +424,7 @@ function PhaseStepper({ index, busy, msg, dryRun }: { index: number; busy: boole
         ))}
       </ol>
       <span className="text-sm text-fg-muted" aria-live="polite">
-        {busy ? msg : index >= 4 ? "Concluído" : msg}
+        {busy ? msg : index >= 4 ? done : msg}
         {dryRun && " · simulação"}
       </span>
       {busy && <Spinner size={12} />}

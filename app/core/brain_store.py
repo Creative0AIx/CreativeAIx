@@ -41,6 +41,12 @@ INDEX_FILE = "indice.sqlite"
 MAX_NOTE_CHARS = 400_000
 _LINK = re.compile(r"\[\[([^\[\]|#^]+)(?:#[^\[\]|]*)?(?:\|([^\[\]]*))?\]\]")
 _BAD_NAME = re.compile(r'[<>:"|?*\x00-\x1f]')
+# Casos compostos (app/scripts/build_corpus.py). A pessoa os vê e pesquisa na tela do Cérebro; a busca de memória que
+# alimenta os agentes não os lê (lê-los em toda consulta dobrava o tempo e tirava as notas curadas do topo).
+# core/knowledge_context.py consulta os de decisão à parte, só quando nenhuma nota curada responde.
+# Casos e exemplos em tabela: só quem os lê de propósito (core/recall.py); fora da busca de conhecimento
+CASE_COLLECTION = re.compile(r"(?i)^(?:00 Maestro|10 Agentes/[^/]+)/"
+                             r"(?:Casos/Casos de (?:decisão|teste) \d\d - |Exemplos/Exemplos - )")
 
 
 def _fold(text: str) -> str:
@@ -285,10 +291,15 @@ class BrainStore:
         track=False só para leitura que não sai do processo (montar o índice da busca): a nota pessoal não entra
         no inventário de fontes a transmitir. Quem devolve conteúdo ao modelo relê com track=True."""
         from core.memory_retrieval import note_eligible, prompt_text
+        from core.memory_types import current_access
         from core.resumable_reads import _plain_source
         from core.verification import file_identity
         try:
             rel = clean_rel(rel)
+            # Leitura para ranquear (sem registrar fonte) repetida no mesmo lote: já conferida, não volta ao disco
+            memo = self._batch.texts if not track and getattr(self._batch, "roots_checked", False) else None
+            if memo is not None and (rel, current_access()) in memo:
+                return memo[rel, current_access()]
             # Verifica os caminhos antes de resolve() apagar a evidência de links/junções.
             roots_checked = getattr(self._batch, "roots_checked", False)
             if not roots_checked and not self._roots_plain():
@@ -323,14 +334,18 @@ class BrainStore:
             text = raw.decode("utf-8")
             personal = self.personal is not None and path.is_relative_to(self.personal)
             receipt = self._retrieval_receipt(rel, raw) if personal else None
-            if not note_eligible(rel, text, personal=personal, approved=receipt is not None,
+            if not note_eligible(rel, text, personal=personal,
+                                 approved=receipt is not None or (personal and self._person_shares_notes()),
                                  origin_session=receipt.get('session') if receipt else None):
                 return ""
             if personal and track:
                 from core.file_egress import track
                 import hashlib
                 track(str(path), identity=before, content_digest=hashlib.sha256(raw).hexdigest())
-            return prompt_text(text)
+            text = prompt_text(text)
+            if memo is not None:
+                memo[rel, current_access()] = text
+            return text
         except (OSError, ValueError, UnicodeDecodeError):
             return ""
 
@@ -424,6 +439,7 @@ class BrainStore:
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_text(text or "", encoding="utf-8", newline="")
             _replace(tmp, p)
+            getattr(self._batch, "texts", {}).clear()
             # A API de escrita é usada pelo editor e pelas aprovações humanas. A autorização
             # acompanha estes bytes, não o caminho para sempre nem um campo dentro da nota.
             if rel.startswith(('10 Agentes/', '30 Tarefas de referencia/', '60 Aprendizados/')):
@@ -667,6 +683,8 @@ class BrainStore:
                 fts = False
             from core.memory_retrieval import prompt_text
             for rel, _ in self.files():
+                if CASE_COLLECTION.match(rel):
+                    continue
                 text = self.read_memory(rel, track=False)
                 if text and (accept is None or accept(rel, text)):
                     db.execute("INSERT INTO notas VALUES (?, ?, ?)",
@@ -699,11 +717,24 @@ class BrainStore:
         if not self._roots_plain():
             yield False
             return
-        state.roots_checked, state.folders = True, set()
+        state.roots_checked, state.folders, state.shares, state.texts = True, set(), None, {}
         try:
             yield True
         finally:
-            state.roots_checked, state.folders = False, set()
+            state.roots_checked, state.folders, state.texts = False, set(), {}
+
+    def _person_shares_notes(self) -> bool:
+        """"Usar na Conversa" do Cérebro: libera a leitura das notas da pessoa pelos agentes.
+        O envio do texto a um modelo remoto continua passando pela permissão de arquivos."""
+        state = self._batch
+        batched = getattr(state, "roots_checked", False)
+        if batched and state.shares is not None:
+            return state.shares
+        from core.user_settings import load
+        shared = load().get("notes_in_chat") is True
+        if batched:
+            state.shares = shared
+        return shared
 
     def batch_intact(self) -> bool:
         folders = list(getattr(self._batch, "folders", ()))

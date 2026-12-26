@@ -38,6 +38,10 @@
 .lab-hub-art { aspect-ratio: 5 / 4; }
 /* o palco do mascote (.cx-agent-stage) pede altura 100%; no cartão vale a proporção acima */
 .lab-hub-card .lab-hub-art { height: auto; }
+/* ilustração em pontos do cartão Memória, sobre papel escuro (guardada como imagem) */
+.lab-hub-print { background: radial-gradient(80% 70% at 50% 45%, color-mix(in srgb, #14282d, #2c6f72 22%), #14282d); }
+.lab-hub-print img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 420ms var(--ease-out); }
+.lab-hub-card:hover .lab-hub-print img { transform: scale(1.04); }
 /* os dois cartões com a mesma altura, com o "Abrir" alinhado embaixo */
 .lab-hub-card { grid-template-rows: auto 1fr; }
 .lab-hub-text { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px 20px; }

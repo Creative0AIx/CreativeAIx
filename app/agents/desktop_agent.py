@@ -5,7 +5,7 @@ DesktopAgent v16 — Rotinas utilitárias + Few-shot LLM.
 - Sem 'Ola!', Paint→LLM, Notepad sem digitar vazio
 """
 
-import os, re
+import json, os, re
 from core.ai_client import get_client
 from core.config import get_config
 from core.json_validator import safe_parse
@@ -233,6 +233,29 @@ _DO_MORE = re.compile(r"\b(escrev\w*|digit\w*|preench\w*|anot\w*|coloc\w*|bot[ae
 TYPING_ACTIONS = ("app_type", "type_text", "vision_type", "uia_type", "app_task")
 
 
+def _dictated(task: str) -> str:
+    """Modo local: o Maestro só escolhe o agente, então ninguém separou o texto a escrever. O modelo local copia
+    esse texto do pedido; palavra que não está no pedido não entra (nada de texto inventado na janela da pessoa)."""
+    from core.ai_client import local_brain
+    from core.lexicon import norm
+    said = norm(task)
+    if not local_brain() or not (_DO_MORE.search(said) or ":" in task):
+        return ""
+    schema = {"type": "object", "additionalProperties": False, "required": ["texto"],
+              "properties": {"texto": {"type": "string"}}}
+    try:
+        raw = get_client().message(
+            model=local_brain(), max_tokens=600, json_schema=schema, agent="DESKTOP",
+            system=("Copie do pedido só o texto que a pessoa quer ver escrito no programa, com as palavras dela, sem "
+                    "o comando (abrir, anotar, escrever). Se ela só quer abrir o programa, responda vazio."),
+            user_content=task[:2000])
+        text = json.loads(raw)["texto"].strip()
+    except Exception:
+        return ""
+    words = norm(text).split()
+    return text if words and all(word in said.split() for word in words) else ""
+
+
 def _then_do_rest(steps: list, app: str, task_text: str, params: dict) -> list:
     """Rotina de ABRIR + o resto do pedido. As rotinas so abrem o app; quando o
     pedido tambem manda escrever/preencher/clicar ("abre o Excel e preenche as
@@ -311,36 +334,38 @@ def continue_steps(cont: dict, task_text: str, params: dict) -> list:
 
 def _utility_steps(task_lower):
     s = lambda n, a, p, d: {"step": n, "action": a, "params": p, "description": d, "agent": "DESKTOP"}
+    # palavra inteira: "a reunião mudou para sexta" não é "mudo" e não tira o som do computador
+    said = lambda *phrases: re.search(r"\b(?:" + "|".join(map(re.escape, phrases)) + r")\b", task_lower)
 
-    if any(kw in task_lower for kw in ["minimize tudo", "minimizar tudo", "minimizar todas", "minimize todas", "mostrar desktop", "mostrar area de trabalho"]):
+    if said("minimize tudo", "minimizar tudo", "minimizar todas", "minimize todas", "mostrar desktop", "mostrar area de trabalho"):
         return [s(1, "hotkey", {"keys": ["win", "d"]}, "Minimizar tudo (Win+D)")]
 
-    if any(kw in task_lower for kw in ["feche tudo", "fechar tudo", "feche todos", "fechar todos"]):
+    if said("feche tudo", "fechar tudo", "feche todos", "fechar todos"):
         return [s(1, "hotkey", {"keys": ["alt", "f4"]}, "Fechar janela"),
                 s(2, "wait", {"seconds": 1}, "Aguardar"),
                 s(3, "hotkey", {"keys": ["alt", "f4"]}, "Fechar próxima"),
                 s(4, "wait", {"seconds": 1}, "Aguardar"),
                 s(5, "hotkey", {"keys": ["alt", "f4"]}, "Fechar próxima")]
 
-    if any(kw in task_lower for kw in ["print da tela", "screenshot", "captura de tela", "tire um print", "tirar print"]):
+    if said("print da tela", "screenshot", "captura de tela", "tire um print", "tirar print"):
         # Acao declarativa (destino fixo no motor): run_python e reprovado pelo validador e pelo motor
         return [s(1, "screenshot", {"reveal": True}, "Capturar a tela na Área de Trabalho")]
 
-    if any(kw in task_lower for kw in ["volta pra tela", "trocar janela", "alt tab", "janela anterior"]):
+    if said("volta pra tela", "trocar janela", "alt tab", "janela anterior"):
         return [s(1, "hotkey", {"keys": ["alt", "tab"]}, "Alt+Tab")]
 
-    if any(kw in task_lower for kw in ["bloquear tela", "bloquear pc", "lock", "travar tela"]):
+    if said("bloquear tela", "bloquear pc", "lock", "travar tela"):
         return [s(1, "hotkey", {"keys": ["win", "l"]}, "Bloquear (Win+L)")]
 
-    if "aumentar volume" in task_lower or "volume mais alto" in task_lower:
+    if said("aumentar volume", "volume mais alto"):
         return [s(1, "hotkey", {"keys": ["volumeup"]}, "Vol+"),
                 s(2, "hotkey", {"keys": ["volumeup"]}, "Vol+"),
                 s(3, "hotkey", {"keys": ["volumeup"]}, "Vol+")]
-    if "diminuir volume" in task_lower or "abaixar volume" in task_lower:
+    if said("diminuir volume", "abaixar volume"):
         return [s(1, "hotkey", {"keys": ["volumedown"]}, "Vol-"),
                 s(2, "hotkey", {"keys": ["volumedown"]}, "Vol-"),
                 s(3, "hotkey", {"keys": ["volumedown"]}, "Vol-")]
-    if "mutar" in task_lower or "silenciar" in task_lower or "mudo" in task_lower:
+    if said("mutar", "silenciar", "mudo"):
         return [s(1, "hotkey", {"keys": ["volumemute"]}, "Mutar")]
 
     return None
@@ -556,7 +581,9 @@ class DesktopAgent:
             if kw in task_lower:
                 if detected in ("paint", "calculadora", "calculator", "spotify") and is_complex:
                     break
-                steps = _build_steps(detected, {"app": detected, "action_type": "open"})
+                text = _dictated(str(task_text)) if detected == "notepad" else ""
+                steps = _build_steps(detected, {"app": detected, "action_type": "write_text" if text else "open",
+                                                "text": text})
                 if steps:
                     return {"steps": _then_do_rest(steps, detected, str(task_text), params),
                             "agent": "DESKTOP"}

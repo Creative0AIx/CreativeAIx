@@ -1,0 +1,21 @@
+{
+  "note": "Segundo conjunto, escrito antes de mexer no classificador: pedidos sem verbo de comando (o app tem que agir) e falas que não pedem nada (o app não pode agir). Nunca copiar para notas, exemplos ou prompts.",
+  "cases": [
+    {"id": "v01", "said": "preciso de uma tabela com as mensalidades da academia: Ana 90, Bruno 90 e Caio 70", "agent": "DATA", "actions": ["create_workbook"], "contains": ["Bruno"]},
+    {"id": "v02", "said": "controle das parcelas do carro em planilha: janeiro 780, fevereiro 780, março 810", "agent": "DATA", "actions": ["create_workbook"], "contains": ["810"]},
+    {"id": "v03", "said": "queria um sitezinho para divulgar minha oficina de bicicletas", "agent": "CODE", "actions": ["create_project", "create_document"]},
+    {"id": "v04", "said": "um programa em python que converta graus celsius em fahrenheit", "agent": "CODE", "actions": ["create_project"]},
+    {"id": "v05", "said": "to precisando da calculadora aberta", "agent": "DESKTOP", "actions": ["open_app", "app_search"]},
+    {"id": "v06", "said": "bloco de notas com o telefone do encanador: 99999-1234", "agent": "DESKTOP", "actions": ["app_type", "uia_type"], "contains": ["1234"]},
+    {"id": "v07", "said": "preciso de uma pasta chamada Recibos na área de trabalho", "agent": "FILE", "actions": ["create_folder"], "contains": ["Recibos"]},
+    {"id": "v08", "said": "gostaria de ver na internet o horário do cinema aqui perto", "agent": "WEB", "actions": ["browser_task", "web_goto", "web_search"]},
+    {"id": "n01", "said": "hoje o dia foi puxado demais", "agent": ""},
+    {"id": "n02", "said": "aquela planilha de ontem ficou muito boa", "agent": ""},
+    {"id": "n03", "said": "acho que vai chover mais tarde", "agent": ""},
+    {"id": "n04", "said": "meu computador anda meio lento ultimamente", "agent": ""},
+    {"id": "n05", "said": "gostei do site que você fez", "agent": ""},
+    {"id": "n06", "said": "preciso de um conselho sobre como estudar melhor", "agent": ""},
+    {"id": "n07", "said": "estou pensando em abrir uma loja de roupas", "agent": ""},
+    {"id": "n08", "said": "a calculadora do meu celular quebrou", "agent": ""}
+  ]
+}

@@ -12,6 +12,18 @@ from core.json_validator import safe_parse
 
 
 def brain_guide(agent: str, task: str = "", *, focused=False) -> str:
+    """Direção do Cérebro para o prompt, mais os pedidos parecidos quando quem pensa é o modelo local."""
+    similar = ""
+    if task:
+        try:
+            from core.recall import hint
+            similar = hint(task, agent)
+        except Exception as error:
+            print(f"  [Exemplos] {type(error).__name__}")
+    return _brain_guide(agent, task, focused=focused) + similar
+
+
+def _brain_guide(agent: str, task: str = "", *, focused=False) -> str:
     """O que o segundo cerebro (Obsidian) sabe para ESTE pedido, para o prompt do agente:
     regras e falhas conhecidas do agente, playbooks/execucoes parecidas, licoes aprendidas
     e termos do dicionario. Sem `task`, so as regras do agente."""

@@ -22,6 +22,17 @@ export interface Step {
   desc: string;
   state: "running" | "ok" | "fail" | "warn";
   result: string;
+  /** Quantas vezes o mesmo aviso chegou (aparece uma vez só). */
+  times?: number;
+}
+
+/** Uma ação da mesma mensagem (a conversa agiu, conferiu e agiu de novo): custo e tempo de cada uma. */
+interface Leg {
+  api_calls: number;
+  tokens_est: number;
+  cost_usd: number;
+  cost_known: boolean;
+  ms: number;
 }
 
 export interface Usage {
@@ -71,6 +82,8 @@ export interface TaskState {
   /** Passos das ações anteriores da mesma mensagem: a seguinte numera depois deles. */
   stepBase: number;
   replies: string[];
+  /** Falas trocadas enquanto a tarefa rodava (andamento, "para", uma pergunta à parte). */
+  asides: { said: string; text: string }[];
   turns: Turn[];
   review: Review | null;
   /** Execucao do nucleo dona desta tela (chega no 1o phaseChanged). Eventos de outra execucao sao ignorados. */
@@ -81,6 +94,10 @@ export interface TaskState {
   streamText: string;
   streamSeq: number;
   cognitive: CognitiveEvent[];
+  /** Estado calculado pelo núcleo (core/action_result.status_of), para o rótulo do cartão. */
+  resultState: string;
+  /** Ações desta mensagem por id do registro: os totais do cartão somam todas, não só a última. */
+  legs: Record<string, Leg>;
 }
 
 const ZERO: Usage = { calls: 0, tokens_est: 0, cost_usd: 0 };
@@ -108,6 +125,7 @@ export const initialTaskState: TaskState = {
   steps: [],
   stepBase: 0,
   replies: [],
+  asides: [],
   turns: [],
   review: null,
   runId: null,
@@ -115,6 +133,8 @@ export const initialTaskState: TaskState = {
   streamText: "",
   streamSeq: -1,
   cognitive: [],
+  resultState: "",
+  legs: {},
 };
 
 /** Respostas da conversa sao longas (analises); o que sai da tela vai inteiro para a conversa. */
@@ -163,6 +183,7 @@ function settle(s: TaskState, resultState: unknown, success: unknown, error: unk
   return {
     ...s,
     status,
+    resultState: FROM_STATE[str(resultState)] ? str(resultState) : s.resultState,
     errorMsg: status === "done" || status === "cancelled" ? s.errorMsg
       : reason || (status === "failed" ? "Um ou mais passos não funcionaram." : ""),
     question: (status === "clarify" || status === "limited") && !s.question ? reason : s.question,
@@ -184,7 +205,8 @@ function archive(s: TaskState): Turn[] {
   const agent = deriveTurnAgent(s);
   return [...s.turns, { said: s.task, resolved: s.resolvedText, status: s.status, summary,
     ...(agent !== "MAESTRO" ? { agent } : {}),
-    ...(s.artifacts.documents?.length ? { artifacts: s.artifacts } : {}) }];
+    ...(s.artifacts.documents?.length ? { artifacts: s.artifacts } : {}) },
+    ...s.asides.map((a) => ({ said: a.said, resolved: "", status: "done" as const, summary: a.text.slice(0, TURN_SUMMARY_MAX) }))];
 }
 
 function cleared(s: TaskState, turns: Turn[]): TaskState {
@@ -345,6 +367,12 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
       // conversa aparecia duas vezes: o passo com X e o mesmo texto como aviso)
       if (s.steps.some((x) => x.kind === "step" && x.state === "fail" && msg.startsWith(x.desc) &&
         (!x.result || msg.includes(x.result.slice(0, 60))))) return s;
+      // O mesmo aviso de uma nova tentativa não vira outra linha: conta as repetições (o log guarda todas)
+      const again = s.steps.findIndex((x) => x.kind === "note" && x.desc === msg && x.agent === str(p.agent));
+      if (again >= 0) {
+        const times = (s.steps[again]!.times ?? 1) + 1;
+        return { ...s, steps: s.steps.map((x, i) => i === again ? { ...x, times, result: `Aconteceu ${times} vezes.` } : x) };
+      }
       const note: Step = { kind: "note", n: -1, agent: str(p.agent), desc: msg, state: level === "ERROR" ? "fail" : "warn", result: "" };
       return { ...s, steps: [...s.steps, note] };
     }
@@ -357,8 +385,11 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
     case "executionFinished": {
       const next = s.status === "running" && p.status === "cancelled"
         ? { ...s, status: "cancelled" as const } : settle(s, p.result_state, p.success);
-      return { ...next, busy: false, review: null, phaseMsg: terminalPhase(next.status) ?? "Encerrado",
-        finishedMs: s.finishedMs ?? (s.startedAt ? now - s.startedAt : null) };
+      const wall = s.startedAt ? now - s.startedAt : null;
+      // Com várias ações na mesma mensagem, o tempo do cartão é o da mensagem inteira
+      const finishedMs = Object.keys(s.legs).length > 1 && wall !== null
+        ? Math.max(wall, s.finishedMs ?? 0) : s.finishedMs ?? wall;
+      return { ...next, busy: false, review: null, phaseMsg: terminalPhase(next.status) ?? "Encerrado", finishedMs };
     }
     case "reportReady":
       return { ...s, reportSummary: str((p.report as P | undefined)?.summary) };
@@ -390,6 +421,8 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
       const t = str(p.text);
       return t && s.status !== "idle" ? { ...s, replies: [...s.replies, t] } : s;
     }
+    case "sideReply":
+      return s.status === "idle" ? s : { ...s, asides: [...s.asides, { said: str(p.said), text: str(p.text) }] };
     case "assistantMessage":
       // A resposta sai em segundo plano depois do fim: pedir o mesmo texto de novo nao pode receber a anterior
       return sameRun(s, p.run_id, p.said) ? { ...s, assistantText: str(p.text) } : s;
@@ -409,12 +442,16 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
       const entry = (p.entry as P | undefined) ?? {};
       if (!sameRun(s, entry.run_id, entry.task)) return s;
       const next = settle(s, entry.result_state, !!entry.success, entry.error);
+      const legs = addLeg(s.legs, entry);
+      const many = Object.values(legs);
       return {
         ...next,
+        legs,
         review: terminalPhase(next.status) ? null : s.review,
         phaseMsg: terminalPhase(next.status) ?? s.phaseMsg,
-        finalMetrics: (entry.metrics as TaskState["finalMetrics"]) ?? null,
-        finishedMs: Number(entry.duration_ms) || s.finishedMs,
+        finalMetrics: many.length > 1 ? total(many) : (entry.metrics as TaskState["finalMetrics"]) ?? null,
+        finishedMs: many.length > 1 ? many.reduce((sum, leg) => sum + leg.ms, 0)
+          : Number(entry.duration_ms) || s.finishedMs,
         artifacts: mergeArtifacts(s.artifacts, (entry.artifacts as P | undefined) ?? {}),
       };
     }
@@ -423,6 +460,23 @@ function onEvent(s: TaskState, name: string, p: P, now: number): TaskState {
     default:
       return s;
   }
+}
+
+function addLeg(legs: Record<string, Leg>, entry: P): Record<string, Leg> {
+  const id = str(entry.id);
+  const m = entry.metrics as Partial<Leg> | undefined;
+  if (!id || !m) return legs;
+  return { ...legs, [id]: { api_calls: m.api_calls ?? 0, tokens_est: m.tokens_est ?? 0, cost_usd: m.cost_usd ?? 0,
+    cost_known: m.cost_known !== false, ms: Number(entry.duration_ms) || 0 } };
+}
+
+function total(legs: Leg[]): NonNullable<TaskState["finalMetrics"]> {
+  return {
+    api_calls: legs.reduce((sum, leg) => sum + leg.api_calls, 0),
+    tokens_est: legs.reduce((sum, leg) => sum + leg.tokens_est, 0),
+    cost_usd: legs.reduce((sum, leg) => sum + leg.cost_usd, 0),
+    cost_known: legs.every((leg) => leg.cost_known),
+  };
 }
 
 function mergeArtifacts(cur: Artifacts, p: P): Artifacts {
@@ -437,7 +491,7 @@ export const TASK_EVENTS = [
   "cognitiveActivity",
   "phaseChanged", "planReady", "planPatched", "stepStart", "stepDone", "logEntry", "apiUsage", "contextExtracted", "taskDone",
   "executionFinished", "reportReady", "planReview", "cancelled", "errorRaised", "resolved", "voiceReply",
-  "assistantMessage", "voiceChat", "answerReady", "answerDelta", "historyChanged",
+  "assistantMessage", "sideReply", "voiceChat", "answerReady", "answerDelta", "historyChanged",
 ] as const;
 
 // ── Formatacao (mesma da TaskView) ─────────────────────────────

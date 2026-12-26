@@ -33,7 +33,7 @@ def requested_format(task):
     revision = re.search(r"\b(?:acrescent|ajust|corrij|corrig|revis|reescrev|atualiz)\w*\b[^.;\n]{0,40}?"
                          r"\b(?:documento|relat[oó]rio)\b", task, re.I)
     # "resuma em um documento Markdown na pasta X" também é entrega (eval v2, V09)
-    if not revision and not re.search(r"\b(cri\w*|ger\w*|produz\w*|elabor\w*|entreg\w*|resum\w*|faça|quero|preciso|analise|audite)\b", task, re.I):
+    if not revision and not re.search(r"\b(cri\w*|ger\w*|produz\w*|elabor\w*|entreg\w*|resum\w*|faça|faz(?=\s+(?:um|uma)\b)|mont[ae]r?|quero|preciso|analise|audite)\b", task, re.I):
         return ""
     found = requested_formats(task)
     if len(found) == 1:
@@ -53,7 +53,7 @@ _FORMAT_WORDS = (
     # "planilha Excel" sem a extensão saía "verified" com a planilha só no armazenamento gerenciado (eval v2, V08)
     ("xlsx", r"\bxlsx\b|\bplanilha\s+(?:do\s+|em\s+|no\s+)?excel\b|\b(?:arquivo|formato)\s+(?:do\s+|em\s+)?excel\b"
              r"|\bem\s+excel\b"),
-    ("pptx", r"\bpptx\b|\bpower\s*point\b|\bapresenta[cç][aã]o\s+(?:de\s+|em\s+)?slides\b"),
+    ("pptx", r"\bpptx\b|\bpower\s*point\b|\bapresenta[cç][aã]o\s+(?:(?:de|em|com)\s+)?(?:\d{1,2}\s+)?slides\b"),
     ("md", r"\bmarkdown\b|\bem\s+md\b"),          # "README.md" num projeto é código
     # CSV e JSON só como exportação de um relatório/documento/tabela: "crie um JSON de configuração" é código
     ("csv", r"\bcsv\b(?=[^.;\n]{0,60}\b(?:relat[oó]rio|documento|tabela)\b)|"

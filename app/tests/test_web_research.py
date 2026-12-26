@@ -326,6 +326,17 @@ class EvidenceAndResearchTests(unittest.TestCase):
         self.assertIsNone(literal_research_plan("Pesquise um tema e envie o resultado para alguém"))
         self.assertIsNone(literal_research_plan("Não pesquise na web"))
 
+    def test_search_inside_an_app_or_the_persons_space_is_not_public_research(self):
+        from core.web_read import literal_research_plan
+        for said in ("pesquisa dentro do meu youtube", "pesquisa lofi no youtube", "pesquisa no meu gmail a fatura",
+                     "pesquise notebook no Mercado Livre", "procure nas minhas notas o plano"):
+            with self.subTest(said=said):
+                self.assertIsNone(literal_research_plan(said))
+        for said in ("pesquisa preços de notebook na internet", "pesquise na web sobre o YouTube Premium",
+                     "pesquise sobre a história do Brasil no século 19"):
+            with self.subTest(said=said):
+                self.assertIsNotNone(literal_research_plan(said))
+
     def test_chat_has_readonly_web_tools_and_recovers_followup_sources(self):
         from agents.chat_agent import ChatAgent
         from core.session import Session

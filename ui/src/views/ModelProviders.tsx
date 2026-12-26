@@ -37,7 +37,7 @@ type Mode = "catalog" | "custom";
 type Draft = { mode: Mode; provider: string; key: string; name: string; label: string; base_url: string; images: boolean; open: boolean };
 
 const TIERS = [
-  { tier: "strong", label: "Modelo principal", hint: "Maestro, código, planilhas e conversa" },
+  { tier: "strong", label: "Modelo principal", hint: "Maestro, código, documentos e conversa" },
   { tier: "fast", label: "Modelo rápido", hint: "Visão, voz e tarefas curtas" },
 ] as const;
 

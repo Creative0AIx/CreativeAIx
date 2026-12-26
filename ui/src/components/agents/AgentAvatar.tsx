@@ -4,6 +4,7 @@ import { getAgentPresentation } from "../../lib/agents";
 import {
   colorFilterId,
   getAgentColorPreset,
+  isLightColor,
   useAgentCustomization,
   type AgentColorId,
   type AgentFormId,
@@ -48,7 +49,7 @@ export interface AgentAvatarProps {
   interactive?: boolean;
   /** Remove moldura externa para flutuação livre do PNG transparente em palcos grandes */
   frameless?: boolean;
-  /** Sobrescritas de pré-visualização ao vivo (usadas no Estúdio Visual estilo Grok Bot) */
+  /** Sobrescritas de pré-visualização ao vivo (usadas na personalização) */
   colorOverride?: AgentColorId;
   formOverride?: AgentFormId;
   motionOverride?: AgentMotionId;
@@ -58,16 +59,10 @@ export interface AgentAvatarProps {
   className?: string;
 }
 
-export function GrokBotShapeSvg({
-  form,
-  hex,
-  uid,
-}: {
-  form: Exclude<AgentFormId, "companion">;
-  hex: string;
-  uid: string;
-}) {
-  const gradId = `cx-grok-grad-${uid}`;
+/** A esfera simples, para quem não quer o mascote 3D. */
+export function SphereSvg({ hex, uid }: { hex: string; uid: string }) {
+  const gradId = `cx-sphere-grad-${uid.replace(/[^\w-]/g, "")}`;          // a cor própria traz "#", que quebraria url()
+  const eye = isLightColor(hex) ? "#1b2337" : "#ffffff";
   return (
     <svg
       viewBox="0 0 100 100"
@@ -85,80 +80,15 @@ export function GrokBotShapeSvg({
       </defs>
       {/* Sombra de contato suave */}
       <ellipse cx="50" cy="89" rx="26" ry="4.5" fill="rgba(0,0,0,0.22)" />
-      {/* Corpo geométrico estilo Grok Bot */}
       <g className="cx-agent-grok-body">
-        {form === "orb" && (
-          <>
-            <circle cx="50" cy="49" r="35" fill={hex} />
-            <circle cx="50" cy="49" r="35" fill={`url(#${gradId})`} />
-          </>
-        )}
-        {form === "blob" && (
-          <>
-            <path
-              d="M54 14 C75 14 87 31 85 53 C83 74 66 84 46 83 C25 82 14 67 16 46 C18 25 34 14 54 14 Z"
-              fill={hex}
-            />
-            <path
-              d="M54 14 C75 14 87 31 85 53 C83 74 66 84 46 83 C25 82 14 67 16 46 C18 25 34 14 54 14 Z"
-              fill={`url(#${gradId})`}
-            />
-          </>
-        )}
-        {form === "squircle" && (
-          <g transform="rotate(-4 50 49)">
-            <rect x="17" y="16" width="66" height="66" rx="21" fill={hex} />
-            <rect x="17" y="16" width="66" height="66" rx="21" fill={`url(#${gradId})`} />
-          </g>
-        )}
-        {form === "capsule" && (
-          <>
-            <rect x="12" y="26" width="76" height="47" rx="23.5" fill={hex} />
-            <rect x="12" y="26" width="76" height="47" rx="23.5" fill={`url(#${gradId})`} />
-          </>
-        )}
-        {form === "prism" && (
-          <>
-            <path
-              d="M50 15 Q56 15 60 22 L83 66 Q88 75 79 80 Q74 82 68 82 L32 82 Q26 82 21 80 Q12 75 17 66 L40 22 Q44 15 50 15 Z"
-              fill={hex}
-            />
-            <path
-              d="M50 15 Q56 15 60 22 L83 66 Q88 75 79 80 Q74 82 68 82 L32 82 Q26 82 21 80 Q12 75 17 66 L40 22 Q44 15 50 15 Z"
-              fill={`url(#${gradId})`}
-            />
-          </>
-        )}
-        {form === "hex" && (
-          <>
-            <path
-              d="M46 14 Q50 12 54 14 L80 29 Q84 32 84 37 L84 61 Q84 66 80 69 L54 84 Q50 86 46 84 L20 69 Q16 66 16 61 L16 37 Q16 32 20 29 Z"
-              fill={hex}
-            />
-            <path
-              d="M46 14 Q50 12 54 14 L80 29 Q84 32 84 37 L84 61 Q84 66 80 69 L54 84 Q50 86 46 84 L20 69 Q16 66 16 61 L16 37 Q16 32 20 29 Z"
-              fill={`url(#${gradId})`}
-            />
-          </>
-        )}
-        {form === "drop" && (
-          <>
-            <path
-              d="M50 13 C55 13 79 40 81 58 C83 75 69 84 50 84 C31 84 17 75 19 58 C21 40 45 13 50 13 Z"
-              fill={hex}
-            />
-            <path
-              d="M50 13 C55 13 79 40 81 58 C83 75 69 84 50 84 C31 84 17 75 19 58 C21 40 45 13 50 13 Z"
-              fill={`url(#${gradId})`}
-            />
-          </>
-        )}
+        <circle cx="50" cy="49" r="35" fill={hex} />
+        <circle cx="50" cy="49" r="35" fill={`url(#${gradId})`} />
       </g>
-      {/* Dois olhos em pílula inclinados estilo Grok Bot — movem-se com o cursor e piscam! */}
+      {/* Dois olhos em pílula inclinados: acompanham o cursor e piscam */}
       <g className="cx-agent-grok-eyes">
         <g transform="rotate(14 54 57)">
-          <rect x="38" y="48" width="8.5" height="17.5" rx="4.25" fill="#ffffff" />
-          <rect x="55" y="48" width="8.5" height="17.5" rx="4.25" fill="#ffffff" />
+          <rect x="38" y="48" width="8.5" height="17.5" rx="4.25" fill={eye} />
+          <rect x="55" y="48" width="8.5" height="17.5" rx="4.25" fill={eye} />
         </g>
       </g>
     </svg>
@@ -223,11 +153,11 @@ export const AgentAvatar = memo(function AgentAvatar({
     failedSrc === null &&
     (px > 64 || interactive || colorPreset.matrix !== null);
 
-  const useGrokForm = srcOverride === undefined && form !== "companion";
+  const useSphere = srcOverride === undefined && form === "orb";
 
   // Registra rastreamento de olhar / piscada em avatares >= 36px (evita custo em listas densas de 24px).
   // O mascote 3D se registra sozinho, no próprio canvas.
-  const enableLiveGaze = (useLayered3D || useGrokForm) && px >= 36 && motion !== "still";
+  const enableLiveGaze = (useLayered3D || useSphere) && px >= 36 && motion !== "still";
 
   useEffect(() => {
     const el = rootRef.current;
@@ -279,8 +209,8 @@ export const AgentAvatar = memo(function AgentAvatar({
       )}
       style={frameStyle}
       aria-hidden={decorative ? "true" : undefined}
-      role={!decorative && (!showImage || useGrokForm || character) ? "img" : undefined}
-      aria-label={!decorative && (!showImage || useGrokForm || character) ? accessibleLabel : undefined}
+      role={!decorative && (!showImage || useSphere || character) ? "img" : undefined}
+      aria-label={!decorative && (!showImage || useSphere || character) ? accessibleLabel : undefined}
       data-mascot={character ? "3d" : undefined}
       data-character={character ? (modular ? "montado" : characterId(art || info.id)) : undefined}
       data-agent={info.id}
@@ -289,7 +219,7 @@ export const AgentAvatar = memo(function AgentAvatar({
       data-motion-mode={motion}
       data-reacting={reacting ? "true" : undefined}
     >
-      {filterId && colorPreset.matrix && !useGrokForm && !character && (
+      {filterId && colorPreset.matrix && !useSphere && !character && (
         <svg
           width="0"
           height="0"
@@ -321,13 +251,9 @@ export const AgentAvatar = memo(function AgentAvatar({
             )}
           />
         </span>
-      ) : useGrokForm ? (
+      ) : useSphere ? (
         <span className="cx-agent-avatar__rig" style={imgStyle}>
-          <GrokBotShapeSvg
-            form={form as Exclude<AgentFormId, "companion">}
-            hex={colorPreset.hex}
-            uid={`${info.id}-${color}-${px}`}
-          />
+          <SphereSvg hex={colorPreset.hex} uid={`${info.id}-${color}-${px}`} />
         </span>
       ) : useLayered3D && look.rig ? (
         <span className="cx-agent-avatar__rig" style={imgStyle}>

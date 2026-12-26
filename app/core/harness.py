@@ -55,7 +55,7 @@ AGENT_INFO = {
         "uses": "Plano validado em código antes de executar",
         "inputs": "Seu pedido, a conversa, o Harness, a seção Você e, se ligado, o Diário",
         "limits": ["Não age no computador: só planeja e delega", "O plano passa pelas políticas de aceite antes de rodar"],
-        "examples": ["Pesquise preços de adubo e monte uma planilha", "Organize meus downloads e me diga o que mudou"],
+        "examples": ["Pesquise preços de adubo e compare as opções", "Organize meus downloads e me diga o que mudou"],
         "quick": ["Antes de criar algo novo, procure se já existe.", "Prefira poucas etapas.",
                   "Se o pedido for ambíguo, pergunte uma coisa só."]},
     "WEB": {
@@ -91,7 +91,7 @@ AGENT_INFO = {
         "uses": "Excel e arquivos CSV",
         "inputs": "Uma etapa do plano e os dados citados no pedido",
         "limits": ["Ferramenta única: criar a planilha ou arquivo de dados", "Não envia o arquivo para ninguém"],
-        "examples": ["Crie uma planilha de gastos do mês com gráfico", "Resuma as vendas por região"],
+        "examples": ["Mostre em um gráfico os gastos do mês", "Resuma as vendas por região"],
         "quick": ["Valores em R$ com duas casas.", "Sempre inclua um gráfico.", "Deixe a primeira linha como cabeçalho fixo."]},
     "FILE": {
         "role": "Organiza, move e renomeia arquivos e pastas.",

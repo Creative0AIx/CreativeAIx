@@ -1,4 +1,5 @@
-export type ChatResponse = { mode: "platform" } | { mode: "api"; model: string } | { mode: "mcp"; server: string; tool: string };
+export type ChatResponse = { mode: "platform" } | { mode: "api"; model: string } | { mode: "cli"; tool: "claude" | "codex" }
+  | { mode: "mcp"; server: string; tool: string };
 export interface McpResponseTool {
   name: string;
   permitted?: boolean;

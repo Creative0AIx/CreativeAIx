@@ -135,18 +135,35 @@ def _clean_tail(text: str) -> str:
     return t
 
 
-def existing_prefix(cited: str) -> Optional[str]:
+def existing_prefix(cited: str, *, reading: bool = False) -> Optional[str]:
     """O caminho citado que existe no disco. O texto citado pode seguir a frase depois do caminho; so palavras de
     continuacao sao cortadas do fim. None = o caminho citado nao existe (quem chama pergunta, nunca troca de
-    pasta por conta propria)."""
+    pasta por conta propria).
+
+    reading (so para LER): tambem aceita a frase que segue em minusculas ("...\\obra aparece a palavra x"),
+    desde que nada ao lado tenha um nome maior comecando igual. Abrir, mover e gravar seguem estritos."""
     words = (cited or "").split(" ")
     for i in range(len(words), 0, -1):
-        if i < len(words) and _clean_tail(words[i]).lower() not in _CONTINUATION:
+        follower = _clean_tail(words[i]) if i < len(words) else ""
+        sentence = i < len(words) and follower.lower() not in _CONTINUATION
+        if sentence and not (reading and follower[:1].islower()):
             continue                  # o corte aqui deixaria um pedaco do nome de fora
         candidate = resolve_path(_clean_tail(" ".join(words[:i])))
-        if candidate and os.path.exists(candidate):
+        if candidate and os.path.exists(candidate) and not (sentence and _could_be_longer(candidate)):
             return candidate
     return None
+
+
+def _could_be_longer(path: str) -> bool:
+    """Ha ao lado um nome que comeca com este e um espaco (a frase pode ser parte dele)? Raiz de disco conta."""
+    parent, name = os.path.split(path.rstrip("\\/"))
+    if not name:
+        return True
+    try:
+        with os.scandir(parent or ".") as entries:
+            return any(entry.name.lower().startswith(name.lower() + " ") for entry in entries)
+    except OSError:
+        return True
 
 
 def resolve_path(raw: str) -> str:

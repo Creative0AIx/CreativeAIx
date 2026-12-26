@@ -17,7 +17,7 @@ _REFERS_BACK = re.compile(
     r"el[ea]s?|dele|dela|outr[oa]s?|mesm[oa]s?|de novo|tamb[eé]m|anterior|[uú]ltim[oa]s?)\b", re.I)
 _OUTWARD = re.compile(
     r"\b(?:whatsapp|teams|slack|e-?mails?|mensage\w*|mand\w*|envi\w*|apag\w*|exclu\w*|delet\w*|remov\w*|"
-    r"compr\w*|pagu?[ae]\w*|publi[cq]\w*|post[ae]\w*)\b", re.I)
+    r"compr\w*|pagu?[ae]\w*|publi[cq]\w*|post[ae]\w*|di[aá]rio)\b", re.I)      # Diário é do app: a conversa anota
 
 
 def plain_command(said: str) -> bool:

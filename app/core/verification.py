@@ -327,7 +327,7 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
                   and before == file_identity(path) and text == result.get("result"))
             return {**record(path, "stable_text_excerpt", ok, "trecho conferido" if ok else "arquivo ou trecho divergente"),
                     "complete": ok and complete, "identity": before}
-        if action == "write_file":
+        if action in ("write_file", "create_text_file"):
             path, content = expand(p.get("path", "")), p.get("content", "")
             digest = bounded_content(path)
             ok = isinstance(content, str) and digest == hashlib.sha256(content.encode("utf-8")).hexdigest()

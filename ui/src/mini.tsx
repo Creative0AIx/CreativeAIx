@@ -93,7 +93,7 @@ function Mini() {
                         {running.desc}
                       </>
                     ) : (
-                      `${done} de ${s.plan.length || current.length} passos`
+                      `${done} de ${Math.max(s.plan.length, current.length)} passos`
                     )}
                   </span>
                 </div>

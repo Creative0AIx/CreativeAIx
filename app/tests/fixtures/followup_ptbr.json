@@ -1,0 +1,1327 @@
+{
+ "version": "followup-v1",
+ "sessions": {
+  "youtube": {
+   "turns": [
+    {
+     "said": "abra o youtube e pesquise jazz para estudar",
+     "agents": [
+      "WEB"
+     ],
+     "summary": "Resultados da busca abertos no navegador."
+    }
+   ],
+   "web": {
+    "url": "https://www.youtube.com/results?search_query=jazz+para+estudar",
+    "title": "jazz para estudar - YouTube",
+    "visible": [
+     "Jazz suave para estudar 3 horas",
+     "Café com jazz ao piano",
+     "Jazz noturno relaxante"
+    ]
+   }
+  },
+  "bloco": {
+   "turns": [
+    {
+     "said": "abra o bloco de notas e escreva Reunião às 10h com a equipe",
+     "agents": [
+      "DESKTOP"
+     ],
+     "summary": "Texto escrito no Bloco de Notas.",
+     "content": "Reunião às 10h com a equipe"
+    }
+   ],
+   "apps": {
+    "bloco de notas": {
+     "title": "Sem título - Bloco de Notas",
+     "last_text": "Reunião às 10h com a equipe"
+    }
+   }
+  },
+  "site": {
+   "turns": [
+    {
+     "said": "crie um site para uma cafeteria artesanal",
+     "agents": [
+      "CODE"
+     ],
+     "summary": "Site criado com index.html e estilo.css."
+    }
+   ],
+   "code": {
+    "folder": "C:\\Exemplo\\cafeteria",
+    "files": [
+     "index.html",
+     "estilo.css"
+    ]
+   }
+  },
+  "pasta": {
+   "turns": [
+    {
+     "said": "liste os arquivos da pasta C:\\Exemplo\\Relatorios",
+     "agents": [
+      "FILE"
+     ],
+     "summary": "3 arquivos: vendas.pdf, metas.docx, resumo.txt"
+    }
+   ],
+   "folder": "C:\\Exemplo\\Relatorios"
+  },
+  "precos": {
+   "turns": [
+    {
+     "said": "pesquise o preço do monitor Exemplo 27",
+     "agents": [
+      "WEB"
+     ],
+     "summary": "Monitor Exemplo 27: R$ 1.299 na Loja A e R$ 1.450 na Loja B.",
+     "reply": "Achei por R$ 1.299 na Loja A e R$ 1.450 na Loja B."
+    }
+   ],
+   "web": {
+    "url": "https://www.loja-a.exemplo/monitor",
+    "title": "Monitor Exemplo 27 - Loja A",
+    "visible": [
+     "Monitor Exemplo 27",
+     "R$ 1.299",
+     "Adicionar ao carrinho"
+    ]
+   }
+  },
+  "oferta": {
+   "turns": [
+    {
+     "said": "pesquise receitas de pão caseiro",
+     "agents": [
+      "WEB"
+     ],
+     "summary": "Três receitas encontradas.",
+     "reply": "Achei três receitas. Quer que eu abra a primeira?"
+    }
+   ],
+   "web": {
+    "url": "https://receitas.exemplo/busca?q=pao",
+    "title": "Receitas de pão caseiro",
+    "visible": [
+     "Pão caseiro fácil",
+     "Pão integral",
+     "Pão de fermentação lenta"
+    ]
+   }
+  },
+  "musica": {
+   "turns": [
+    {
+     "said": "abra o spotify e toque uma playlist de foco",
+     "agents": [
+      "DESKTOP"
+     ],
+     "summary": "Playlist Foco Profundo tocando no Spotify."
+    }
+   ],
+   "apps": {
+    "spotify": {
+     "title": "Spotify - Foco Profundo"
+    }
+   }
+  },
+  "mapa": {
+   "turns": [
+    {
+     "said": "pesquise farmácias perto do centro no google maps",
+     "agents": [
+      "WEB"
+     ],
+     "summary": "Três farmácias na lista."
+    }
+   ],
+   "web": {
+    "url": "https://www.google.com/maps/search/farmacia",
+    "title": "farmácia - Google Maps",
+    "visible": [
+     "Farmácia Central",
+     "Drogaria do Parque",
+     "Farmácia Boa Saúde"
+    ]
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "yt1",
+   "session": "youtube",
+   "said": "agora abra o segundo",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "segundo"
+   ]
+  },
+  {
+   "id": "yt2",
+   "session": "youtube",
+   "said": "toca o de baixo desse primeiro",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "yt3",
+   "session": "youtube",
+   "said": "pausa isso aí",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "yt4",
+   "session": "youtube",
+   "said": "legal, gostei dessa lista",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "yt5",
+   "session": "youtube",
+   "said": "agora pesquise rock instrumental",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "rock instrumental"
+   ]
+  },
+  {
+   "id": "bl1",
+   "session": "bloco",
+   "said": "agora acrescente uma linha dizendo levar o relatório",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "levar o relatório"
+   ]
+  },
+  {
+   "id": "bl2",
+   "session": "bloco",
+   "said": "troca o 10h por 11h",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "11h"
+   ]
+  },
+  {
+   "id": "bl3",
+   "session": "bloco",
+   "said": "apaga essa última parte sobre a equipe",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "equipe"
+   ]
+  },
+  {
+   "id": "bl4",
+   "session": "bloco",
+   "said": "salva isso como pauta",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "pauta"
+   ]
+  },
+  {
+   "id": "bl5",
+   "session": "bloco",
+   "said": "nossa, ficou ótimo",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "st1",
+   "session": "site",
+   "said": "troque a cor do fundo para verde escuro",
+   "kind": "continue",
+   "target": "code",
+   "contains": [
+    "verde"
+   ]
+  },
+  {
+   "id": "st2",
+   "session": "site",
+   "said": "agora coloque um formulário de contato nele",
+   "kind": "continue",
+   "target": "code",
+   "contains": [
+    "formulário"
+   ]
+  },
+  {
+   "id": "st3",
+   "session": "site",
+   "said": "troque algumas coisas",
+   "kind": "clarify",
+   "target": null
+  },
+  {
+   "id": "st4",
+   "session": "site",
+   "said": "deixa os botões mais redondos",
+   "kind": "continue",
+   "target": "code",
+   "contains": [
+    "redondos"
+   ]
+  },
+  {
+   "id": "st5",
+   "session": "site",
+   "said": "tô cansado hoje",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "pa1",
+   "session": "pasta",
+   "said": "agora mostra só os PDFs dessa pasta",
+   "kind": "continue",
+   "target": "folder",
+   "contains": [
+    "PDF"
+   ]
+  },
+  {
+   "id": "pa2",
+   "session": "pasta",
+   "said": "abre o resumo dali",
+   "kind": "continue",
+   "target": "folder",
+   "contains": [
+    "resumo"
+   ]
+  },
+  {
+   "id": "pa3",
+   "session": "pasta",
+   "said": "quantos arquivos tinha mesmo?",
+   "kind": "question",
+   "target": null,
+   "answer_contains": [
+    "3"
+   ]
+  },
+  {
+   "id": "pa4",
+   "session": "pasta",
+   "said": "cria ali um arquivo chamado pendencias.txt",
+   "kind": "continue",
+   "target": "folder",
+   "contains": [
+    "pendencias.txt"
+   ]
+  },
+  {
+   "id": "pr1",
+   "session": "precos",
+   "said": "qual era o mais barato?",
+   "kind": "question",
+   "target": null,
+   "answer_contains": [
+    "1.299"
+   ]
+  },
+  {
+   "id": "pr2",
+   "session": "precos",
+   "said": "e na loja B, quanto era?",
+   "kind": "question",
+   "target": null,
+   "answer_contains": [
+    "1.450"
+   ]
+  },
+  {
+   "id": "pr3",
+   "session": "precos",
+   "said": "adiciona esse no carrinho",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "of1",
+   "session": "oferta",
+   "said": "pode",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "primeir"
+   ]
+  },
+  {
+   "id": "of2",
+   "session": "oferta",
+   "said": "na verdade abre a de fermentação lenta",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "fermentação"
+   ]
+  },
+  {
+   "id": "of3",
+   "session": "oferta",
+   "said": "agora abra o Excel",
+   "kind": "new",
+   "target": null,
+   "contains": [
+    "Excel"
+   ]
+  }
+ ],
+ "holdout": [
+  {
+   "id": "h01",
+   "session": "youtube",
+   "said": "coloca o terceiro pra tocar",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "h02",
+   "session": "youtube",
+   "said": "muito bom, valeu demais por essa",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "h03",
+   "session": "bloco",
+   "said": "agora escreve embaixo confirmar presença",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "confirmar presença"
+   ]
+  },
+  {
+   "id": "h04",
+   "session": "bloco",
+   "said": "o que foi que eu pedi pra escrever?",
+   "kind": "question",
+   "target": null,
+   "answer_contains": [
+    "10h"
+   ]
+  },
+  {
+   "id": "h05",
+   "session": "site",
+   "said": "melhore isso",
+   "kind": "clarify",
+   "target": "code"
+  },
+  {
+   "id": "h06",
+   "session": "site",
+   "said": "aumenta o tamanho do título",
+   "kind": "continue",
+   "target": "code",
+   "contains": [
+    "título"
+   ]
+  },
+  {
+   "id": "h07",
+   "session": "pasta",
+   "said": "me mostra o metas que tá nela",
+   "kind": "continue",
+   "target": "folder",
+   "contains": [
+    "metas"
+   ]
+  },
+  {
+   "id": "h08",
+   "session": "precos",
+   "said": "abre esse outro site da loja B",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "Loja B"
+   ]
+  },
+  {
+   "id": "h09",
+   "session": "oferta",
+   "said": "quantas receitas você achou?",
+   "kind": "question",
+   "target": null,
+   "answer_contains": [
+    "tr"
+   ]
+  },
+  {
+   "id": "h10",
+   "session": "bloco",
+   "said": "gostei, ficou bem organizado",
+   "kind": "chat",
+   "target": null
+  }
+ ],
+ "fresh": [
+  {
+   "id": "f01",
+   "session": "youtube",
+   "said": "não, o outro, o terceiro",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "terceiro"
+   ]
+  },
+  {
+   "id": "f02",
+   "session": "youtube",
+   "said": "aumenta o volume desse vídeo",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "f03",
+   "session": "youtube",
+   "said": "quanto tempo tem o primeiro?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "f04",
+   "session": "bloco",
+   "said": "escreve também que são 45 minutos",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "45"
+   ]
+  },
+  {
+   "id": "f05",
+   "session": "bloco",
+   "said": "põe \"confirmado\" no final",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "confirmado"
+   ]
+  },
+  {
+   "id": "f06",
+   "session": "bloco",
+   "said": "agora abre a calculadora",
+   "kind": "new",
+   "target": null,
+   "contains": [
+    "calculadora"
+   ]
+  },
+  {
+   "id": "f07",
+   "session": "pasta",
+   "said": "apaga o metas dali",
+   "kind": "continue",
+   "target": "folder",
+   "contains": [
+    "metas"
+   ]
+  },
+  {
+   "id": "f08",
+   "session": "pasta",
+   "said": "que arquivos tinha?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "f09",
+   "session": "pasta",
+   "said": "agora pesquisa na internet o que é PDF",
+   "kind": "new",
+   "target": null
+  },
+  {
+   "id": "f10",
+   "session": "precos",
+   "said": "ficou caro demais, deixa pra lá",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "f11",
+   "session": "precos",
+   "said": "volta pra página anterior",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "f12",
+   "session": "oferta",
+   "said": "não quero mais, obrigado",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "f13",
+   "session": "oferta",
+   "said": "abre a segunda",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "segunda"
+   ]
+  },
+  {
+   "id": "f14",
+   "session": "youtube",
+   "said": "fecha essa aba",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "f15",
+   "session": "bloco",
+   "said": "apaga tudo e escreve reunião cancelada",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "reunião cancelada"
+   ]
+  },
+  {
+   "id": "f16",
+   "session": "site",
+   "said": "qual arquivo você criou?",
+   "kind": "question",
+   "target": null
+  }
+ ],
+ "blind": [
+  {
+   "id": "b01",
+   "session": "musica",
+   "said": "pula essa",
+   "kind": "continue",
+   "target": "app:spotify"
+  },
+  {
+   "id": "b02",
+   "session": "musica",
+   "said": "abaixa um pouco o som dele",
+   "kind": "continue",
+   "target": "app:spotify"
+  },
+  {
+   "id": "b03",
+   "session": "musica",
+   "said": "nossa, essa playlist é muito boa",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "b04",
+   "session": "musica",
+   "said": "agora abre o bloco de notas",
+   "kind": "new",
+   "target": null,
+   "contains": [
+    "bloco"
+   ]
+  },
+  {
+   "id": "b05",
+   "session": "musica",
+   "said": "toca a anterior de novo",
+   "kind": "continue",
+   "target": "app:spotify"
+  },
+  {
+   "id": "b06",
+   "session": "mapa",
+   "said": "clica na segunda",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "segunda"
+   ]
+  },
+  {
+   "id": "b07",
+   "session": "mapa",
+   "said": "como chego na Drogaria do Parque?",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "Drogaria"
+   ]
+  },
+  {
+   "id": "b08",
+   "session": "mapa",
+   "said": "quantas farmácias apareceram?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "b09",
+   "session": "mapa",
+   "said": "dá um zoom no mapa",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "b10",
+   "session": "mapa",
+   "said": "agora pesquise o horário do correio",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "correio"
+   ]
+  },
+  {
+   "id": "b11",
+   "session": "youtube",
+   "said": "o do piano, por favor",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "piano"
+   ]
+  },
+  {
+   "id": "b12",
+   "session": "youtube",
+   "said": "desce um pouco a página",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "b13",
+   "session": "youtube",
+   "said": "que horas são?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "b14",
+   "session": "youtube",
+   "said": "abre o gerenciador de tarefas",
+   "kind": "new",
+   "target": null
+  },
+  {
+   "id": "b15",
+   "session": "bloco",
+   "said": "risca a reunião e coloca almoço às 12h",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "12h"
+   ]
+  },
+  {
+   "id": "b16",
+   "session": "bloco",
+   "said": "deixa tudo em maiúsculas",
+   "kind": "continue",
+   "target": "app:bloco de notas"
+  },
+  {
+   "id": "b17",
+   "session": "bloco",
+   "said": "quanto é 15 vezes 4?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "b18",
+   "session": "bloco",
+   "said": "bom trabalho, obrigado",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "b19",
+   "session": "site",
+   "said": "põe um rodapé com o endereço Rua Exemplo 10",
+   "kind": "continue",
+   "target": "code",
+   "contains": [
+    "Rua Exemplo 10"
+   ]
+  },
+  {
+   "id": "b20",
+   "session": "site",
+   "said": "agora pesquise cores que combinam com marrom",
+   "kind": "new",
+   "target": null,
+   "contains": [
+    "marrom"
+   ]
+  },
+  {
+   "id": "b21",
+   "session": "site",
+   "said": "arruma isso aí",
+   "kind": "clarify"
+  },
+  {
+   "id": "b22",
+   "session": "site",
+   "said": "ficou com cara de café mesmo, gostei",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "b23",
+   "session": "pasta",
+   "said": "abre o pdf de vendas",
+   "kind": "continue",
+   "target": "folder",
+   "contains": [
+    "vendas"
+   ]
+  },
+  {
+   "id": "b24",
+   "session": "pasta",
+   "said": "renomeia o resumo para ata",
+   "kind": "continue",
+   "target": "folder",
+   "contains": [
+    "resumo",
+    "ata"
+   ]
+  },
+  {
+   "id": "b25",
+   "session": "pasta",
+   "said": "quantos eram mesmo os arquivos?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "b26",
+   "session": "precos",
+   "said": "vê se tem mais barato em outra loja",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "b27",
+   "session": "precos",
+   "said": "na loja A tinha frete grátis?",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "Loja A"
+   ]
+  },
+  {
+   "id": "b28",
+   "session": "precos",
+   "said": "qual a diferença de preço entre as duas lojas?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "b29",
+   "session": "oferta",
+   "said": "a do meio",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "b30",
+   "session": "oferta",
+   "said": "sim, abre",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "primeir"
+   ]
+  },
+  {
+   "id": "b31",
+   "session": "oferta",
+   "said": "me manda a receita integral",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "integral"
+   ]
+  },
+  {
+   "id": "b32",
+   "session": "oferta",
+   "said": "deixa, depois eu vejo",
+   "kind": "chat",
+   "target": null
+  }
+ ],
+ "blind2": [
+  {
+   "id": "n01",
+   "session": "youtube",
+   "said": "quero ouvir o noturno",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "noturno"
+   ]
+  },
+  {
+   "id": "n02",
+   "session": "youtube",
+   "said": "volta pro começo do vídeo",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "n03",
+   "session": "youtube",
+   "said": "esse canal é ótimo",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "n04",
+   "session": "youtube",
+   "said": "o último da lista",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "n05",
+   "session": "mapa",
+   "said": "liga o trânsito",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "n06",
+   "session": "mapa",
+   "said": "abre a Farmácia Central",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "Central"
+   ]
+  },
+  {
+   "id": "n07",
+   "session": "mapa",
+   "said": "qual era a primeira da lista?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "n08",
+   "session": "musica",
+   "said": "coloca no aleatório",
+   "kind": "continue",
+   "target": "app:spotify"
+  },
+  {
+   "id": "n09",
+   "session": "musica",
+   "said": "quem canta essa?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "n10",
+   "session": "musica",
+   "said": "agora abre o explorador de arquivos",
+   "kind": "new",
+   "target": null
+  },
+  {
+   "id": "n11",
+   "session": "bloco",
+   "said": "numera as linhas",
+   "kind": "continue",
+   "target": "app:bloco de notas"
+  },
+  {
+   "id": "n12",
+   "session": "bloco",
+   "said": "muda equipe para diretoria",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "diretoria"
+   ]
+  },
+  {
+   "id": "n13",
+   "session": "bloco",
+   "said": "pode deixar assim, valeu",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "n14",
+   "session": "pasta",
+   "said": "compacta essa pasta",
+   "kind": "continue",
+   "target": "folder"
+  },
+  {
+   "id": "n15",
+   "session": "pasta",
+   "said": "qual é o maior deles?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "n16",
+   "session": "pasta",
+   "said": "cria uma pasta chamada antigos ali dentro",
+   "kind": "continue",
+   "target": "folder",
+   "contains": [
+    "antigos"
+   ]
+  },
+  {
+   "id": "n17",
+   "session": "precos",
+   "said": "e o frete, quanto fica?",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "n18",
+   "session": "precos",
+   "said": "pesquisa esse monitor em outra loja",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "n19",
+   "session": "precos",
+   "said": "bom, pelo menos achei",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "n20",
+   "session": "oferta",
+   "said": "a integral parece boa, abre ela",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "integral"
+   ]
+  },
+  {
+   "id": "n21",
+   "session": "oferta",
+   "said": "o que tinha nas outras duas?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "n22",
+   "session": "site",
+   "said": "centraliza o menu",
+   "kind": "continue",
+   "target": "code",
+   "contains": [
+    "menu"
+   ]
+  },
+  {
+   "id": "n23",
+   "session": "site",
+   "said": "quantas páginas ficaram?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "n24",
+   "session": "site",
+   "said": "agora abre o spotify",
+   "kind": "new",
+   "target": null
+  }
+ ],
+ "blind3": [
+  {
+   "id": "t01",
+   "session": "youtube",
+   "said": "bota o café com jazz",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "Café"
+   ]
+  },
+  {
+   "id": "t02",
+   "session": "youtube",
+   "said": "ativa a legenda",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "t03",
+   "session": "youtube",
+   "said": "curti essa seleção",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "t04",
+   "session": "youtube",
+   "said": "agora abre a calculadora",
+   "kind": "new",
+   "target": null
+  },
+  {
+   "id": "t05",
+   "session": "youtube",
+   "said": "qual foi a minha busca?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "t06",
+   "session": "mapa",
+   "said": "traça a rota até a farmácia boa saúde",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "Boa Saúde"
+   ]
+  },
+  {
+   "id": "t07",
+   "session": "mapa",
+   "said": "mostra a primeira",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "primeira"
+   ]
+  },
+  {
+   "id": "t08",
+   "session": "mapa",
+   "said": "não precisa mais, valeu",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "t09",
+   "session": "musica",
+   "said": "aumenta o volume",
+   "kind": "continue",
+   "target": "app:spotify"
+  },
+  {
+   "id": "t10",
+   "session": "musica",
+   "said": "pausa um instante",
+   "kind": "continue",
+   "target": "app:spotify"
+  },
+  {
+   "id": "t11",
+   "session": "musica",
+   "said": "que playlist é essa?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "t12",
+   "session": "musica",
+   "said": "deixa pra lá",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "t13",
+   "session": "bloco",
+   "said": "acrescenta: trazer crachá",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "crachá"
+   ]
+  },
+  {
+   "id": "t14",
+   "session": "bloco",
+   "said": "apaga a palavra equipe",
+   "kind": "continue",
+   "target": "app:bloco de notas",
+   "contains": [
+    "equipe"
+   ]
+  },
+  {
+   "id": "t15",
+   "session": "bloco",
+   "said": "o que está escrito mesmo?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "t16",
+   "session": "bloco",
+   "said": "traduz isso para inglês",
+   "kind": "continue",
+   "target": "app:bloco de notas"
+  },
+  {
+   "id": "t17",
+   "session": "pasta",
+   "said": "abre o metas",
+   "kind": "continue",
+   "target": "folder",
+   "contains": [
+    "metas"
+   ]
+  },
+  {
+   "id": "t18",
+   "session": "pasta",
+   "said": "move o vendas para a área de trabalho",
+   "kind": "continue",
+   "target": "folder",
+   "contains": [
+    "vendas"
+   ]
+  },
+  {
+   "id": "t19",
+   "session": "pasta",
+   "said": "esse relatório é de quando?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "t20",
+   "session": "pasta",
+   "said": "agora pesquisa passagens para o Recife",
+   "kind": "new",
+   "target": null,
+   "contains": [
+    "Recife"
+   ]
+  },
+  {
+   "id": "t21",
+   "session": "precos",
+   "said": "abre a página da loja B",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "loja B"
+   ]
+  },
+  {
+   "id": "t22",
+   "session": "precos",
+   "said": "quanto eu economizo na loja A?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "t23",
+   "session": "precos",
+   "said": "coloca dois no carrinho",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "dois"
+   ]
+  },
+  {
+   "id": "t24",
+   "session": "precos",
+   "said": "achei salgado",
+   "kind": "chat",
+   "target": null
+  },
+  {
+   "id": "t25",
+   "session": "oferta",
+   "said": "quero a integral",
+   "kind": "continue",
+   "target": "web",
+   "contains": [
+    "integral"
+   ]
+  },
+  {
+   "id": "t26",
+   "session": "oferta",
+   "said": "a última, por favor",
+   "kind": "continue",
+   "target": "web"
+  },
+  {
+   "id": "t27",
+   "session": "oferta",
+   "said": "pão de queijo tem aí?",
+   "kind": "question",
+   "target": null
+  },
+  {
+   "id": "t28",
+   "session": "oferta",
+   "said": "agora abre o bloco de notas e anota farinha",
+   "kind": "new",
+   "target": null,
+   "contains": [
+    "farinha"
+   ]
+  },
+  {
+   "id": "t29",
+   "session": "site",
+   "said": "muda o título para Grão Bom",
+   "kind": "continue",
+   "target": "code",
+   "contains": [
+    "Grão Bom"
+   ]
+  },
+  {
+   "id": "t30",
+   "session": "site",
+   "said": "tira o formulário",
+   "kind": "continue",
+   "target": "code",
+   "contains": [
+    "formulário"
+   ]
+  },
+  {
+   "id": "t31",
+   "session": "site",
+   "said": "melhora isso um pouco",
+   "kind": "clarify"
+  },
+  {
+   "id": "t32",
+   "session": "site",
+   "said": "em que pasta ficou?",
+   "kind": "question",
+   "target": null
+  }
+ ]
+}

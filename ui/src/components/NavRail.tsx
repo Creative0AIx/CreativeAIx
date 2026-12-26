@@ -16,17 +16,20 @@ export interface RailItem {
 }
 
 export function NavRail({ items, onExpand, brand }: { items: RailItem[]; onExpand: () => void; brand?: ReactNode }) {
-  const [tip, setTip] = useState<{ y: number; label: string; hint?: string } | null>(null);
+  // Escondida, a dica fica onde estava: zerar a posicao fazia o balao subir para o topo enquanto sumia.
+  // Ela so desliza quando ja esta na tela (de um icone para outro); vinda de escondida, aparece no lugar.
+  const [tip, setTip] = useState<{ y: number; label: string; hint?: string; on: boolean; glide: boolean } | null>(null);
   const box = useRef<HTMLElement>(null);
 
   const show = (el: HTMLElement, it: RailItem) => {
     const top = box.current?.getBoundingClientRect().top ?? 0;
     const r = el.getBoundingClientRect();
-    setTip({ y: r.top - top + r.height / 2, label: it.label, hint: it.hint });
+    setTip((before) => ({ y: r.top - top + r.height / 2, label: it.label, hint: it.hint, on: true, glide: !!before?.on }));
   };
+  const hide = () => setTip((before) => before && { ...before, on: false, glide: true });
 
   return (
-    <nav ref={box} aria-label="Navegação" className="sidebar-panel relative z-20 m-2 mr-0 flex w-[56px] shrink-0 flex-col items-center gap-1 rounded-[18px] py-3" onMouseLeave={() => setTip(null)}>
+    <nav ref={box} aria-label="Navegação" className="sidebar-panel relative z-20 m-2 mr-0 flex w-[56px] shrink-0 flex-col items-center gap-1 rounded-[18px] py-3" onMouseLeave={hide}>
       {brand && <span aria-hidden className="mb-2 mt-0.5 grid size-10 place-items-center text-fg">{brand}</span>}
       {items.map((it, i) => (
         <button
@@ -37,7 +40,7 @@ export function NavRail({ items, onExpand, brand }: { items: RailItem[]; onExpan
           onClick={it.onClick}
           onMouseEnter={(e) => show(e.currentTarget, it)}
           onFocus={(e) => show(e.currentTarget, it)}
-          onBlur={() => setTip(null)}
+          onBlur={hide}
           className={cn(
             "press grid size-10 place-items-center rounded-r2 transition-colors",
             it.active ? "bg-row-hover text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
@@ -61,9 +64,9 @@ export function NavRail({ items, onExpand, brand }: { items: RailItem[]; onExpan
         aria-hidden
         className="pointer-events-none absolute left-[58px] top-0 flex items-center gap-2 whitespace-nowrap rounded-full bg-[#141816] px-3 py-1.5 text-sm font-medium text-white shadow-[0_8px_24px_rgb(0_0_0/0.35)]"
         style={{
-          transform: `translateY(${(tip?.y ?? 0) - 16}px) translateX(${tip ? 0 : -6}px)`,
-          opacity: tip ? 1 : 0,
-          transition: "transform 260ms cubic-bezier(0.34,1.3,0.64,1), opacity 160ms ease",
+          transform: `translateY(${(tip?.y ?? 0) - 16}px) translateX(${tip?.on ? 0 : -6}px)`,
+          opacity: tip?.on ? 1 : 0,
+          transition: tip?.glide ? "transform 260ms cubic-bezier(0.34,1.3,0.64,1), opacity 160ms ease" : "opacity 160ms ease",
         }}
       >
         {tip?.label}

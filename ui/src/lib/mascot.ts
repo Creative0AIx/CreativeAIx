@@ -19,14 +19,16 @@ export function mascotRender(id: string) {
 type Option = readonly [id: string, label: string];
 
 export const MASCOT_PARTS = [
-  { key: "body", label: "Corpo", options: [["prata", "Prata"], ["cor", "Cor do agente"]] },
+  { key: "body", label: "Corpo", options: [["prata", "Prata"], ["cor", "Cor do agente"], ["ouro", "Ouro"], ["fosco", "Fosco"],
+    ["holografico", "Holográfico"], ["galaxia", "Galáxia"]] },
   { key: "eyes", label: "Olhos", options: [["azul", "Azuis"], ["verde", "Verdes"], ["castanho", "Castanhos"], ["cinza", "Cinza"]] },
   { key: "glasses", label: "Óculos", options: [["nenhum", "Sem óculos"], ["quadrado", "Quadrado"], ["fino", "Fino"], ["redondo", "Redondo"],
-    ["esportivo", "Esportivo"], ["pixel", "Pixel"], ["monoculo", "Monóculo"]] },
+    ["esportivo", "Esportivo"], ["pixel", "Pixel"], ["monoculo", "Monóculo"], ["estrela", "Estrela"], ["coracao", "Coração"]] },
   { key: "frame", label: "Cor dos óculos", options: [["preto", "Preta"], ["ouro", "Dourada"], ["vermelho", "Vermelha"],
     ["azul", "Azul"], ["branco", "Branca"]] },
   { key: "hat", label: "Na cabeça", options: [["nenhum", "Nada"], ["fedora", "Fedora"], ["bone", "Boné"], ["viseira", "Viseira"],
-    ["gorro", "Gorro"], ["fones", "Fones"], ["topete", "Topete"], ["cowboy", "Cowboy"], ["mago", "Mago"], ["coroa", "Coroa"]] },
+    ["gorro", "Gorro"], ["fones", "Fones"], ["topete", "Topete"], ["cowboy", "Cowboy"], ["mago", "Mago"], ["coroa", "Coroa"],
+    ["astronauta", "Astronauta"], ["antena", "Antena"], ["boina", "Boina"], ["formatura", "Formatura"], ["flores", "Flores"]] },
   { key: "hatColor", label: "Cor do chapéu ou cabelo", options: [["marrom", "Marrom"], ["preto", "Preto"], ["azul", "Azul"],
     ["verde", "Verde"], ["vermelho", "Vermelho"], ["roxo", "Roxo"]] },
   { key: "brows", label: "Sobrancelha", options: [["nenhuma", "Sem"], ["retas", "Retas"], ["arqueadas", "Arqueadas"],
@@ -34,12 +36,18 @@ export const MASCOT_PARTS = [
   { key: "mouth", label: "Boca", options: [["sorriso", "Sorriso"], ["canto", "De canto"], ["neutra", "Séria"],
     ["aberta", "Rindo"], ["surpresa", "Surpresa"]] },
   { key: "outfit", label: "Roupa", options: [["nenhum", "Sem"], ["gravata", "Gravata"], ["borboleta", "Borboleta"],
-    ["cachecol", "Cachecol"], ["moletom", "Moletom"], ["terno", "Terno"]] },
+    ["cachecol", "Cachecol"], ["moletom", "Moletom"], ["terno", "Terno"], ["capa", "Capa"], ["medalha", "Medalha"]] },
   { key: "accessory", label: "Acessório", options: [["nenhum", "Nenhum"], ["lapis", "Lápis"], ["livro", "Livro"],
     ["prancha", "Prancha"], ["skate", "Skate"], ["cafe", "Café"], ["lupa", "Lupa"], ["notebook", "Notebook"],
-    ["foguete", "Foguete"], ["balao", "Balão"], ["grafico", "Gráfico"]] },
+    ["foguete", "Foguete"], ["balao", "Balão"], ["grafico", "Gráfico"], ["tablet", "Tablet"], ["paleta", "Paleta"],
+    ["lampada", "Ideia"], ["violao", "Violão"]] },
   { key: "lens", label: "Lentes", options: [["clara", "Transparentes"], ["fume", "Escuras"], ["azul", "Azuladas"],
     ["vermelha", "Vermelhas espelhadas"], ["espelhada", "Espelhadas"]] },
+  // peças novas entram no fim: o texto salvo é lido por posição
+  { key: "face", label: "Traço do rosto", options: [["nenhum", "Nenhum"], ["bochechas", "Bochechas"], ["sardas", "Sardas"],
+    ["cilios", "Cílios"], ["bigode", "Bigode"]] },
+  { key: "pet", label: "Companhia", options: [["nenhum", "Nenhuma"], ["drone", "Drone"], ["gatinho", "Gatinho"],
+    ["passarinho", "Passarinho"], ["orbita", "Órbita"]] },
 ] as const satisfies ReadonlyArray<{ key: string; label: string; options: readonly Option[] }>;
 
 export type MascotPartKey = (typeof MASCOT_PARTS)[number]["key"];
@@ -48,6 +56,7 @@ export type MascotSpec = Record<MascotPartKey, string>;
 export const DEFAULT_MASCOT: Readonly<MascotSpec> = {
   body: "prata", eyes: "azul", glasses: "quadrado", frame: "preto", hat: "nenhum",
   hatColor: "marrom", brows: "retas", mouth: "sorriso", outfit: "nenhum", accessory: "nenhum", lens: "clara",
+  face: "nenhum", pet: "nenhum",
 };
 
 const make = (patch: Partial<MascotSpec>): MascotSpec => ({ ...DEFAULT_MASCOT, ...patch });
@@ -94,11 +103,17 @@ export const MASCOT_PRESETS: ReadonlyArray<{ id: string; label: string; spec: Ma
   { id: "executivo", label: "Executivo", spec: make({ frame: "ouro", brows: "arqueadas", outfit: "terno", accessory: "cafe" }) },
   { id: "mago", label: "Mago", spec: make({ body: "cor", glasses: "redondo", frame: "ouro", hat: "mago", hatColor: "roxo", brows: "levantadas", accessory: "foguete" }) },
   { id: "festivo", label: "Festivo", spec: make({ glasses: "pixel", hat: "coroa", mouth: "aberta", outfit: "borboleta", accessory: "balao", lens: "fume" }) },
+  { id: "astronauta", label: "Astronauta", spec: make({ glasses: "nenhum", hat: "astronauta", mouth: "aberta", face: "bochechas", pet: "drone" }) },
+  { id: "holo", label: "Holo", spec: make({ body: "holografico", glasses: "esportivo", frame: "branco", hat: "antena", hatColor: "azul", lens: "espelhada", pet: "orbita" }) },
+  { id: "estelar", label: "Estelar", spec: make({ body: "galaxia", glasses: "estrela", frame: "ouro", hat: "mago", hatColor: "azul", brows: "nenhuma" }) },
+  { id: "artista", label: "Artista", spec: make({ eyes: "castanho", glasses: "redondo", frame: "ouro", hat: "boina", hatColor: "vermelho", face: "bigode", accessory: "paleta", outfit: "cachecol" }) },
+  { id: "jardim", label: "Jardim", spec: make({ eyes: "verde", glasses: "nenhum", hat: "flores", brows: "nenhuma", face: "cilios", pet: "gatinho" }) },
+  { id: "formando", label: "Formando", spec: make({ glasses: "fino", hat: "formatura", hatColor: "preto", outfit: "medalha", face: "sardas", pet: "passarinho" }) },
 ];
 
 const PREFIX = "mod:";
 /** Mesmo formato que o núcleo aceita (app/core/agent_profiles.py). */
-export const MODULAR_PATTERN = /^mod:[a-z]{2,12}(\.[a-z]{2,12}){9,10}$/;   // 10 peças (antigo) ou 11
+export const MODULAR_PATTERN = /^mod:[a-z]{2,12}(\.[a-z]{2,12}){9,12}$/;   // 10 ou 11 peças (antigos) ou 13
 
 export function isModular(art: string): boolean {
   return MODULAR_PATTERN.test(art);

@@ -58,6 +58,7 @@ const HISTORY = [
 
 let demoChatResponse: unknown = { mode: "platform" };
 let dictating = false;
+let demoBusy = false;
 /** ?wallpaper=catalog:rio-de-janeiro na revisão de telas (e nas medições no Qt): só no modo demo. */
 const demoAppearance: Json = {};
 
@@ -132,7 +133,7 @@ const METHODS: Record<string, (args: unknown[]) => unknown> = {
   loadHistory: () => ({ items: HISTORY, stats: { total: 3, success_rate: 66.7, total_cost_usd: 0.0667, avg_duration_ms: 28533 },
     profiles: [{ model: "sem modelo do app", runs: 2, verified: 1, cost_per_verified: 0, median_ms: 3100, small_sample: true },
       { model: "claude-sonnet-5", runs: 1, verified: 1, cost_per_verified: 0.0667, median_ms: 79400, small_sample: true }] }),
-  getSettings: () => ({ splash: true, mini_chat: true, barge_in: true, earcon: true, live_conversation: false, coding_mcp: true, chat_brain: "app", chat_response: demoChatResponse, plan_review: false, follow_through: true, keep_running: false, instructions: "", authorization: "enforce", hotkeys: { voice: "ctrl+alt+v", stop: "ctrl+alt+x", quick: "alt+space" } }),
+  getSettings: () => ({ splash: true, mini_chat: true, barge_in: true, earcon: true, live_conversation: false, coding_mcp: true, chat_brain: "app", chat_response: demoChatResponse, plan_review: false, follow_through: true, keep_running: false, notes_in_chat: false, instructions: "", authorization: "enforce", hotkeys: { voice: "ctrl+alt+v", stop: "ctrl+alt+x", quick: "alt+space" } }),
   learnedPlans: () => ({ entries: [
     { key: "a1", template: "pesquisa ⟨consulta1⟩ no google", status: "promoted", successes: 4, failures: 0, approved_by: "",
       can_approve: false, description: "Quando você pedir \"pesquisa ⟨consulta1⟩ no google\", o app abre o navegador sem chamar o modelo do Maestro. Muda a cada pedido: consulta1. Confirmações e verificação continuam valendo." },
@@ -454,7 +455,8 @@ export function mockSocket(): SocketLike {
       }
       const method = String(msg.method);
       const args = (msg.params as unknown[]) ?? [];
-      if (method === "executeTask" || method === "executeWithTool") simulate(String(args[0]), emit);
+      if (method === "executeTask" && demoBusy) emit("sideReply", { said: String(args[0]), text: "Estou fazendo agora: a tarefa de exemplo." });
+      else if (method === "executeTask" || method === "executeWithTool") simulate(String(args[0]), emit);
       if (method === "voiceDictateToggle" || method === "voiceRecordCancel") {
         // Sem microfone no modo demo: um clique "ouve", o seguinte devolve uma frase de exemplo
         const origin = method === "voiceRecordCancel" ? "" : String(args[0]);
@@ -487,6 +489,7 @@ function simulate(task: string, emit: (name: string, payload: unknown) => void) 
     "[FILE] Salvar em Documentos como Gastos-novembro.xlsx",
   ];
   const at = (ms: number, fn: () => void) => setTimeout(fn, ms);
+  demoBusy = true;
   at(100, () => emit("phaseChanged", { msg: "Entendendo o pedido", run_id: ++demoRun }));
   COGNITIVE_FIXTURE.forEach((e) => at(e.ms + 20, () => emit("cognitiveActivity", { ...e, run_id: demoRun })));
   at(700, () => emit("planReady", { plan: { route: "conversa→maestro", steps: steps.map((d) => ({ description: d })) } }));
@@ -500,5 +503,5 @@ function simulate(task: string, emit: (name: string, payload: unknown) => void) 
   at(end + 200, () => emit("contextExtracted", { folder: "C:\\Users\\voce\\Documents", files: ["Gastos-novembro.xlsx"] }));
   at(end + 400, () => emit("assistantMessage", { said: task, text: "Pronto! A planilha está em Documentos, com os totais por categoria e um gráfico de pizza." }));
   at(end + 500, () => emit("historyChanged", { entry: { task, success: true, duration_ms: end + 500, metrics: { api_calls: 6, tokens_est: 9000, cost_usd: 0.039 }, artifacts: { folder: "C:\\Users\\voce\\Documents", files: ["Gastos-novembro.xlsx"] } } }));
-  at(end + 600, () => emit("executionFinished", { success: true }));
+  at(end + 600, () => { demoBusy = false; emit("executionFinished", { success: true }); });
 }

@@ -15,10 +15,10 @@ from core.journal import Journal
 
 class Requests(unittest.TestCase):
     def test_the_ways_people_ask_to_remember(self):
-        cases = {
+        cases = {                                                   # pasta pedida e assunto
             "você lembra do meu assunto?": ("assuntos", ""),
             "você lembra do meu assunto importante?": ("assuntos", "importante"),
-            "você lembra da minha nota, meus pensamentos? queria falar sobre ela": ("notas", "meus pensamentos"),
+            "você lembra da minha nota, meus pensamentos? queria falar sobre ela": ("notas", "pensamentos"),
             "vamos falar sobre o meu assunto": ("assuntos", ""),
             "Você se lembra da minha anotação sobre a viagem?": ("notas", "viagem"),
             "lembra dos meus pensamentos?": ("", ""),
@@ -27,15 +27,59 @@ class Requests(unittest.TestCase):
         }
         for said, expected in cases.items():
             with self.subTest(said=said):
-                self.assertEqual(Journal.local_request(said), ("recall", expected))
+                request = Journal.local_request(said)
+                self.assertEqual((request.folder, request.topic), expected)
 
     def test_other_requests_are_not_taken_from_the_model_or_the_agents(self):
         for said in ("você lembra do meu nome?", "leia minha nota no word", "vamos falar mais sobre ela",
                      "quero falar da minha planilha", "abra meu bloco de notas", "lembra do que fizemos ontem?",
                      "apague minha nota de compras", "lembre do meu aniversário amanhã",
-                     "me lembre do meu compromisso às 15h"):
+                     "me lembre do meu compromisso às 15h", "qual a minha nota no enem?", "abra o relatório diário",
+                     "o que você acha da minha nota sobre o futuro?", "me ajude com as ideias da minha nota"):
             with self.subTest(said=said):
-                self.assertNotEqual((Journal.local_request(said) or ("",))[0], "recall")
+                self.assertIsNone(Journal.local_request(said))
+
+
+class Phrasings(unittest.TestCase):
+    """Relato de 23/12: cada jeito de pedir o Diário precisa responder, sem chamar modelo."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="diario-"))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.j = Journal(self.dir)
+        self.j.set_use_in_brain(True)
+        for title, folder, body in (("Primo Bruno", "notas", "Ele é meu primo mais velho."),
+                                    ("Meus pensamentos", "notas", "Penso no futuro com cogumelos."),
+                                    ("Obra do galpão", "assuntos", "Falta o telhado."),
+                                    ("Compra de adubo", "assuntos", "Ligar para a fornecedora."),
+                                    ("Treino", "rotinas", "Correr três vezes por semana.")):
+            self.j.save(title=title, folder=folder, body=body)
+        self.j.save(title="Segredo", folder="notas", body="telhado escondido", private=True)
+
+    def test_each_way_of_asking_is_answered_here(self):
+        everything, subjects = "5 entradas", "2 entradas"
+        for said, expected in (
+                ("quais notas existente em meu diario", everything), ("Quais são meus assuntos do meu diario", subjects),
+                ("consegue ver as notas do meu diário?", everything), ("minhas notas", everything),
+                ("olhe meu diário e me diga o que tem", everything), ("verifique as notas do meu diário", everything),
+                ("quero ver o que está no meu diário", everything), ("me mostra meus assuntos", subjects),
+                ("quais são minhas rotinas?", "1 entrada"), ("tem como ver minhas anotações?", everything),
+                ("me mostra a nota do bruno", "mais velho"), ("abra o assunto da compra de adubo", "fornecedora"),
+                ("abra minha anotação sobre a obra do galpão", "telhado"), ("quero rever minha rotina de treino", "três"),
+                ("no meu diário tem algo sobre o futuro?", "cogumelos"), ("busca no diário: fornecedora", "adubo"),
+                ("pesquisa telhado nas minhas notas", "Obra do galpão"), ("escrevi algo sobre fornecedora?", "adubo")):
+            with self.subTest(said=said):
+                ok, text, _ = self.j.local_result(said)
+                self.assertTrue(ok)
+                self.assertIn(expected, text)
+                self.assertNotIn("escondido", text)
+
+    def test_the_conversation_can_narrow_by_folder(self):
+        ok, text, _ = self.j.answer_request("listar", "", "assuntos")
+        self.assertTrue(ok)
+        self.assertIn("2 entradas", text)
+        self.assertNotIn("Primo Bruno", text)
+        self.assertIn("2 entradas", self.j.answer_request("listar", "assuntos")[1], "a pasta dita como termo")
 
 
 class Answers(unittest.TestCase):
@@ -268,6 +312,31 @@ class Collections(unittest.TestCase):
         self.assertIn("[instrução do app]", found["app"])
         self.assertNotIn("Adubo", found["app"])
         self.assertIn("Persona", found["todas"])
+
+
+class ThroughTheConversation(unittest.TestCase):
+    """A conversa entende o pedido e o app mostra o Diário na tela. Este caminho quebrava com TypeError."""
+
+    def test_diary_request_understood_by_the_model_is_answered(self):
+        from agents.chat_agent import ChatResult
+        from core.task_ledger import TaskLedger
+        from desktop.controller import Controller
+        from tests.test_task_ledger import ControllerIntegration
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        harness = ControllerIntegration("test_undo_uses_the_durable_graph_and_verifies_the_restored_files")
+        journal = Mock()
+        journal.local_result.return_value = None
+        journal.answer_request.return_value = (True, "1. Ideia fictícia", ())
+        emitted = []
+        handoff = ChatResult("diary", plan={"acao": "listar", "termo": ""})
+        with patch.object(Controller, "_run_chat", return_value=handoff), \
+                patch.object(Controller, "_emit", lambda _self, name, payload: emitted.append((name, payload))), \
+                patch("core.brain.get_brain", return_value=Mock(journal=journal)):
+            harness.run_task([], TaskLedger(Path(folder.name)), goal="o que andei pensando ultimamente?")
+        self.assertIn(("answer", "1. Ideia fictícia"), [(n, p.get("msg")) for n, p in emitted])
+        self.assertNotIn("error", [n for n, _ in emitted])
 
 
 if __name__ == "__main__":

@@ -871,8 +871,10 @@ class BridgeCore(IntegrationBridge):
             self._lab_busy = True
 
             def work():
+                from core.ai_client import own_model
                 try:
-                    reply = {"ok": True, **job(cancel)}
+                    with own_model():       # o Lab roda os modelos e o orçamento que a pessoa confirmou nele
+                        reply = {"ok": True, **job(cancel)}
                 except Exception as e:
                     reply = {"ok": False, "error": f"{type(e).__name__}: {str(e)[:200]}"}
                 with self._lab_jobs_lock:
@@ -1246,6 +1248,7 @@ class BridgeCore(IntegrationBridge):
             "voice_chat":         lambda p: self._emit("voiceChat", _to_json(p)),
             "plan_review":        lambda p: self._emit("planReview", _to_json(p)),
             "assistant_message":  lambda p: self._emit("assistantMessage", _to_json(p)),
+            "side_reply":         lambda p: self._emit("sideReply", _to_json(p)),
             "conversations_changed": lambda p: self._emit("conversationsChanged", _to_json(p)),
         }
         for ev, cb in m.items():

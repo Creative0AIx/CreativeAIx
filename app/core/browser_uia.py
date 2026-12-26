@@ -155,6 +155,17 @@ def is_browser_title(title: str) -> bool:
     return any(b in t for b in BROWSER_TITLES)
 
 
+def _browser_windows():
+    """Janelas de navegador, de cima para baixo. O título vem primeiro: perguntar "minimizada?" à barra de tarefas
+    do segundo monitor dá erro, e o erro derrubava a procura inteira ("o navegador foi fechado")."""
+    for w in _desktop().windows():
+        try:
+            if is_browser_title(w.window_text()) and w.is_visible():
+                yield w
+        except Exception:
+            continue
+
+
 def browser_window():
     """Janela de navegador em primeiro plano; senao a mais acima na pilha."""
     try:
@@ -163,8 +174,21 @@ def browser_window():
         d = _desktop()
         if act and is_browser_title(act.title):
             return d.window(handle=act._hWnd).wrapper_object()
-        for w in d.windows():   # ordem Z: de cima para baixo
-            if w.is_visible() and not w.is_minimized() and is_browser_title(w.window_text()):
+        for w in _browser_windows():
+            if not w.is_minimized():
+                return w
+    except Exception:
+        return None
+    return None
+
+
+def restore_browser_window():
+    """Traz de volta o navegador minimizado: abrir um site nele não restaura a janela, e o app dizia que o
+    navegador tinha sido fechado."""
+    try:
+        for w in _browser_windows():
+            if w.is_minimized():
+                w.restore()
                 return w
     except Exception:
         return None

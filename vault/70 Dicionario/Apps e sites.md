@@ -69,14 +69,14 @@ atualizado: 2026-10-05
 | relógio / alarme / despertador / cronômetro | Relógio do Windows | app | app:relogio | ms-clock: |
 | câmera / camera / webcam | Câmera | app | app:camera | microsoft.windows.camera: |
 | fotos / galeria / minhas fotos | Fotos | app | app:fotos | ms-photos: |
-| loja / microsoft store / loja da microsoft | Microsoft Store | app | app:store | ms-windows-store: |
+| microsoft store / loja da microsoft / loja do windows / loja de aplicativos | Microsoft Store | app | app:store | ms-windows-store: |
 | canva / canvas / cânva | Canva | site | web | https://www.canva.com |
 | figma / fígma | Figma | site | web | https://www.figma.com |
 | notion / nóchion / nouxion | Notion | site | web | https://www.notion.so |
 | trello / trélo | Trello | site | web | https://trello.com |
-| zoom / app do zoom | Zoom | app | app:zoom | app Zoom |
+| app do zoom / reunião do zoom / abre o zoom / abra o zoom / abrir o zoom / entra no zoom | Zoom | app | app:zoom | app Zoom |
 | google meet / meet / reunião do google | Google Meet | site | web | https://meet.google.com |
-| banco / app do banco / internet banking | Site do banco (pedir qual) | site | web | perguntar qual banco |
+| meu banco / app do banco / site do banco / internet banking | Site do banco (pedir qual) | site | web | perguntar qual banco |
 | gov.br / gov br / site do governo / site da receita / receita federal | gov.br / Receita Federal | site | web | https://www.gov.br |
 | g1 / gê um / globo / portal g1 | g1 | site | web | https://g1.globo.com |
 | uol / úol | UOL | site | web | https://www.uol.com.br |

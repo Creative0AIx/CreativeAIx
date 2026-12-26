@@ -31,6 +31,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from core.brain_store import CASE_COLLECTION
+
 logger = logging.getLogger("brain")
 
 AGENT_FOLDERS = {
@@ -296,6 +298,8 @@ class Brain:
         scored = []
         for folder in ("30 Tarefas de referencia", "10 Agentes", "00 Maestro"):
             for rel, f in self.store.files(folder):
+                if CASE_COLLECTION.match(rel):
+                    continue
                 if base_only and not self._allowed_reference(rel, agent):
                     _trace_selection("reference", rel, "personal_excluded")
                     continue
@@ -453,6 +457,10 @@ class Brain:
     def context_for(self, agent: str, task: str, compact: bool = False) -> str:
         return self.context_packet(agent, task, compact).render()
 
+    def reading(self):
+        """Várias consultas ao Cérebro seguidas (mesmo pedido) leem cada nota uma vez."""
+        return self.store.reading_batch()
+
     def knowledge_packet(self, agent, task):
         from core.knowledge_context import KnowledgePacket, retrieve_knowledge
         if not self.enabled:
@@ -461,6 +469,11 @@ class Brain:
 
     def context_packet(self, agent: str, task: str, compact: bool = False, *,
                        preserve_rules=False, include_knowledge=True):
+        with self.reading():
+            return self._context_packet(agent, task, compact, preserve_rules=preserve_rules,
+                                        include_knowledge=include_knowledge)
+
+    def _context_packet(self, agent: str, task: str, compact: bool, *, preserve_rules, include_knowledge):
         """O que o Obsidian sabe sobre ESTE pedido, para o prompt do agente:
         regras/falhas do agente, skills do catalogo que se aplicam (core/skills.py), playbooks e
         execucoes parecidas, licoes aprendidas e termos do dicionario (atalhos, paginas das
@@ -711,7 +724,7 @@ class Brain:
         if self.store.personal:
             try:
                 from core.suggestions import from_execution
-                has_ref = bool(entry.get("reference_evidence")) or bool(self.find_references(task, k=1))
+                has_ref = lambda: bool(entry.get("reference_evidence")) or bool(self.find_references(task, k=1))
                 item = from_execution({**entry, 'goal_verified': proven,
                                        'evidence_level': experience['evidence_level']},
                                       records, has_ref, redact=_redact)
