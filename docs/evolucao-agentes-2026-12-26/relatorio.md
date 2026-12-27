@@ -185,6 +185,9 @@ A lista é um índice amplo. Sobre modelo pequeno, orçamento e recuperação de
 
 ## Verificações
 
+- Portão de release numa cópia limpa do commit `784ffa8`: 2.258 testes passam (6 pulados), assim como compilação,
+  smoke, cofre de notas e interface (`CODE_READY` verdadeiro). A primeira execução reprovou por duas falhas desta
+  rodada (recusas novas sem categoria e dois playbooks sem caminho), corrigidas antes do envio.
 - `MAIN_READY` fica falso neste computador porque três conjuntos de teste de distribuição exigem PowerShell 7.4.
 - Os testes novos estão em `app/tests/test_agent_evolution.py`. Nenhum chama modelo, e os de arquivo só usam pastas
   temporárias.
