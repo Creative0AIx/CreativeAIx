@@ -22,6 +22,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - O procedimento aprovado no RSI também guia Web, Desktop, Arquivos e a edição de código.
 - Desktop: "feche tudo" não fecha janelas às cegas, há atalhos de música e programa só é reconhecido pela palavra inteira.
 - A conversa informa disco, memória e bateria; a contagem de erros mostra também o número por agente.
+- Testado com o modelo local: o Cérebro passou a conhecer as ferramentas novas e compactar, extrair e organizar deixam de ser recusados.
+- Um pedido de compactar não é mais "cumprido" com um arquivo de texto ou só com a lista da pasta.
+- "Pula essa música" e "deixa o som mais alto" usam a tecla de mídia, sem abrir programa nem clicar na tela.
+- "Organize por tipo" só vale para a pasta inteira; quando o pedido escolhe arquivos ou destino, move só o escolhido.
+- A resposta de acrescentar linha mostra os valores gravados; caminho sem aspas seguido de "separando..." é entendido.
+- RSI e Lab passam a rodar com o modelo local, que antes era recusado antes da primeira chamada.
+- Mover arquivos escolhidos: o plano usa os nomes reais da pasta e não leva junto o que está em subpastas.
+- Um atalho que o app bloqueia deixa de derrubar o pedido: o modelo é avisado e refaz o plano.
 
 ### Modelo local na plataforma e projeto pronto para testar
 

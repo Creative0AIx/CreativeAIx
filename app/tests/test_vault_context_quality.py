@@ -18,7 +18,7 @@ EVERYDAY = [("DESKTOP", "aumenta o volume do computador"), ("DESKTOP", "abre as 
             ("FILE", "organize a pasta Downloads por tipo"), ("DATA", "converte esse csv em excel com filtro"),
             ("MAESTRO", "me dá ideias de como usar o gmail no trabalho"), ("MAESTRO", "abre o spotify e toca minha playlist")]
 NEEDED = {("MAESTRO", "me dá ideias de como usar o gmail no trabalho"): r"responda direto",
-          ("FILE", "faça backup da pasta Documentos em um zip"): r"(?i)zip.{0,60}n[aã]o t[eê]m ferramenta",
+          ("FILE", "faça backup da pasta Documentos em um zip"): r"(?i)zip_files",
           ("FILE", "encontre arquivos duplicados na pasta Fotos"): r"(?i)nome igual n[aã]o prova",
           ("DESKTOP", "abre as configurações de bluetooth"): r"ms-settings:bluetooth",
           ("DATA", "cria uma planilha de orçamento mensal com totais por categoria"): r"SUMIF",

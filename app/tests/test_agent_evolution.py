@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from agents import desktop_agent
+from agents.file_agent import FileAgent
 from core import file_contracts, file_tools, suggestions, task_stats, undo_files, verification
 
 
@@ -192,6 +193,131 @@ class FilePlan(Folder):
         self.assertIn("não foi feito", plan["error"])
         self.assertTrue(_CHANGE.search("extraia o fotos.zip"))
         self.assertFalse(_CHANGE.search("extraia o texto do contrato"))
+
+
+class SecondLook(Folder):
+    """Medido com o modelo local: o plano só listava, e a segunda rodada escrevia um .txt que "descrevia" o ZIP."""
+
+    def agent(self, *answers):
+        bare = FileAgent.__new__(FileAgent)
+        bare.logger = Mock()
+        bare._call_and_validate = Mock(side_effect=[{"ok": ok, "steps": steps, "reason": reason}
+                                                    for ok, steps, reason in answers])
+        return bare
+
+    def step(self, action, **params):
+        return {"action": action, "params": params}
+
+    def test_a_text_file_that_describes_the_zip_does_not_count(self):
+        self.write("a.txt")
+        listing = [self.step("list_files", path=self.ws)]
+        fake = [self.step("create_text_file", path=self.path("backup.txt"), content="compactado")]
+        real = [self.step("zip_files", source=self.ws, destination=self.ws + ".zip")]
+        for asked in ("compacta a pasta", "faz um zip da pasta"):
+            self.assertEqual(self.agent((True, fake, ""))._act_after_looking("archive", listing, "p", asked=asked), [])
+            self.assertEqual(self.agent((True, real, ""))._act_after_looking("archive", listing, "p", asked=asked), real)
+
+    def test_the_reason_goes_back_once_when_the_second_plan_is_invalid(self):
+        self.write("a.txt")
+        listing = [self.step("list_files", path=self.ws)]
+        fixed = [self.step("organize_folder", path=self.ws)]
+        agent = self.agent((False, [], "parâmetro a mais: output"), (True, fixed, ""))
+        self.assertEqual(agent._act_after_looking("organize", listing, "p", asked="organiza a pasta"), fixed)
+        self.assertEqual(agent._call_and_validate.call_args.kwargs["retry_feedback"], "parâmetro a mais: output")
+
+    def test_a_name_guessed_beside_the_listing_is_planned_again(self):
+        """Visto no Lab: list_files e, no mesmo plano, move_file de "{nome_arquivo}"."""
+        real = self.write("vendas.csv")
+        create = self.step("create_folder", path=self.path("Tabelas"))
+        listing = self.step("list_files", path=self.ws)
+        guess = self.step("move_file", source=self.path("{nome_arquivo}"), destination=self.path("Tabelas", "x"))
+        right = self.step("move_file", source=real, destination=self.path("Tabelas", "vendas.csv"))
+        agent = self.agent((True, [right], ""))
+        self.assertEqual(agent._act_after_looking("move", [create, listing, guess], "p", asked="mova os .csv"), [right])
+        stuck = self.agent((True, [listing], ""))
+        self.assertEqual(stuck._act_after_looking("move", [create, listing, guess], "p", asked="mova os .csv"), [])
+        known = self.agent()
+        self.assertEqual(known._act_after_looking("move", [listing, right], "p", asked="mova vendas.csv"),
+                         [listing, right])
+        known._call_and_validate.assert_not_called()
+
+    def test_a_question_about_a_folder_stays_a_listing(self):
+        listing = [self.step("list_files", path=self.ws)]
+        agent = self.agent()
+        self.assertEqual(agent._act_after_looking("archive", listing, "p", asked="tem algum zip nessa pasta?"), listing)
+        agent._call_and_validate.assert_not_called()
+
+
+class MeasuredSlips(Folder):
+    """Erros que o modelo local cometeu nas medições, corrigidos onde nascem."""
+
+    def test_a_gerund_after_an_unquoted_path_is_the_sentence_going_on(self):
+        os.mkdir(self.path("fotos"))
+        said = f"arruma a pasta {self.path('fotos')} separando por tipo"
+        self.assertEqual(file_contracts.request_roots(said), [self.path("fotos")])
+        os.mkdir(self.path("fotos separando o joio"))                    # o nome vizinho maior continua barrando
+        self.assertNotIn(self.path("fotos"), file_contracts.request_roots(said))
+
+    def test_a_row_without_columns_goes_back_to_the_model(self):
+        sheet = self.write("contas.csv", "item;valor\nluz;120\n".encode())
+        step = [{"action": "append_rows", "params": {"path": sheet, "content": "linha agua 80"}}]
+        reason = file_contracts.validate(step, [self.ws])
+        self.assertIn("2 colunas", reason)
+        self.assertNotIn("luz", reason)
+        step[0]["params"]["content"] = "agua;80"
+        self.assertEqual(file_contracts.validate(step, [self.ws]), "")
+        self.assertIn("(agua | 80)", file_tools.append_rows(sheet, "agua;80")["result"])
+
+    def test_a_folder_is_not_moved_into_itself(self):
+        for source, target in (("entrega", "entrega"), ("2025", os.path.join("2025", "2025"))):
+            step = [{"action": "move_file", "params": {"source": self.path(source), "destination": self.path(target)}}]
+            self.assertIn("própria origem", file_contracts.validate(step, [self.ws]), source)
+        beside = [{"action": "move_file", "params": {"source": self.path("a.txt"), "destination": self.path("a.txt.velho")}}]
+        self.assertEqual(file_contracts.validate(beside, [self.ws]), "")
+
+    def test_a_wildcard_is_not_a_path(self):
+        step = [{"action": "move_file", "params": {"source": self.path("*.json"), "destination": self.path("config")}}]
+        self.assertIn("nome real", file_contracts.validate(step, [self.ws]))
+
+    def test_compress_without_destination_stays_beside_the_source(self):
+        self.assertEqual(file_tools.beside("zip_files", self.path("fotos") + os.sep), self.path("fotos") + ".zip")
+        self.assertEqual(file_tools.beside("unzip_file", self.path("pacote.zip")), self.path("pacote"))
+
+
+class WholeFolderOnly(unittest.TestCase):
+    """Achado pelos casos reservados do Lab: "mova somente os .csv" virava organize_folder, que move tudo."""
+
+    def test_organize_folder_needs_a_request_about_the_whole_folder(self):
+        from agents.file_agent import _sorts_whole_folder
+        for asked in (r'organiza por tipo a pasta "C:\x\y"', "organize a pasta Downloads por tipo",
+                      r"arruma a bagunça da pasta C:\x\y separando por tipo de arquivo"):
+            self.assertTrue(_sorts_whole_folder(asked), asked)
+        for asked in ("Na pasta {ws}, mova somente os arquivos .csv soltos na raiz para {ws}\\Tabelas.",
+                      "Em {ws}, mova as imagens para {ws}\\Imagens e os PDFs para {ws}\\Docs.",
+                      r"organize os .csv de C:\x em C:\x\Tabelas", "mova os PDFs de Downloads para Documentos"):
+            self.assertFalse(_sorts_whole_folder(asked), asked)
+
+
+class DesktopPrompt(unittest.TestCase):
+    def test_the_model_is_told_which_shortcuts_are_refused(self):
+        """Visto na medição: o plano com ctrl+shift+esc caía inteiro, porque o modelo não sabia do bloqueio."""
+        from agents.desktop_agent import PROMPT_FALLBACK
+        from core.action_policy import BLOCKED_HOTKEYS
+        listed = PROMPT_FALLBACK.split("O app recusa estes atalhos (")[1].split(")")[0]
+        self.assertEqual({frozenset(item.strip().split("+")) for item in listed.split(",")},
+                         {frozenset(keys) for keys in BLOCKED_HOTKEYS})
+
+
+    def test_a_refused_shortcut_goes_back_to_the_model_once(self):
+        from agents.desktop_agent import DesktopAgent
+        blocked = '{"steps":[{"action":"hotkey","params":{"keys":["ctrl","shift","esc"]}}]}'
+        fine = '{"steps":[{"action":"app_search","params":{"name":"Gerenciador de Tarefas"}}]}'
+        for answers, action in (([blocked, fine], "app_search"), ([blocked, blocked], "hotkey")):
+            agent = DesktopAgent()
+            agent._client = Mock(message=Mock(side_effect=answers))
+            steps = agent.plan({"task": "quero ver os processos do computador", "params": {}})["steps"]
+            self.assertEqual(steps[0]["action"], action)        # na segunda recusa, o validador barra como antes
+            self.assertEqual(agent._client.message.call_count, 2)
 
 
 class Memory(unittest.TestCase):

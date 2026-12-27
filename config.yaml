@@ -196,7 +196,9 @@ execution:
   objective_replan: true  # false restaura as alternativas da Phase IV no Controller
   ledger: true             # false desliga o registro comum; decisões de efeitos sensíveis são obrigatórias
   run_limit_s: 0           # prazo absoluto opcional para despachos; 0 usa somente o vigia de inatividade
-  ollama_context_tokens: 0 # opt-in para orçamento estrito local; configure a janela por requisição
+  # A mesma janela que o app pede ao Ollama (num_ctx). Sem ela, todo trabalho com orçamento (RSI, Lab) recusa o
+  # modelo local antes da primeira chamada. 0 desliga.
+  ollama_context_tokens: 16384
   model_budget_usd: 0      # teto optativo por tarefa; 0 mantém o comportamento atual
   model_call_limit: 30     # com teto ativo, aplica desde a primeira chamada de planejamento
   model_token_limit: 300000

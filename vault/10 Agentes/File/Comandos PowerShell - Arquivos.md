@@ -33,7 +33,7 @@ Para orientar a pessoa: o agente usa as ferramentas dele; comandos de terminal q
 - Renomear fotos pela data com prévia: a pessoa roda `Get-ChildItem *.jpg | Rename-Item -NewName { "{0:yyyy-MM-dd}_{1}" -f $_.LastWriteTime, $_.Name } -WhatIf`
 - Abrir a pasta atual no Explorador: a pessoa roda `explorer.exe .`
 
-## Compactar (no app o agente não tem ferramenta de ZIP)
+## Compactar (o agente faz com zip_files e unzip_file; abaixo, o mesmo à mão)
 
 - Compactar uma pasta em zip: a pessoa roda `Compress-Archive -Path .\pasta\* -DestinationPath pasta.zip`
 - Extrair um zip: a pessoa roda `Expand-Archive pasta.zip -DestinationPath .\extraido`

@@ -96,7 +96,7 @@ def interface() -> list:
     shots = [(f"{v}{t}", "screenshot") for v, t in itertools.product(
         ["tira um print", "captura a tela", "faz uma captura de tela", "printa a tela", "dá um print",
          "registra o que está na tela"], TAILS)]
-    return rows[:base] + rows[base:] + _spread(clicks, 120) + shots
+    return rows[:base] + rows[base:] + _spread(clicks, 120) + shots + media_keys()
 
 
 def web() -> list:
@@ -160,7 +160,48 @@ def files() -> list:
         rows.append((f"{v} o arquivo {file} de {place}", f"delete_file path={path}\\{file} (pedir confirmação)"))
     for v, (place, path), t in itertools.product(["abre a pasta", "mostra a pasta", "entra na pasta"], places, TAILS[:4]):
         rows.append((f"{v} {place}{t}", f"open_path path={path}"))
-    return _spread(rows, 700)
+    return _spread(rows, 700) + _spread(tools(places), 260)
+
+
+def tools(places: list) -> list:
+    """Ferramentas que agem direto no caminho citado: sem listar antes e sem arquivo que só descreve a ação."""
+    rows = []
+    folders = ["Recibos", "Contratos", "Trabalho", "Escola"]
+    for v, name, (place, path) in itertools.product(
+            ["organiza por tipo", "arruma separando por tipo de arquivo", "separa por tipo"], folders, places[:3]):
+        rows.append((f"{v} a pasta {name} de {place}", f"organize_folder path={path}\\{name}"))
+    for v, name, (place, path) in itertools.product(
+            ["compacta a pasta", "faz um zip da pasta", "zipa a pasta", "compacte a pasta"], folders, places[:3]):
+        rows.append((f"{v} {name} de {place}", f"zip_files source={path}\\{name} destination={path}\\{name}.zip"))
+    for v, name, (place, path) in itertools.product(
+            ["extrai o zip", "descompacta o arquivo", "abre o pacote e extrai"], ["entregas", "modelos"], places[:3]):
+        rows.append((f"{v} {name}.zip de {place}", f"unzip_file source={path}\\{name}.zip destination={path}\\{name}"))
+    for v, (place, path) in itertools.product(
+            ["tem arquivo repetido em", "procura arquivos duplicados em", "acha as cópias iguais em",
+             "quais arquivos são idênticos em"], places):
+        rows.append((f"{v} {place}?", f"find_duplicates path={path}"))
+    for v, line, (place, path) in itertools.product(
+            ["acrescenta", "anota", "adiciona", "põe"], ["comprar sabão", "ligar para a escola"], places[:3]):
+        rows.append((f"{v} {line} no arquivo afazeres.txt de {place}",
+                     f"append_text path={path}\\afazeres.txt content={line}"))
+    for v, (item, value), (place, path) in itertools.product(
+            ["adiciona uma linha", "põe mais uma linha", "acrescenta a linha", "lança"],
+            [("aluguel", "1500"), ("internet", "110"), ("mercado", "430")], places[:3]):
+        rows.append((f"{v} {item} {value} na planilha contas.csv de {place}",
+                     f"append_rows path={path}\\contas.csv content={item};{value}"))
+    return rows
+
+
+def media_keys() -> list:
+    """Som e música são teclas do teclado: não abrem programa nem clicam na tela."""
+    keys = [("pula essa faixa|passa essa música|vai para a próxima", "nexttrack"),
+            ("volta para a música de antes|repete a faixa anterior", "prevtrack"),
+            ("pausa o que está tocando|dá play de novo|para a música um instante", "playpause"),
+            ("som mais alto|sobe o volume|deixa mais alto", "volumeup"),
+            ("som mais baixo|abaixa um pouco o som|deixa mais baixo", "volumedown"),
+            ("tira o som|deixa sem áudio", "volumemute")]
+    return [(f"{phrase}{tail}", f"hotkey keys={combo}")
+            for phrases, combo in keys for phrase in phrases.split("|") for tail in TAILS[:4]]
 
 
 SHEETS = [("despesas", "Item, Categoria, Valor", "total =SUM"), ("vendas", "Data, Produto, Quantidade, Preço, Total", "=C2*D2 e =SUM"),

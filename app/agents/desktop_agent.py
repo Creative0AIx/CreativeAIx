@@ -392,7 +392,11 @@ PROMPT_FALLBACK = (
     "ACOES:\n"
     "app_search(name) | app_type(window_title, text) | focus_window(title)\n"
     "vision_click(description) | vision_type(description, text)\n"
-    "type_text(text) | hotkey(keys) | wait(seconds)\n\n"
+    "type_text(text) | hotkey(keys) | wait(seconds)\n"
+    "Som e musica sao TECLAS, sem abrir programa nem clicar: volumeup, volumedown, volumemute, nexttrack, "
+    "prevtrack, playpause. Ex.: {\"action\":\"hotkey\",\"params\":{\"keys\":[\"nexttrack\"]}}\n"
+    "O app recusa estes atalhos (win, win+r, win+x, win+s, win+q, ctrl+esc, ctrl+shift+esc): para abrir um programa "
+    "use app_search.\n\n"
 
     "═══ EXEMPLOS (few-shot) ═══\n\n"
 
@@ -598,12 +602,18 @@ class DesktopAgent:
 
         print("  [DESKTOP] LLM fallback ($)")
         try:
-            raw = (self._client or get_client()).message(
-                model=self.model, system=with_procedure(PROMPT_FALLBACK, "DESKTOP"),
-                user_content=f"TAREFA: {task_text}{brain_guide('DESKTOP', task_text)}\nJSON puro.", max_tokens=8000,
-                effort=self.effort, agent="DESKTOP",
-            )
-            plan = safe_parse(raw, self.model)
+            from core.action_policy import blocked_hotkey
+            asked = f"TAREFA: {task_text}{brain_guide('DESKTOP', task_text)}\n"
+            for again in ("", "O plano anterior usou um atalho que o app recusa. Refaça sem ele: app_search abre programas.\n"):
+                raw = (self._client or get_client()).message(
+                    model=self.model, system=with_procedure(PROMPT_FALLBACK, "DESKTOP"),
+                    user_content=asked + again + "JSON puro.", max_tokens=8000, effort=self.effort, agent="DESKTOP",
+                )
+                plan = safe_parse(raw, self.model)
+                # o mesmo que em Arquivos: o motivo da recusa volta uma vez, em vez de o pedido morrer no validador
+                if not any(st.get("action") == "hotkey" and blocked_hotkey((st.get("params") or {}).get("keys"))
+                           for st in plan.get("steps", [])):
+                    break
             for st in plan.get("steps", []): st["agent"] = "DESKTOP"
             return {"steps": plan.get("steps", []), "agent": "DESKTOP"}
         except Exception as ex:

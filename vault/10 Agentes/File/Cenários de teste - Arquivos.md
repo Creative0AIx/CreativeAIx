@@ -19,4 +19,4 @@ Exemplos para conferir o comportamento. Ainda não foram executados pelo app; o 
 | 'Apague os duplicados' | listar candidatos e pedir confirmação | nada apagado sem aval |
 | Achar o contrato em PDF | buscar por nome e extensão | caminhos com data |
 | Destino já existe | nome livre ou parar | original intacto |
-| 'Compacte a pasta' | dizer que não há ferramenta de zip | sugestão manual |
+| 'Compacte a pasta' | zip_files com o .zip ao lado da pasta | o .zip existe e a pasta segue intacta |

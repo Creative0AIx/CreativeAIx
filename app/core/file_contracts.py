@@ -150,6 +150,8 @@ def validate(steps, roots, allow_delete=False):
                 continue
             if not os.path.isabs(os.path.expanduser(os.path.expandvars(value))):
                 return 'Caminhos devem ser absolutos.'
+            if '*' in value or '?' in value.removeprefix('\\\\?\\'):
+                return f'Caminho não aceita * nem ? ({value}): um passo para cada arquivo, com o nome real.'
             path = os.path.normcase(os.path.realpath(os.path.expanduser(os.path.expandvars(value))))
             if not _within(path, roots) and not _beside_source(action, key, path, params):
                 return f'Caminho fora do escopo do pedido: {value}'
@@ -158,6 +160,17 @@ def validate(steps, roots, allow_delete=False):
                 return f'Fora das pastas autorizadas deste agente: {value}'
             if action in ('delete_file', 'move_file') and path in roots:
                 return 'Operar a raiz inteira exige um procedimento separado; escolha arquivos internos.'
+        if action in ('copy_file', 'move_file'):
+            source, target = (os.path.normcase(os.path.realpath(os.path.expanduser(os.path.expandvars(params[key]))))
+                              for key in ('source', 'destination'))
+            if target == source or target.startswith(source + os.sep):
+                return ('O destino é a própria origem ou fica dentro dela: indique o nome real de cada arquivo, '
+                        'um passo por arquivo.')
+        if action == 'append_rows':
+            from core.file_tools import unsplit_row
+            reason = unsplit_row(os.path.expanduser(os.path.expandvars(params['path'])), params['content'])
+            if reason:
+                return reason
     return ''
 
 

@@ -12,7 +12,7 @@ tags: [playbook, file]
 Agente: [[File Agent]]
 
 ## Caminho
-list_files na raiz autorizada -> inventario -> create_folder -> move_file por arquivo -> relatar sucessos e falhas.
+organize_folder na pasta pedida (um passo, sem listar antes) -> relatar o que foi para cada subpasta. Só para a pasta inteira: quando escolhem os arquivos ou o destino, create_folder e move_file.
 
 ## Limites e aceite
 Nao operar fora do pedido nem sobrescrever destinos. Classificar por extensao nao implica entrar em subpastas. Em colisao, preservar e informar; nao prometer sufixo automatico.

@@ -1,7 +1,7 @@
 ---
 tipo: playbook
 agente: FILE
-estado: planejado
+estado: curado
 verificado: nao
 keywords: backup zip compactar copia
 revisado_em: 2026-10-31
@@ -12,14 +12,14 @@ tags: [playbook, file]
 Agente: [[File Agent]]
 
 ## Limites e aceite
-ZIP e descompactacao ainda nao sao ferramentas permitidas do FILE. Oferecer copia delimitada via copy_file quando isso satisfizer o pedido e houver escopo; caso contrario informar a limitacao. Nao emitir shutil.make_archive, extractall ou shell.
+zip_files cria um .zip novo a partir de um arquivo ou pasta; unzip_file extrai um .zip numa pasta nova. Sem destino dito, fica ao lado da origem, com o mesmo nome. Nada existente e sobrescrito. So ZIP: .rar e .7z nao.
 
 ## Uso, parada e prova
-- Usar: copiar arquivos pedidos para uma pasta de segurança.
-- Evitar: criar ou abrir ZIP: não há ferramenta.
+- Usar: compactar ou extrair ZIP; copiar arquivos para uma pasta de segurança.
+- Evitar: listar antes; criar um arquivo de texto que só descreve a compactação.
 - Precisa de: origem e destino.
 - Parar e perguntar: o destino já tem arquivo de mesmo nome.
-- Se falhar: copiar um a um com copy_file e listar o que faltou.
-- Prova final: cada cópia conferida no destino; original intacto.
+- Se falhar: dizer o motivo; na copia, copiar um a um com copy_file e listar o que faltou.
+- Prova final: .zip ou pasta extraida no destino; original intacto.
 - Exemplo: “copie os relatórios para a pasta Backup”.
-- Contraexemplo: “compacte a pasta” → dizer que não há ZIP e oferecer cópia.
+- Exemplo: “compacte a pasta” → zip_files com a pasta em source e o .zip ao lado em destination.

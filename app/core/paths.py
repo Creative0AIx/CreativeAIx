@@ -127,6 +127,9 @@ _CONTINUATION = frozenset({
 })
 
 
+_GERUND = re.compile(r"\w{2,}(?:ando|endo|indo)")
+
+
 def _clean_tail(text: str) -> str:
     """Tira pontuacao de fim de frase; o ')' so sai se estiver sobrando (o de "(2)" e parte do nome)."""
     t = text.strip().strip("\"'“”").rstrip(".,;:!?")
@@ -146,7 +149,8 @@ def existing_prefix(cited: str, *, reading: bool = False) -> Optional[str]:
     for i in range(len(words), 0, -1):
         follower = _clean_tail(words[i]) if i < len(words) else ""
         sentence = i < len(words) and follower.lower() not in _CONTINUATION
-        if sentence and not (reading and follower[:1].islower()):
+        # "…\fotos separando por tipo": um gerúndio em minúsculas é a frase seguindo; nome vizinho maior ainda barra
+        if sentence and not ((reading or _GERUND.fullmatch(follower)) and follower[:1].islower()):
             continue                  # o corte aqui deixaria um pedaco do nome de fora
         candidate = resolve_path(_clean_tail(" ".join(words[:i])))
         if candidate and os.path.exists(candidate) and not (sentence and _could_be_longer(candidate)):

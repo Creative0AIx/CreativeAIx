@@ -132,7 +132,8 @@ def _detect_operation(task: str) -> Optional[str]:
 
 _INSPECT_ONLY = {"list_files", "find_files", "read_file", "find_duplicates"}
 _ACTING_OPS = {"organize", "move", "copy", "rename"}
-_FULFILLING = {"copy_file", "move_file", "organize_folder"}   # o que de fato move, copia ou renomeia; pasta não
+# O que de fato move, copia, renomeia ou compacta; criar pasta ou um texto que descreve a ação não cumpre
+_FULFILLING = {"copy_file", "move_file", "organize_folder", "zip_files", "unzip_file"}
 _OBSERVE_MAX = 3000
 # Verbos de mudança no imperativo/infinitivo: com um deles no pedido, plano que só olha não é entrega
 _CHANGE = re.compile(r"\b(?:cri[ae]r?|gere|gerar|grave|gravar|escreva|escrever|salve|salvar|apag(?:a|ar|ue)|"
@@ -140,11 +141,39 @@ _CHANGE = re.compile(r"\b(?:cri[ae]r?|gere|gerar|grave|gravar|escreva|escrever|s
                      r"edit(?:a|e|ar)|acrescent(?:a|e|ar)|adicion(?:a|e|ar)|atualiz(?:a|e|ar)|corrij[ae]|corrige|"
                      r"organiz(?:a|e|ar)|arrum(?:a|e|ar)|mov(?:a|e|er)|copi(?:a|e|ar)|renome(?:ia|ie|ar)|"
                      # "extraia o texto" é leitura; extrair só muda algo quando é de um .zip
-                     r"(?:des)?compact(?:a|e|ar)|zip(?:a|e|ar)|extra(?:i|ia|ir)(?=.*zip))\b", re.I)
+                     r"(?:des)?compact(?:a|e|ar)|zip(?:a|e|ar)|(?:faz|faça|fazer)\s+(?:um\s+)?\.?zip|"
+                     r"extra(?:i|ia|ir)(?=.*zip))\b", re.I)
 _NOT_DONE = "Só consultei a pasta; o que você pediu não foi feito e nada foi alterado."
 _TEXT_NAME = re.compile(r"(?<![\w.\\/])[\w()-]+\.(?:txt|md|csv|json|log)\b", re.I)      # arquivo de texto citado
 _READ = re.compile(r"\b(?:leia|ler|mostre? o (?:conte[uú]do|texto))\b", re.I)
+_CITED = re.compile(r"\{ws\}|\b[A-Za-z]:[\\/]")                          # cada caminho escrito no pedido
 _WHOLE_FOLDER = re.compile(r"\b(?:apag\w+|exclu\w+|delet\w+|remov\w+)\s+(?:(?:a|essa|esta|minha)\s+)?pasta\b", re.I)
+
+
+_NOT_WHOLE_FOLDER = ("organize_folder move todos os arquivos soltos, para subpastas de nomes fixos; este pedido escolhe "
+                     "os arquivos ou o destino. Use create_folder e move_file só para o que foi pedido.")
+
+
+def _sorts_whole_folder(asked: str) -> bool:
+    """O pedido é organizar a pasta inteira: nem mover arquivos escolhidos, nem um destino citado além dela."""
+    return _detect_operation(asked) == "organize" and len(_CITED.findall(asked)) <= 1
+
+
+def _guessed_sources(steps: list) -> bool:
+    """Listou e já moveu no mesmo plano: uma origem que não existe é nome inventado ("{nome_arquivo}")."""
+    if not any(step.get("action") in _INSPECT_ONLY for step in steps):
+        return False
+    made: list[str] = []
+    for step in steps:
+        params = step.get("params") or {}
+        if step.get("action") in ("copy_file", "move_file"):
+            source = str(params.get("source", ""))
+            if not os.path.exists(os.path.expanduser(os.path.expandvars(source))) \
+                    and not any(source.startswith(earlier) for earlier in made):
+                return True
+        made += [str(params[key]) for key in ("destination", "path") if key in params
+                 and step.get("action") not in _INSPECT_ONLY]
+    return False
 
 
 def _missing_names(steps: list, asked: str) -> bool:
@@ -236,16 +265,21 @@ find_duplicates(path), organize_folder(path).
 create_text_file cria um arquivo novo (.txt, .md, .csv, .json) com o texto pedido em content.
 append_text acrescenta content no fim de um .txt, .md, .csv ou .log que ja existe.
 append_rows acrescenta linhas numa planilha .xlsx ou .csv que ja existe: content com uma linha por linha e colunas
-separadas por ";". zip_files compacta um arquivo ou pasta num .zip novo; unzip_file extrai um .zip numa pasta nova. Se o pedido não
+separadas por ";" (a linha "caderno 12" vira content "caderno;12"). zip_files compacta um arquivo ou pasta num .zip novo; unzip_file extrai um .zip numa pasta nova. Se o pedido não
 disser o destino, use o mesmo lugar da origem, com o mesmo nome.
 find_duplicates so lista arquivos identicos. organize_folder separa os arquivos soltos da pasta em subpastas por tipo
-(Imagens, Documentos, Planilhas...): use-o para "organize por tipo", em vez de um move_file por arquivo.
+(Imagens, Documentos, Planilhas...): use-o para "organize por tipo", em vez de um move_file por arquivo. Ele move TUDO
+o que está solto e escolhe os nomes das subpastas: se o pedido escolhe quais arquivos (só os .csv) ou a pasta de
+destino, NAO o use; use create_folder e move_file apenas no que foi pedido.
 Para CRIAR um arquivo ou uma pasta nova, planeje a criacao direto, sem listar antes.
 Use apenas caminhos dentro das PASTAS RESOLVIDAS e do escopo do pedido.
-Nao invente nomes de arquivos: se nao conhece o conteudo da pasta, liste primeiro e pare.
+Quando precisar escolher, para mover, copiar ou apagar, arquivos cujo nome o pedido nao diz, o plano e SO
+um list_files da pasta: pare ai, os nomes reais chegam depois.
+organize_folder, find_duplicates, zip_files, unzip_file, append_text e append_rows agem direto no caminho citado:
+nunca liste antes deles. Nunca invente nomes de arquivos.
 Nao sobrescreva destinos. Maximo 40 operacoes. Exclusao somente com confirmacao explicita.
 Se a ferramenta necessaria nao existe, devolva steps vazio e error com a limitacao.
-JSON: {"steps":[{"action":"list_files","params":{"path":"caminho absoluto"},"description":"..."}]}
+JSON: {"steps":[{"action":"NOME_DA_FERRAMENTA","params":{SOMENTE OS PARÂMETROS DELA},"description":"..."}]}
 """
 
 
@@ -266,6 +300,7 @@ class FileAgent(BaseAgent):
         task_text = self._extract_task_text(task)
         from core.file_contracts import request_roots
         original = self._extract_original_task(task)
+        self._asked = original
         self._allowed_roots = request_roots(original)
         self._allow_delete = _has_explicit_confirmation(original)
 
@@ -388,6 +423,7 @@ class FileAgent(BaseAgent):
         """Usa o planejador FILE apenas com o contexto sintético e a raiz do caso."""
         self._allowed_roots = [str(workspace)]
         self._allow_delete = False
+        self._asked = task
         if instructions:
             self.system_prompt += "\n\nInstruções da variante:\n" + instructions[:700]
         prompt = (task + "\nUse {ws} como raiz literal em todos os caminhos. "
@@ -435,6 +471,12 @@ class FileAgent(BaseAgent):
             return {"ok": False, "reason": NO_FILE_OPERATION}
 
         from core.file_contracts import validate
+        from core.file_tools import beside
+        for step in steps_raw if isinstance(steps_raw, list) else []:
+            params = step.get("params") if isinstance(step, dict) else None
+            if isinstance(params, dict) and step.get("action") in ("zip_files", "unzip_file") \
+                    and isinstance(params.get("source"), str) and not params.get("destination"):
+                params["destination"] = beside(step["action"], params["source"])
         if lab_root is not None and isinstance(steps_raw, list):
             for step in steps_raw:
                 params = step.get("params") if isinstance(step, dict) else None
@@ -449,6 +491,10 @@ class FileAgent(BaseAgent):
             error = error.replace(str(lab_root), "{ws}")
             if "fora do escopo" in error:
                 error = "O plano tentou usar um caminho fora de {ws}."
+        asked = getattr(self, "_asked", "")
+        if not error and asked and any(step["action"] == "organize_folder" for step in steps_raw) \
+                and not _sorts_whole_folder(asked):
+            error = _NOT_WHOLE_FOLDER
         if error:
             return {"ok": False, "reason": error}
         steps = [{**step, "step": i, "agent": "FILE"} for i, step in enumerate(steps_raw, 1)]
@@ -466,8 +512,10 @@ class FileAgent(BaseAgent):
         acting = op in _ACTING_OPS
         if not steps or not (acting or _CHANGE.search(asked)):
             return steps
-        done = _FULFILLING if acting else set(FIELDS) - _INSPECT_ONLY     # o que cumpre o pedido
-        if acting and any(st.get("action") in done for st in steps):
+        # o que cumpre o pedido; compactar e extrair, como mover e copiar, não se cumprem com um arquivo novo
+        done = _FULFILLING if acting or op == "archive" else set(FIELDS) - _INSPECT_ONLY
+        guessed = acting and _guessed_sources(steps)
+        if acting and not guessed and any(st.get("action") in done for st in steps):
             return _drop_blind_inspections(steps)
         reads = [st for st in steps if st.get("action") in _INSPECT_ONLY]
         if not reads:
@@ -480,17 +528,22 @@ class FileAgent(BaseAgent):
             return [] if only_reads else steps
         if lab_root is not None:
             seen = seen.replace(str(lab_root), "{ws}")
-        second = self._call_and_validate(
-            prompt + "\n\nO QUE HA NA PASTA (leitura real, ja feita):\n" + seen
-            + ("\nAgora planeje a operacao pedida usando esses nomes reais, incluindo cada arquivo a mover ou copiar "
-               "(criar a pasta nao basta). Nao liste de novo." if acting else
-               "\nAgora planeje o passo que faz o que foi pedido (criar ou gravar). Nao liste de novo."),
-            retry_feedback=None, lab_root=lab_root)
+        looked = (prompt + "\n\nO QUE HA NA PASTA (leitura real, ja feita):\n" + seen
+                  + "\nAgora planeje o passo que EXECUTA o que foi pedido, com a ferramenta feita para isso. Nao liste de "
+                    "novo e nao crie um arquivo que so descreve a operacao."
+                  + (" Para organizar a pasta inteira por tipo use organize_folder." if op == "organize" else "")
+                  + (" Para mover ou copiar, um passo por arquivo pedido, com os nomes reais (criar a pasta nao basta)."
+                     if acting else ""))
+        second = self._call_and_validate(looked, retry_feedback=None, lab_root=lab_root)
+        if not second["ok"] and not second["reason"].startswith("chamada LLM"):
+            # o mesmo que na primeira rodada: o motivo volta ao modelo uma vez (parâmetro a mais, caminho errado)
+            second = self._call_and_validate(looked, retry_feedback=second["reason"], lab_root=lab_root)
         if second["ok"] and any(st.get("action") in done for st in second["steps"]):
             self.logger.info("Segunda rodada: acao planejada depois de inspecionar a pasta")
             return _drop_blind_inspections(second["steps"])
-        # Sem a operacao: plano so de leitura nao e entrega; um plano que tambem escrevia segue como veio.
-        return [] if only_reads else steps
+        # Sem a operacao: plano so de leitura nao e entrega (nem o de nomes inventados); um plano que tambem escrevia
+        # segue como veio.
+        return [] if only_reads or guessed else steps
 
     def _wrap_steps(self, steps: list) -> dict:
         if not steps:

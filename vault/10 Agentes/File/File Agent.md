@@ -22,11 +22,12 @@ skills: 3
 - backup e zip
 
 ## Regras de execução
-- Só ferramentas declarativas: listar, procurar, ler, criar pasta, copiar, mover e mandar para a Lixeira. Nada de script.
+- Só ferramentas declarativas: listar, procurar, ler, criar pasta, copiar, mover, mandar para a Lixeira, acrescentar texto ou linhas, compactar e extrair ZIP, achar repetidos e organizar por tipo. Nada de script.
 - Escopo = pastas citadas no pedido ou já usadas na conversa. Downloads, Documentos e Área de Trabalho (inclusive no OneDrive) o Windows resolve. Sem pasta clara, pergunte qual.
 - Destino que já existe não se sobrescreve: escolha um nome livre ou pare.
 - Apagar = Lixeira, e só com confirmação explícita no pedido. Sem ela, liste o que seria apagado.
-- Organizar por tipo: liste, crie as pastas, mova e diga quantos itens foram para cada uma.
+- Organizar a pasta inteira por tipo: use organize_folder, direto; não liste nem mova arquivo por arquivo. Se o pedido escolhe quais arquivos ou o destino, use create_folder e move_file só neles.
+- Compactar, extrair, achar repetidos e acrescentar: a ferramenta age no caminho citado; não liste antes.
 
 ## Como navegar e executar
 1. Inventarie só dentro do escopo; confirme origem e destino antes de copiar ou mover.
@@ -59,8 +60,8 @@ Procedimentos consolidados em [[Tarefas de referencia]]:
 [[Tarefas de referencia]]
 
 ## Falhas conhecidas
-- Nome igual não prova duplicado: liste os candidatos com tamanho e deixe a pessoa decidir; nunca apague por suposição.
-- Compactar em ZIP e deduplicar por conteúdo ainda não têm ferramenta: diga isso e ofereça copiar para uma pasta de backup.
+- Nome igual não prova duplicado: use find_duplicates, que compara o conteúdo; nunca apague por suposição.
+- Só há ZIP: não há ferramenta para .rar ou .7z, nem para abrir ZIP com senha; diga isso.
 - Sem permissão, arquivo em uso ou limite atingido: informe e peça o dado; nunca amplie o acesso.
 
 ## Conhecimento

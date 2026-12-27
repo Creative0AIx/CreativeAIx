@@ -14,7 +14,7 @@ Procedimento revisado contra o codigo atual. Exige validacao desta versao antes 
 promovido a caminho comprovado; contagens historicas nao validam um procedimento modificado.
 
 ## Caminho
-FILE -> list_files na raiz mencionada -> inventario e destinos -> create_folder -> move_file por arquivo -> resumo observado.
+FILE -> organize_folder na raiz mencionada (sem listar antes) -> resumo do que foi para cada subpasta.
 
 ## Aceite e limites
 - Resolver Downloads pelo Windows, inclusive redirecionamento; nao assumir C:/Users ou OneDrive.

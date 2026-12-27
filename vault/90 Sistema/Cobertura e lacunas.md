@@ -14,7 +14,7 @@ Limites e cenários úteis para engenharia. Esta nota não é receita de execuç
 | --- | --- | --- |
 | CODE | Fontes por manifesto; edição com hash e backup | Não executar programas, instalar pacotes ou alegar testes não rodados; tipos de arquivo devem caber no builder |
 | DATA | Até 6 abas, fórmulas locais permitidas, gráficos bar/line | Sem macros, fórmulas entre abas/externas, PieChart, SUMIFS/PMT, pivot, proteção, validação de dados ou CSV no manifesto |
-| FILE | Abrir, listar, encontrar, ler, escrever, copiar, mover, criar pasta e lixeira | ZIP/extrair, PDF/imagem, hash de duplicatas, renomeação em massa, sincronização e desfazer organização exigem ferramentas próprias |
+| FILE | Abrir, listar, encontrar, ler, escrever, acrescentar, copiar, mover, criar pasta, lixeira, ZIP, duplicatas por conteúdo e organizar por tipo (com desfazer) | .rar/.7z, PDF/imagem, renomeação em massa e sincronização exigem ferramentas próprias |
 | DESKTOP | Rotinas, foco, documento e piloto de app | Sem garantia universal por app/idioma; identidade de conta/documento e efeitos externos precisam de validação nativa |
 | WEB | URL, leitura e piloto de navegação | Abrir não prova leitura/reprodução; sessão, login/CAPTCHA, envio, compra e exclusão exigem limites e intervenção |
 | Memória | Proveniência e promoção por evidência | Similaridade e sucesso textual não comprovam procedimento; excluir material obsoleto da recuperação |

@@ -57,6 +57,7 @@ Exemplos:
 "liga o spotify" -> {"quem":"DESKTOP"}
 "me ensina a fazer arroz" -> {"quem":"conversa"}
 "separa minhas fotos por mês" -> {"quem":"FILE"}
+"põe mais um item na planilha de compras que já tenho" -> {"quem":"FILE"}
 "faz um controle das minhas contas de casa" -> {"quem":"DATA"}
 "quanto está o dólar hoje na internet" -> {"quem":"WEB"}
 "o que você acha desse nome para a loja?" -> {"quem":"conversa"}

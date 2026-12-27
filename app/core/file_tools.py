@@ -194,6 +194,40 @@ def _append_xlsx(path: str, target: str, rows: list) -> tuple | str:
         book.close()
 
 
+def unsplit_row(path: str, content: str) -> str:
+    """Linha sem separar as colunas ("linha água 80" numa planilha de duas): o motivo volta ao modelo, que refaz.
+    Só a contagem de colunas sai daqui, nunca o que está no arquivo. '' = sem o que reclamar."""
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) > MAX_TEXT_FILE * 4:
+            return ""
+        if path.lower().endswith(".csv"):
+            with open(path, "rb") as stream:
+                head = stream.readline(4000).decode("utf-8-sig", errors="replace").strip()
+            width = max(head.count(d) for d in (";", ",", "\t")) + 1 if head else 1
+        else:
+            from openpyxl import load_workbook
+            book = load_workbook(path, read_only=True)
+            try:
+                width = book.active.max_column or 1
+            finally:
+                book.close()
+    except Exception:
+        return ""                                           # a execução diz o que há de errado com o arquivo
+    lines = [line for line in content.splitlines() if line.strip()]
+    if width < 2 or all(";" in line or "\t" in line for line in lines):
+        return ""
+    return f"A planilha tem {width} colunas: cada linha do content leva um valor por coluna, separados por ';'."
+
+
+def beside(action: str, source: str) -> str:
+    """Destino de compactar e extrair quando ninguém disse: ao lado da origem, com o mesmo nome."""
+    source = source.rstrip("\\/")
+    if action == "zip_files":
+        return source + ".zip"
+    stem, extension = os.path.splitext(source)
+    return stem if extension.lower() == ".zip" else source + " extraido"
+
+
 def append_rows(path: str, content: str) -> dict:
     name = os.path.basename(path)
     if not os.path.isfile(path) or not path.lower().endswith((".xlsx", ".csv")):
@@ -225,7 +259,10 @@ def append_rows(path: str, content: str) -> dict:
     if isinstance(written, str):
         return _fail(written)
     count = f"{len(rows)} " + ("linha" if len(rows) == 1 else "linhas")
-    return _done(f"Criei {os.path.basename(target)} com {count} a mais; o original {name} ficou como estava." + note,
+    # O que entrou vai na resposta: um valor trocado pelo modelo aparece na hora, não só ao abrir a planilha
+    shown = " | ".join(str(value) for value in written[0])[:120] + ("…" if len(written) > 1 else "")
+    return _done(f"Criei {os.path.basename(target)} com {count} a mais ({shown}); o original {name} ficou como "
+                 "estava." + note,
                  written=written, start=start, undo=undo_files.trash([target]),
                  artifacts={"folder": os.path.dirname(target), "files": [target]})
 
