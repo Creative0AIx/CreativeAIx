@@ -11,6 +11,9 @@ tags: [playbook, file]
 
 Agente: [[File Agent]]
 
+## Caminho
+zip_files ou unzip_file direto no caminho pedido (um passo, sem listar antes) -> dizer onde ficou o arquivo novo.
+
 ## Limites e aceite
 zip_files cria um .zip novo a partir de um arquivo ou pasta; unzip_file extrai um .zip numa pasta nova. Sem destino dito, fica ao lado da origem, com o mesmo nome. Nada existente e sobrescrito. So ZIP: .rar e .7z nao.
 

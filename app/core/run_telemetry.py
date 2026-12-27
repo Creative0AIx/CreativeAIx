@@ -26,7 +26,8 @@ REFUSAL_KINDS = (
     ("orcamento", r"orcamento|custo|preco|token|reserva|limite de saida|janela|contexto local|contagem exata|"
                   r"entradas visuais|limites locais|gateways compativeis"),
     ("alvo_mudou", r"\bmudou\b|foco|alvo indisponivel|elemento do efeito"),
-    ("plano_invalido", r"operacao invalida|parametro obrigatorio|de 1 a 40 operacoes|plano"),
+    ("plano_invalido", r"operacao invalida|parametro obrigatorio|de 1 a 40 operacoes|plano|nao aceita \* nem|"
+                       r"propria origem|a planilha tem \d+ colunas|organize_folder move todos"),
     ("dado_nao_confiavel", r"injec|instrucao (?:da|de) (?:pagina|nota|arquivo)|conteudo nao confiavel"),
 )
 _COMPILED = tuple((kind, re.compile(pattern)) for kind, pattern in REFUSAL_KINDS)

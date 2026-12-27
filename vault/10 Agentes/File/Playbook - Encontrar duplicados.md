@@ -11,6 +11,9 @@ tags: [playbook, file]
 
 Agente: [[File Agent]]
 
+## Caminho
+find_duplicates na pasta pedida (um passo, sem listar antes) -> relatar os grupos de arquivos iguais; apagar só se pedirem, depois.
+
 ## Limites e aceite
 find_duplicates compara o conteudo (hash) e devolve os grupos de arquivos identicos; nada e apagado. find_files busca nomes e nao prova duplicacao.
 
