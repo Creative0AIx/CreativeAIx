@@ -43,7 +43,8 @@ def app_actions() -> set[str]:
     """As ações que o executor sabe fazer, lidas da própria tabela do código (nada de ferramenta inventada)."""
     text = (APP / "core" / "automation.py").read_text(encoding="utf-8")
     table = re.search(r"\bMAP = \{(.*?)\n        \}", text, re.S)
-    return set(re.findall(r'"(\w+)":', table.group(1))) | CHAT_TOOLS
+    from core.tool_registry import fields
+    return set(re.findall(r'"(\w+)":', table.group(1))) | set(fields()) | CHAT_TOOLS
 
 
 def parse(path: Path) -> dict:

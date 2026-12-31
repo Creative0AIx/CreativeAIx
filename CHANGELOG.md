@@ -28,6 +28,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Movimento "Gelatina"; o mascote pula e sorri quando troca de visual.
 - A esfera saiu. Quem a usava fica com um mascote simples da mesma cor, mantendo nome e movimento. As escolhas já salvas continuam valendo.
 
+### Agentes: pedidos que juntam tarefas e travas do trabalho passo a passo
+
+- Arquivos e Código pesquisam na internet e abrem o que criaram no mesmo pedido: "pesquise X e salve em X.txt", "crie e depois abra". A resposta lista as páginas lidas.
+- Correções e continuações ("não, era pra ser tchau", "abra novamente") são entendidas pela conversa. Só a fala da pessoa autoriza ações.
+- Depois de ler arquivos, a busca só leva palavras do pedido; outras, só com confirmação. Depois de ler a internet, mudar algo que a pessoa não citou pelo nome, ou rodar um programa, pede confirmação.
+- Um agente limitado a algumas pastas não lê nem grava fora delas, nem por um programa que ele rode.
+- Parar e o limite de passos valem antes de cada ferramenta. O limite de tempo passou de 5 para 10 minutos.
+- A resposta de uma pesquisa não espera mais o navegador de leitura fechar.
+- As ferramentas de arquivo têm uma ficha única (`core/tool_registry.py`), de onde saem a política, o catálogo de planos, a conferência e os executores.
+- `scripts/placar.py` mede os agentes com o modelo local em 30 pedidos do dia a dia: de 23 para 28 certos, numa rodada de cada lado.
+
 ### Agentes: ferramentas novas e aprendizado mais honesto
 
 - Arquivos: acrescenta texto ou linhas, compacta, extrai, acha repetidos e organiza por tipo, com conferência e desfazer.
@@ -44,7 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - RSI e Lab passam a rodar com o modelo local, que antes era recusado antes da primeira chamada.
 - Mover arquivos escolhidos: o plano usa os nomes reais da pasta e não leva junto o que está em subpastas.
 - Um atalho que o app bloqueia deixa de derrubar o pedido: o modelo é avisado e refaz o plano.
-- Modo sem tela: uma pasta chamada "verificacao" no caminho não faz mais "execute" passar por pedido de leitura e sair como verificado.
+- O nome de uma pasta não vale mais como ordem: "verificacao", "copia" ou "zips" no caminho não mudam o que foi pedido.
 
 ### Modelo local na plataforma e projeto pronto para testar
 

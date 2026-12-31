@@ -106,8 +106,41 @@ script printed only format, path, commit and a truncated SHA-256 fingerprint; no
 ## Update — 2026-12-30: step-by-step file and code work, and isolated Python
 
 FILE and CODE now have one more tool, `work_task` (`core/work_loop.py`): the model picks one operation at a time and sees
-its result. Each inner operation still goes through `action_policy.authorize`, the scope of the user's request, the
-second check on disk, the undo record and, for deletion, the on-screen confirmation. Text read from files is data.
+its result. Every inner operation that changes something or runs a program goes through `action_policy.authorize`, the
+scope of the user's request, the second check on disk, the undo record and, for deletion, the on-screen confirmation.
+Reads go through `ReadScope`. Text read from files is data.
+
+Corrected on the same day (`in_loop` in `action_policy`, `validate_work` and `reading_roots` in `file_contracts`):
+
+| Gap found | Now |
+|---|---|
+| Writing text and running Python used the loop's own checks, not `authorize` | Three loop-only actions (`write_file`, `run_code`, `save_result`) are decided by the policy. A plan cannot ask for them |
+| An agent limited to some folders could read outside them, and its programs could write there, when the request cited the place | Reading, running and saving stay inside the agent's folders |
+| A refused path came back with the names of the files in its folder, for any folder on disk | Names are given only for folders the loop may read, without secret files |
+| Stop and the 30-call limit were checked only between model answers | Checked before each tool |
+
+### Search and open inside the loop (2026-12-31)
+
+The loop gained `pesquisar` (public search, two pages read, no model and no paid search service involved) and `abrir`
+(opens a file or folder of the request with the Windows default program). `core/tool_registry.py` is now the only list of
+file tools; the policy, the plan catalogue and the verifier derive theirs from it, and a card without a check for its
+effect is refused at import.
+
+A page or a file can carry text written to steer the model. The code, not the prompt, holds these limits:
+
+| Risk | Control |
+|---|---|
+| File content leaving through the search text | After any local read, or in a conversation that already has answers, a search may use only the words the person typed. Another word is refused once; if the model insists, the person sees the exact text and decides |
+| A page telling the model to change or run something | After a page is read, changing an existing item the person did not name, or running a program, asks the person, once per request |
+| Opening something harmful | `abrir` refuses what does not exist, is outside the request, is a web address, or is a program or script |
+| A new `.html` carrying file content to a server when it opens | After reading both local content and the web, opening anything but plain text asks the person each time |
+| Offline mode, or an agent created without web access | The tool is not offered, and a call to it is refused |
+
+What remains: the search words themselves reach the search engine, and the pages see a visit from this computer. New files
+in the folder of the request are created without a question after a search, because that is what was asked for; their
+text can repeat something false that a page said, so the answer lists the pages read. A person who answers yes without
+reading releases the rest of that request. An instruction planted in a local file, with no page read, can still end up in
+an `.html` that the person asked to open.
 
 `run_python`, `run_command` and `pip_install` remain rejected. Python runs only through `core/code_sandbox.py`:
 

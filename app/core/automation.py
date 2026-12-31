@@ -548,13 +548,12 @@ class AutomationEngine(FileActions, WebActions):
         self.dry_run = dry_run
         ts = datetime.now().isoformat()
         start_time = time.time()
+        from core import tool_registry
         MAP = {
             "run_python":self._run_python, "pip_install":self._pip_install,
             "excel_write":self._excel_write, "app_search":self._app_search, "app_type":self._app_type,
             "replace_document_literal":self._replace_document_literal,
-            "list_files":self._list_files,"move_file":self._move_file,"copy_file":self._copy_file,
-            "create_folder":self._create_folder,"create_empty_file":self._create_empty_file,"create_text_file":self._create_text_file,"delete_file":self._delete_file,
-            "read_file":self._read_file,"write_file":self._write_file,"find_files":self._find_files,
+            **{name: getattr(self, "_" + name) for name in tool_registry.fields()}, "write_file": self._write_file,
             "open_app":self._app_search,"close_app":self._close_app,"focus_window":self._focus_window,
             "open_in_editor":self._open_in_editor,"ext_code_task":self._ext_code_task,
             "run_command":self._run_command,"type_text":self._type_text,"hotkey":self._hotkey,
@@ -568,15 +567,11 @@ class AutomationEngine(FileActions, WebActions):
             "wait_for_window":self._wait_for_window,"wait_for_element":self._wait_for_element,
             "browser_click":self._browser_click,"browser_read":self._browser_read,"browser_task":self._browser_task,"work_task":self._work_task,
             "edit_project":self._edit_project,"revert_project":self._revert_project,
-            "blank_document":self._blank_document,"app_task":self._app_task,"open_path":self._open_path,
+            "blank_document":self._blank_document,"app_task":self._app_task,
             "create_project":self._create_project,"create_workbook":self._create_workbook,
             "create_document":self._create_document,
             "create_source_report":self._create_source_report,
             "open_url":self._open_url,
-            "append_text":self._append_text,"append_rows":self._append_rows,"zip_files":self._zip_files,
-            "unzip_file":self._unzip_file,"find_duplicates":self._find_duplicates,
-            "organize_folder":self._organize_folder,"replace_text":self._replace_text,
-            "set_cell":self._set_cell,"sum_table":self._sum_table,
         }
         handler = MAP.get(action)
         if not handler:

@@ -50,8 +50,9 @@ conversa: responder em texto (explicação, opinião, conselho, ideias, contas d
 DATA: criar planilha, controle com valores, tabela do Excel ou gráfico, mesmo com dados de um arquivo que já existe.
 CODE: criar ou consertar código, programa, site, jogo; criar documento, relatório, apresentação ou currículo.
 DESKTOP: abrir ou usar um programa instalado, inclusive escrever nele (bloco de notas, Word, calculadora, spotify).
-FILE: listar, organizar, renomear, mover, copiar, apagar, compactar ou extrair zip, achar repetidos; num arquivo ou planilha que já existe, acrescentar, trocar um texto, mudar um valor ou somar e responder totais (se o resultado é um gráfico, DATA; se é um documento, CODE).
+FILE: criar pasta ou arquivo de texto (também quando antes precisa pesquisar na internet, ou abrir o arquivo depois), listar, organizar, renomear, mover, copiar, apagar, compactar ou extrair zip, achar repetidos; num arquivo ou planilha que já existe, acrescentar, trocar um texto, mudar um valor ou somar e responder totais (se o resultado é um gráfico, DATA; se é um documento, CODE).
 WEB: pesquisar, ver preço, abrir site ou vídeo na internet.
+Se o pedido manda guardar o que achou num arquivo ou txt, é FILE, que também pesquisa.
 
 Exemplos:
 "monta um jogo da velha em javascript" -> {"quem":"CODE"}
@@ -65,10 +66,19 @@ Exemplos:
 "lê o aviso.txt e me conta a data da festa" -> {"quem":"conversa"}
 "meu notebook está com pouca memória livre?" -> {"quem":"conversa"}
 "quanto está o dólar hoje na internet" -> {"quem":"WEB"}
+"procura os feriados de 2027 e salva em feriados.txt" -> {"quem":"FILE"}
 "o que você acha desse nome para a loja?" -> {"quem":"conversa"}
 "quanto dá 12 vezes 30?" -> {"quem":"conversa"}
 "você sabe fazer gráficos?" -> {"quem":"conversa"}
 "abre o paint e desenha uma casa" -> {"quem":"DESKTOP"}"""
+# Com a conversa longe da fala (no fim das instruções), "não, era pra ser tchau" virava papo e a conversa dizia que
+# tinha corrigido. Lado a lado, o mesmo modelo acertou 18 de 18 correções, continuações e agradecimentos.
+_ROUTE_AFTER = """
+
+Quando vier a conversa de antes, escolha para a frase de "Agora". Corrigir ou completar o que foi feito fica com quem fez:
+Antes: "monta a lista da festa em festa.txt" (feito por FILE). Agora: "esqueceu os copos" -> {"quem":"FILE"}
+Antes: "liga o spotify" (feito por DESKTOP). Agora: "quanto dá 7 vezes 8?" -> {"quem":"conversa"}
+Antes: "liga o spotify" (feito por DESKTOP). Agora: "valeu" -> {"quem":"conversa"}"""
 _AGENTS = ("DATA", "CODE", "DESKTOP", "FILE", "WEB")
 _ROUTE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["quem"],
                  "properties": {"quem": {"type": "string", "enum": ["conversa", *_AGENTS]}}}
@@ -84,9 +94,22 @@ _ORDERS = ("Diga se a frase manda o assistente FAZER algo agora no computador (c
            '"liga o bluetooth" -> {"fazer":true}\n"como eu ligo o bluetooth?" -> {"fazer":false}\n'
            '"o que eu preciso é que você ligue o bluetooth" -> {"fazer":true}\n'
            '"dá pra ligar o bluetooth por atalho?" -> {"fazer":false}')
+_ORDERS_AFTER = """
+
+Quando vier a conversa de antes, julgue só a frase de "Agora". Corrigir ou completar o que foi feito também é mandar fazer:
+Antes: "liga o bluetooth" (feito por DESKTOP). Agora: "não, era o wi-fi" -> {"fazer":true}
+Antes: "monta a lista da festa" (feito por FILE). Agora: "esqueceu os copos" -> {"fazer":true}
+Antes: "liga o bluetooth" (feito por DESKTOP). Agora: "boa, obrigado" -> {"fazer":false}"""
 _ORDERS_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["fazer"],
                   "properties": {"fazer": {"type": "boolean"}}}
 _ordered: dict = {}
+_WHOLE = """Reescreva a frase de "Agora" como um pedido completo, que se entenda sem a conversa: troque "de novo", "ele", "nela", "o outro" pelo nome da coisa. Use as palavras da pessoa, não acrescente nada e não responda. Se a frase já se entende sozinha, repita igual. Responda só o JSON.
+
+Antes: "liga o bluetooth" (feito por DESKTOP). Agora: "caiu aqui, liga de novo" -> {"pedido":"liga o bluetooth"}
+Antes: "pesquisa passagem para Recife" (feito por WEB). Agora: "e para Natal?" -> {"pedido":"pesquisa passagem para Natal"}
+Antes: "liga o som" (feito por DESKTOP). Agora: "manda um oi para a Bia no teams" -> {"pedido":"manda um oi para a Bia no teams"}"""
+_WHOLE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["pedido"],
+                 "properties": {"pedido": {"type": "string"}}}
 _MAKES_CHANGES = ("DATA", "CODE", "DESKTOP", "FILE")   # FILE move e apaga: "tem como organizar?" movia
 
 
@@ -100,15 +123,25 @@ def _decide(model: str, system: str, said: str, schema: dict, max_tokens: int) -
     return json.loads(raw)
 
 
+def after(said: str, past: tuple = ()) -> str:
+    """A fala nova com o que veio antes dela. Sem conversa antes, só a fala."""
+    if not past:
+        return said
+    before = "\n".join(f'- "{line}" ({"respondido em texto" if agent == "conversa" else "feito por " + agent})'
+                       for line, agent in past)
+    return f'Antes:\n{before}\nAgora: "{said}"'
+
+
 def orders(said: str, model: str = "") -> bool:
     """A pessoa mandou fazer algo? Sem resposta do modelo, não: nada muda o computador por palpite."""
     from core.ai_client import local_brain
-    key = (model or local_brain(), said)
+    past = talking.get()
+    key = (model or local_brain(), said, past)
     if not key[0]:
         return False
     if key not in _ordered:
         try:
-            answer = _decide(key[0], _ORDERS, said, _ORDERS_SCHEMA, 12)["fazer"] is True
+            answer = _decide(key[0], _ORDERS + (_ORDERS_AFTER if past else ""), after(said, past), _ORDERS_SCHEMA, 12)["fazer"] is True
         except Exception as error:
             logger.info("Sem decisão local se é ordem (%s)", type(error).__name__)
             return False
@@ -140,11 +173,10 @@ def local_agent(said: str, model: str = "") -> str:
             else:
                 lines = "".join(f'\n"{row["said"]}" -> {row["agent"] or "conversa"}'
                                 for row in similar if row["score"] >= 0.45)
-                system = _ROUTE + ("\n\nPedidos parecidos com o de agora:" + lines if lines else "")
-                if past:
-                    system += ("\n\nEsta conversa até aqui (a fala nova pode continuar o último pedido ou mudar de "
-                               "assunto):" + "".join(f'\n"{before}" -> {agent}' for before, agent in past))
-                who = _decide(key[0], system, said, _ROUTE_SCHEMA, 24)["quem"]
+                # A conversa vem por último: "tchau" parecido com "não, era pra ser tchau" virava papo
+                system = _ROUTE + ("\n\nPedidos parecidos com o de agora:" + lines if lines else "") + (
+                    _ROUTE_AFTER if past else "")
+                who = _decide(key[0], system, after(said, past), _ROUTE_SCHEMA, 24)["quem"]
         except Exception as error:
             logger.info("Sem decisão local sobre o pedido (%s)", type(error).__name__)
             return ""
@@ -153,6 +185,21 @@ def local_agent(said: str, model: str = "") -> str:
         _chosen_agents[key] = who if who in _AGENTS else ""
     who = _chosen_agents[key]
     return "" if who in _MAKES_CHANGES and not orders(said, key[0]) else who
+
+
+def whole(said: str, model: str = "") -> str:
+    """O pedido com o nome do que ele aponta, só com o que a pessoa já disse nesta conversa. Janela, Web e Planilha
+    planejam sem ver a conversa: "acabei fechando, abra novamente" abria outro programa ou copiava o exemplo do prompt.
+    Fala longa já se explica, e sem resposta do modelo fica a fala da pessoa."""
+    from core.ai_client import local_brain
+    past, model = talking.get(), model or local_brain()
+    if not past or not model or len(said) > 300:
+        return said
+    try:
+        return _decide(model, _WHOLE, after(said, past), _WHOLE_SCHEMA, 200)["pedido"].strip() or said
+    except Exception as error:
+        logger.info("Pedido segue como foi dito (%s)", type(error).__name__)
+        return said
 
 
 _ORDER = {"type": "object", "additionalProperties": False, "required": ["ordem"],

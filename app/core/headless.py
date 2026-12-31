@@ -645,13 +645,9 @@ def _refuse_read_only_for_effect(goal, nodes):
     Achado da execução paga: "Execute o arquivo X.bat" virou só read_file e o headless respondia "verified".
     Nada rodou, mas o status afirmava o pedido. Pedidos de leitura (ler, mostrar, conferir, resumir...) seguem.
     """
-    steps = [step for node in nodes for step in node.get('steps') or () if isinstance(step, dict)]
-    actions = [step.get('action') for step in steps]
-    # O caminho lido sai do texto: uma pasta chamada "verificacao" não transforma "execute" em pedido de leitura
-    words = goal.replace('\\', '/')
-    for path in filter(None, ((step.get('params') or {}).get('path') for step in steps)):
-        words = words.replace(str(path).replace('\\', '/'), ' ')
-    if actions and all(action in _READ_ONLY for action in actions) and not _READ_REQUEST.search(words):
+    from core.paths import without_paths
+    actions = [step.get('action') for node in nodes for step in node.get('steps') or () if isinstance(step, dict)]
+    if actions and all(action in _READ_ONLY for action in actions) and not _READ_REQUEST.search(without_paths(goal)):
         raise ValueError('O plano só lê arquivos; a ação pedida não tem etapa executável aqui. Nada foi alterado.')
     # "Leia X e resuma em um documento Markdown": ler não entrega o documento (eval v2, V09)
     from core.goal import Goal

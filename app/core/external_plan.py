@@ -14,7 +14,7 @@ import re
 import unicodedata
 from typing import Any
 
-from core.tables import HOW
+from core import tool_registry
 
 MAX_STEPS = 25
 MAX_TEXT = 4000
@@ -23,29 +23,7 @@ MAX_TEXT = 4000
 # Ficam de fora as que chamam modelo dentro do app (browser_task, app_task, vision_*, web_read resumido) e as
 # desligadas no executor (run_python, run_command, pip_install).
 CATALOG: dict[str, dict[str, dict[str, str]]] = {
-    "FILE": {
-        "list_files": {"path": "pasta"},
-        "find_files": {"path": "pasta", "pattern": "padrão (ex.: *.pdf)"},
-        "read_file": {"path": "arquivo de texto"},
-        "create_folder": {"path": "pasta nova"},
-        "create_text_file": {"path": "arquivo novo .txt, .md, .csv ou .json", "content": "texto do arquivo"},
-        "copy_file": {"source": "origem", "destination": "destino"},
-        "move_file": {"source": "origem", "destination": "destino"},
-        "delete_file": {"path": "arquivo (vai para a lixeira; pede confirmação)"},
-        "open_path": {"path": "arquivo ou pasta para abrir"},
-        "append_text": {"path": "arquivo .txt, .md, .csv ou .log que já existe", "content": "texto para o fim"},
-        "append_rows": {"path": "planilha .xlsx ou .csv que já existe (gera uma cópia nova)",
-                        "content": "uma linha por linha, colunas separadas por ;"},
-        "replace_text": {"path": "arquivo .txt, .md, .csv, .log ou .json", "find": "texto exato", "replace": "texto novo"},
-        "set_cell": {"path": "planilha .xlsx ou .csv", "row": "texto que identifica a linha", "column": "nome da coluna",
-                     "value": "valor novo"},
-        "sum_table": {"path": "planilha .xlsx ou .csv", "column": "coluna com os números",
-                      "by": "opcional: coluna para agrupar, ou mes", "how": "opcional: " + " | ".join(HOW)},
-        "zip_files": {"source": "arquivo ou pasta", "destination": ".zip novo"},
-        "unzip_file": {"source": "arquivo .zip", "destination": "pasta nova"},
-        "find_duplicates": {"path": "pasta (só lista os repetidos, não apaga)"},
-        "organize_folder": {"path": "pasta cujos arquivos soltos vão para subpastas por tipo"},
-    },
+    "FILE": tool_registry.external(),
     "DATA": {
         "create_workbook": {"manifest": "objeto no esquema manifests.workbook"},
         "create_document": {"format": "pdf | docx", "manifest": "objeto no esquema manifests.document"},

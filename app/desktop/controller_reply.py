@@ -74,8 +74,8 @@ def _file_reply(action, result, params) -> str:
         if action == "move_file" and same:
             return f"Renomeei {old} para {new}."
         return f"{'Movi' if action == 'move_file' else 'Copiei'} {old} para {target}."
-    from core import file_tools
-    if action in file_tools.ACTIONS:                     # a própria ação já diz o que aconteceu
+    from core import tool_registry
+    if action in tool_registry.by_file_tools():          # a própria ação já diz o que aconteceu
         return text[:1500]
     if action == "read_file":
         return f"Conteúdo de {name}:\n{text[:1500]}" if text else f"{name} está vazio."

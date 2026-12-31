@@ -1,4 +1,5 @@
 """Execution-time domain authorization. Model-generated steps cannot choose their owner."""
+from core import tool_registry
 from core.file_contracts import FIELDS, request_roots, validate
 
 TOOLS = {
@@ -27,8 +28,13 @@ def blocked_hotkey(keys) -> bool:
     return set(norm_keys(keys)) in BLOCKED_HOTKEYS
 
 
-def authorize(agent, task, action, params, *, file_scope=None):
-    if action not in TOOLS.get(agent, set()):
+# Só o laço de Arquivos e Código faz (core/work_loop). Fora dele nenhum plano pode pedir.
+IN_LOOP = tool_registry.in_loop()
+
+
+def authorize(agent, task, action, params, *, file_scope=None, in_loop=False):
+    """in_loop: quem chama é o laço, que informa em file_scope o que já é do pedido."""
+    if action not in TOOLS.get(agent, set()) and not (in_loop and agent == 'FILE' and action in IN_LOOP):
         return f'Ferramenta {action} nao autorizada para {agent or "contexto ausente"}.'
     if action == "work_task":
         return ''                          # cada ação de dentro passa por aqui de novo, com o próprio caminho
@@ -51,7 +57,7 @@ def authorize(agent, task, action, params, *, file_scope=None):
     from core.egress import offline
     if offline() and (agent == "EXTCODE" or (agent == "WEB" and action not in {"browser_read", "wait"})
                       or (agent == "DESKTOP" and action not in {"wait", "wait_for_window", "wait_for_element"})
-                      or action == "open_path"):
+                      or action in tool_registry.needs_network()):
         return "Modo offline: a ferramenta depende de aplicação externa sem isolamento de rede."
     if action == 'hotkey' and blocked_hotkey((params or {}).get('keys')):
         return 'Atalho bloqueado: abre Executar/Iniciar/terminal, onde digitar executa comandos.'
@@ -63,9 +69,14 @@ def authorize(agent, task, action, params, *, file_scope=None):
     if agent == 'FILE' and action != 'wait':
         from core.paths import is_network_path
         import os
-        if any(isinstance(value, str) and is_network_path(os.path.expandvars(os.path.expanduser(value)))
-               for key, value in params.items() if key in ("path", "source", "destination")):
+        paths = [value for key, value in params.items() if key in ("path", "source", "destination") and isinstance(value, str)]
+        if any(is_network_path(os.path.expandvars(os.path.expanduser(value))) for value in paths):
             return "Caminho de rede recusado antes do acesso."
+        if in_loop:
+            from core.file_contracts import protected, validate_work
+            denied = next(filter(None, map(protected, paths)), '')
+            if denied or action in IN_LOOP:
+                return denied or ('' if 'path' not in params else validate_work(action, params['path'], file_scope, task))
         from agents.file_agent import _has_explicit_confirmation
         roots = request_roots(task) if file_scope is None else file_scope
         allow_delete = file_scope is None and _has_explicit_confirmation(task)

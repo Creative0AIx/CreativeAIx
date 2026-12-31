@@ -74,6 +74,16 @@ class ActAfterLooking(unittest.TestCase):
         self.assertEqual(_detect_operation("mova notas.txt para a pasta arquivo"), "move")
         self.assertEqual(_detect_operation("copie a.txt para b.txt"), "copy")
 
+    def test_the_name_of_a_folder_is_not_an_order(self):
+        """A pasta temporária sorteava "zip" no nome e "mova" virava "compacte" (1 em 7 mil)."""
+        from agents.file_agent import _detect_operation
+        from core.paths import without_paths
+        for path in (r"C:\zips\novo", r'"C:\minha copia velha\zips e backup"', "C:/x/backup antigo dos zips/fim", "projetos/zips"):
+            self.assertEqual(_detect_operation(f"mova notas.txt para {path}"), "move", path)
+        self.assertEqual(_detect_operation(r"ponha C:\x\fotos em C:\x\fotos.zip"), "archive", "a extensão diz o que se quer")
+        self.assertEqual(without_paths(r"lê C:\a\notas.csv e salva em C:\b\medias.csv depois").split(),
+                         ["lê", ".csv", "e", "salva", "em", ".csv", "depois"])
+
 
 class ReplayWithLongAndShortPaths(unittest.TestCase):
     def test_recorded_plan_is_portable_whatever_path_form_the_model_used(self):

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core import code_sandbox, undo_files, work_loop
 from core.automation import AutomationEngine
-from core.file_contracts import CONVERSATION_ROOTS, validate
+from core.file_contracts import AGENT_ROOTS, CONVERSATION_ROOTS, validate, written_out
 from core.session import Session, Turn
 
 SCRATCH = Path(__file__).resolve().parents[1] / "memory"      # fora do git
@@ -32,6 +32,7 @@ class Script:
         self.turns, self.seen = list(turns), []
 
     def converse(self, model, system, messages, **kwargs):
+        self.system = system
         self.seen.append([dict(m) for m in messages])
         turn = self.turns.pop(0) if self.turns else [say("fim")]
         return NS(content=turn if isinstance(turn, list) else [turn])
@@ -198,11 +199,11 @@ class Files(Base):
     def test_a_new_path_written_in_full_is_part_of_the_request(self):
         (self.root / "a").mkdir()
         (self.root / "a" / "x.txt").write_text("x", encoding="utf-8")
-        work = work_loop.WorkLoop(None, f"copia {self.root / 'a' / 'x.txt'} para {self.root / 'b' / 'c'} hoje")
-        real = lambda p: os.path.normcase(os.path.realpath(p))
-        self.assertTrue(work._written_out(real(self.root / "b" / "c")))
-        self.assertFalse(work._written_out(real(self.root / "b")), "só o caminho inteiro, não as pastas acima dele")
-        self.assertFalse(work._written_out(real(self.root / "a")), "o que já existe segue a regra do escopo")
+        said = f"copia {self.root / 'a' / 'x.txt'} para {self.root / 'b' / 'c'} hoje"
+        new = lambda p: written_out(os.path.normcase(os.path.realpath(p)), said)
+        self.assertTrue(new(self.root / "b" / "c"))
+        self.assertFalse(new(self.root / "b"), "só o caminho inteiro, não as pastas acima dele")
+        self.assertFalse(new(self.root / "a"), "o que já existe segue a regra do escopo")
 
     def test_both_cited_places_are_part_of_the_request(self):
         for name in ("a", "b dois"):
@@ -475,6 +476,115 @@ class Programs(Base):
         done = self.run_loop(f"roda em {self.root}", use("python", pasta=str(self.root), codigo="print(3)"), say("a"), say("b"))
         self.assertFalse(done["success"])
         self.assertIn("não liberou", self.model.results()[0])
+
+
+class Limits(Base):
+    """O que vale para cada ferramenta, e não só entre uma resposta do modelo e a seguinte."""
+
+    def limited_to(self, *folders):
+        token = AGENT_ROOTS.set(tuple(str(f) for f in folders))
+        self.addCleanup(AGENT_ROOTS.reset, token)
+
+    def test_stopping_holds_between_tools_of_the_same_answer(self):
+        self.engine.should_stop = lambda: (self.root / "a").exists()
+        done = self.run_loop(f'cria em "{self.root}" as pastas a, b e c',
+                             [use("criar_pasta", pasta=str(self.root / name)) for name in "abc"], say("Feito."))
+        self.assertEqual(os.listdir(self.root), ["a"])
+        self.assertEqual(done["status"], "cancelled")
+        self.assertIn(str(self.root / "a"), done["result"])         # diz o que já tinha feito, e dá para desfazer
+
+    def test_the_call_limit_counts_inside_one_answer(self):
+        done = self.run_loop(f'cria pastas em "{self.root}"',
+                             [use("criar_pasta", pasta=str(self.root / str(n))) for n in range(work_loop.MAX_CALLS + 5)])
+        self.assertEqual(len(os.listdir(self.root)), work_loop.MAX_CALLS)
+        self.assertEqual(done["status"], "failed")
+
+    def test_folders_of_the_agent_hold_for_reading_writing_and_programs(self):
+        mine, other = self.root / "minha", self.root / "outra"
+        mine.mkdir()
+        other.mkdir()
+        (mine / "a.txt").write_text("meu", encoding="utf-8")
+        (other / "x.txt").write_text("CONTEUDO", encoding="utf-8")
+        self.limited_to(mine)
+        self.run_loop(f'usa "{mine}" e "{other}"',
+                      use("ler", arquivo=str(other / "x.txt")), use("listar", pasta=str(other)),
+                      use("procurar", pasta=str(self.root), texto="CONTEUDO"),
+                      use("escrever", arquivo=str(other / "novo.txt"), conteudo="1"),
+                      use("python", pasta=str(other), codigo="print(open('x.txt').read()); open('x.txt', 'w').write('2')"),
+                      say("a"), say("b"))
+        for said in self.model.results():
+            self.assertTrue(said.startswith("erro: "), said)
+            self.assertNotIn("CONTEUDO", said)
+        self.assertIn("pastas autorizadas deste agente", self.model.results()[0])
+        self.assertEqual(os.listdir(other), ["x.txt"])
+        self.assertEqual((other / "x.txt").read_text(encoding="utf-8"), "CONTEUDO")
+        done = self.run_loop(f'usa "{mine}"', use("ler", arquivo=str(mine / "a.txt")),
+                             use("python", pasta=str(mine), codigo="open('b.txt', 'w').write('2')"), say("Pronto."))
+        self.assertTrue(done["success"], self.model.results())
+        self.assertEqual(sorted(os.listdir(mine)), ["a.txt", "b.txt"])
+
+    def test_the_agent_folder_inside_the_cited_one_can_still_be_read(self):
+        mine = self.root / "minha"
+        mine.mkdir()
+        (mine / "a.txt").write_text("meu", encoding="utf-8")
+        self.limited_to(mine)
+        self.run_loop(f'lê os arquivos de "{self.root}"', use("ler", arquivo=str(mine / "a.txt")),
+                      use("listar", pasta=str(self.root)), say("a"), say("b"))
+        self.assertIn("meu", self.model.results()[0])
+        self.assertTrue(self.model.results()[1].startswith("erro: "))
+
+    def test_a_refused_path_does_not_tell_what_is_in_its_folder(self):
+        asked, other = self.root / "pedido", self.root / "alheia"
+        asked.mkdir()
+        other.mkdir()
+        (other / "extrato.pdf").write_text("x", encoding="utf-8")
+        (asked / ".env").write_text("x", encoding="utf-8")
+        (asked / "nota.txt").write_text("x", encoding="utf-8")
+        lost = str(other / "nada.txt")
+        self.run_loop(f'confirmo: arruma "{asked}"', use("ler", arquivo=lost), use("listar", pasta=lost),
+                      use("mover", origem=lost, destino=str(asked / "b.txt")), use("apagar", caminho=lost),
+                      use("ler", arquivo=str(asked / "notas.txt")), say("a"), say("b"))
+        for said in self.model.results()[:4]:
+            self.assertNotIn("extrato", said)
+        self.assertIn("nota.txt", self.model.results()[4])          # dentro do pedido, a ajuda continua
+        self.assertNotIn(".env", self.model.results()[4])
+
+    def test_every_change_is_decided_by_the_policy(self):
+        from core import action_policy
+        (self.root / "n.txt").write_text("oi", encoding="utf-8")
+        at = lambda name: str(self.root / name)
+        for tool, args, action in (
+                ("escrever", {"arquivo": at("a.txt"), "conteudo": "x"}, "write_file"),
+                ("editar", {"arquivo": at("n.txt"), "trecho": "oi", "novo": "olá"}, "write_file"),
+                ("python", {"pasta": at(""), "codigo": "open('z.txt', 'w').write('1')"}, "run_code"),
+                ("mover", {"origem": at("a.txt"), "destino": at("b.txt")}, "move_file"),
+                ("criar_pasta", {"pasta": at("sub")}, "create_folder")):
+            with self.subTest(tool):
+                before = sorted(os.listdir(self.root)), (self.root / "n.txt").read_bytes()
+                with mock.patch.object(action_policy, "authorize", return_value="hoje não") as gate:
+                    self.run_loop(f'mexe em "{self.root}"', use(tool, **args), say("a"), say("b"))
+                self.assertEqual(gate.call_args.args[2], action)
+                self.assertEqual(self.model.results(), ["erro: hoje não"])
+                self.assertEqual((sorted(os.listdir(self.root)), (self.root / "n.txt").read_bytes()), before)
+                self.run_loop(f'mexe em "{self.root}"', use(tool, **args), say("a"), say("b"))
+                self.assertFalse(self.model.results()[0].startswith("erro"), self.model.results())
+
+    def test_a_plan_cannot_ask_for_what_only_the_loop_does(self):
+        self.engine.authorized_task = f'mexe em "{self.root}"'
+        for action in ("write_file", "save_result", "run_code"):
+            done = self.engine.execute(action, {"path": str(self.root / "a.txt"), "content": "x"})
+            self.assertEqual((done["success"], done["status"]), (False, "rejected"), done)
+        self.assertEqual(os.listdir(self.root), [])
+
+    def test_a_program_never_leaves_something_windows_runs_by_itself(self):
+        self.run_loop(f'roda em "{self.root}"', use("python", pasta=str(self.root),
+                      codigo="open('ok.csv', 'w').write('1'); open('ruim.bat', 'w').write('1')"), say("a"))
+        self.assertEqual(os.listdir(self.root), ["ok.csv"])
+
+    def test_who_the_agent_is_reaches_the_loop(self):
+        self.engine.agent_note = "AGENTE DESTA CONVERSA: Contador. Instruções: valores com duas casas"
+        self.run_loop(f'lista "{self.root}"', use("listar", pasta=str(self.root)), say("ok"))
+        self.assertIn("valores com duas casas", self.model.system)
 
 
 class Agents(Base):

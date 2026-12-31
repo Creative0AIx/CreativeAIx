@@ -193,7 +193,7 @@ class ChoosingWithTheConversation(unittest.TestCase):
         seen = []
 
         def decide(model, system, said, schema, max_tokens):
-            seen.append(system)
+            seen.append((system, said))
             return {"quem": "FILE"} if schema is local_helper._ROUTE_SCHEMA else {"fazer": True}
 
         said = "mudei de ideia, volta o nome dela para Fotos"
@@ -207,10 +207,70 @@ class ChoosingWithTheConversation(unittest.TestCase):
                 self.assertEqual(local_helper.local_agent(said, "ollama:teste"), "FILE")
             finally:
                 local_helper.talking.reset(token)
-        routes = [system for system in seen if system.startswith(local_helper._ROUTE[:40])]
+        routes = [text for system, text in seen if system.startswith(local_helper._ROUTE[:40])]
         self.assertEqual(len(routes), 2, "a mesma frase noutra conversa é outra escolha")
-        self.assertNotIn("Fotos para Imagens", routes[0])
-        self.assertIn('"Renomeia a pasta C:/x/Fotos para Imagens" -> FILE', routes[1])
+        self.assertEqual(routes[0], said, "sem conversa antes, só a fala")
+        self.assertIn('"Renomeia a pasta C:/x/Fotos para Imagens" (feito por FILE)', routes[1])
+        self.assertTrue(routes[1].endswith(f'Agora: "{said}"'), "a fala nova fica ao lado da conversa")
+
+    def test_a_correction_is_judged_as_an_order_with_what_came_before(self):
+        seen = []
+
+        def decide(model, system, said, schema, max_tokens):
+            seen.append((system, said))
+            return {"fazer": "Antes:" in said}
+        with patch.object(local_helper, "_decide", decide), patch.dict(local_helper._ordered, clear=True):
+            self.assertFalse(local_helper.orders("não, era pra ser tchau", "ollama:teste"))
+            token = local_helper.talking.set((("cria o a.txt escrito oi", "FILE"), ("que horas são?", "conversa")))
+            try:
+                self.assertTrue(local_helper.orders("não, era pra ser tchau", "ollama:teste"))
+            finally:
+                local_helper.talking.reset(token)
+        self.assertNotIn(local_helper._ORDERS_AFTER, seen[0][0])
+        self.assertIn(local_helper._ORDERS_AFTER, seen[1][0])
+        self.assertIn('"que horas são?" (respondido em texto)', seen[1][1])
+
+    def test_similar_requests_come_before_the_conversation(self):
+        seen = []
+
+        def decide(model, system, said, schema, max_tokens):
+            seen.append(system)
+            return {"quem": "conversa"}
+        near = [{"said": "tchau", "agent": "", "score": 0.53}]
+        token = local_helper.talking.set((("cria o a.txt escrito oi", "FILE"),))
+        try:
+            with patch.object(local_helper, "_decide", decide), patch("core.recall.neighbors", return_value=near):
+                local_helper.local_agent("não, era pra ser tchauzinho", "ollama:teste")
+        finally:
+            local_helper.talking.reset(token)
+        self.assertLess(seen[0].index('"tchau" -> conversa'), seen[0].index(local_helper._ROUTE_AFTER))
+
+    def test_the_agent_that_plans_blind_gets_a_whole_request(self):
+        from agents.maestro import Maestro
+        asked = []
+
+        def decide(model, system, said, schema, max_tokens):
+            asked.append(said)
+            if schema is local_helper._WHOLE_SCHEMA:
+                return {"pedido": "abra a calculadora"}
+            return {"fazer": True} if schema is local_helper._ORDERS_SCHEMA else {"quem": agent}
+        bare, said = Maestro.__new__(Maestro), "acabei fechando, abra novamente"
+        for agent, past, expected in (("DESKTOP", (("abra a calculadora", "DESKTOP"),), "abra a calculadora"),
+                                      ("DESKTOP", (), said), ("FILE", (("cria o a.txt", "FILE"),), said)):
+            token = local_helper.talking.set(past)
+            try:
+                with patch.object(local_helper, "_decide", decide), patch("core.recall.neighbors", return_value=[]), \
+                        patch("core.ai_client.local_brain", return_value="ollama:teste"), \
+                        patch.dict(local_helper._chosen_agents, clear=True), patch.dict(local_helper._ordered, clear=True):
+                    self.assertEqual(bare._ask(said)["subtasks"][0]["task"], expected, (agent, past))
+            finally:
+                local_helper.talking.reset(token)
+        token = local_helper.talking.set((("abra a calculadora", "DESKTOP"),))
+        try:
+            with patch.object(local_helper, "_decide", side_effect=ValueError("sem JSON")):
+                self.assertEqual(local_helper.whole(said, "ollama:teste"), said)
+        finally:
+            local_helper.talking.reset(token)
 
 
 if __name__ == "__main__":

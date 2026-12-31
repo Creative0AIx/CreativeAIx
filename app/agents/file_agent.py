@@ -121,7 +121,8 @@ NO_FILE_OPERATION = ("Não há uma operação de arquivos para isso. O agente de
 
 def _detect_operation(task: str) -> Optional[str]:
     """Detecta tipo de operacao na task. Retorna None se ambigua."""
-    t = task.lower()
+    from core.paths import without_paths
+    t = without_paths(task).lower()
     best, best_score = None, 0
     for op, meta in OPERATIONS.items():
         score = sum(1 for kw in meta["keywords"] if kw in t)

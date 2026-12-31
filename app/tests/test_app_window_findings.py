@@ -353,8 +353,8 @@ class CodeFix(Folder):
         from core.work_loop import WorkLoop
         loop = WorkLoop(Mock(), said, model="ollama:qwen3.5:4b")
         with patch("core.chat_tools.DENIED_DIRS", set()):   # a pasta temporária do Windows fica em AppData
-            self.assertEqual(loop._writable(str(path)), "")
-            self.assertIn("fora do pedido", loop._writable(str(self.root / "outro.py")))
+            self.assertEqual(loop._denied("write_file", {"path": str(path)}), "")
+            self.assertIn("fora do pedido", loop._denied("write_file", {"path": str(self.root / "outro.py")}))
 
 
 class LocalReadingFits(unittest.TestCase):

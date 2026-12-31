@@ -21,8 +21,6 @@ from pathlib import Path
 
 from core import undo_files
 
-ACTIONS = ("append_text", "append_rows", "zip_files", "unzip_file", "find_duplicates", "organize_folder",
-           "replace_text", "set_cell", "sum_table")
 APPENDABLE = (".txt", ".md", ".csv", ".log")
 MAX_BYTES = 1024 ** 3
 MAX_FILES = 5000

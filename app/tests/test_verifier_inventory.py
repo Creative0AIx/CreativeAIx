@@ -6,6 +6,7 @@ import unittest
 from core.conventional_resume import READ_ONLY
 from core.effect_observation import EffectObserver
 from core.headless import HEADLESS_ACTIONS
+from core.tool_registry import by_file_tools, fields
 from core.verification import classify
 
 APP = Path(__file__).resolve().parents[1]
@@ -29,9 +30,9 @@ OBSERVER_VERIFIED = {'replace_document_literal'}
 def actions_and_verified():
     source = (APP / 'core' / 'automation.py').read_text(encoding='utf-8')
     start = source.index('MAP = {')
-    actions = set(re.findall(r"['\"]([a-z_]+)['\"]\s*:", source[start:source.index('\n        }', start)]))
+    actions = set(re.findall(r"['\"]([a-z_]+)['\"]\s*:", source[start:source.index('\n        }', start)])) | set(fields())
     verifier = (APP / 'core' / 'verification.py').read_text(encoding='utf-8')
-    verified = set(re.findall(r"action == ['\"]([a-z_]+)", verifier))
+    verified = set(re.findall(r"action == ['\"]([a-z_]+)", verifier)) | by_file_tools()
     for group in re.findall(r"action in \(([^)]*)\)", verifier):
         verified |= set(re.findall(r"['\"]([a-z_]+)['\"]", group))
     return actions, verified

@@ -6,13 +6,16 @@ ações propostas pelo modelo. Limites de tempo/volume produzem cobertura parcia
 from __future__ import annotations
 
 import base64
+import contextvars
 from datetime import datetime, timezone
 from dataclasses import dataclass
 import hashlib
 import ipaddress
 import json
+import queue
 import re
 import socket
+import threading
 import time
 from urllib.parse import parse_qs, quote_plus, urlsplit
 
@@ -666,6 +669,34 @@ def coverage_report(documents, *, visual_enabled=True, visuals_requested=True):
     return "\n".join(lines)
 
 
+def _collect(factory, work, *, stop, progress, **options):
+    """`work(leitor)` numa thread só do leitor, e a resposta sai antes de o navegador fechar: medido nesta máquina,
+    fechar leva de 0,5 a 20 s, e a pessoa esperava isso em toda pesquisa. Avisos e cancelamento ficam na thread de
+    quem pediu (é ela que sabe de qual pedido se trata)."""
+    box, halted = queue.SimpleQueue(), threading.Event()
+
+    def live():
+        try:
+            with factory(should_stop=halted.is_set, on_progress=lambda text: box.put(("aviso", text)), **options) as reader:
+                box.put(("pronto", work(reader)))
+        except BaseException as error:
+            box.put(("erro", error))                          # depois do "pronto" ninguém mais lê: era só o fechamento
+    threading.Thread(target=contextvars.copy_context().run, args=(live,), daemon=True, name="leitor-web").start()
+    while True:
+        if stop():
+            halted.set()
+            raise ReadStopped("Pesquisa cancelada.")
+        try:
+            kind, value = box.get(timeout=0.2)
+        except queue.Empty:
+            continue
+        if kind == "pronto":
+            return value
+        if kind == "erro":
+            raise value
+        progress(value)
+
+
 def run_research(request, *, urls=(), query="", should_stop=None, on_progress=None, reader_factory=None, infer=None):
     """Uma execução completa. Texto/imagens de fontes públicas ficam separados de arquivos privados da conversa."""
     from core.config import get_config
@@ -694,7 +725,8 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
         raise ValueError("A etapa de pesquisa está sem consulta ou links de origem.")
     wants_visuals = needs_visuals(request)
     documents, failures = [], []
-    with (reader_factory or PublicWebReader)(limits=limits, should_stop=stop, on_progress=progress) as reader:
+
+    def gather(reader):
         targets = [{"url": url} for url in urls]
         if query:
             domain = source_domain(query)
@@ -711,8 +743,6 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
                     reasons.append(f"{attempt['engine']} ({reason})")
                 raise ValueError("Nenhuma fonte foi verificada. " + ", ".join(reasons))
         for target in targets[:limits.pages]:
-            if stop():
-                raise ReadStopped("Pesquisa cancelada.")
             try:
                 source_id = f"P{len(documents)+1}"
                 # "auto": sem pedido visual, o leitor só captura onde quase não há texto, na mesma abertura.
@@ -724,17 +754,17 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
                 if query and not topical(query, doc["title"] + " " + doc["text"][:16000]):
                     failures.append({"url": target["url"], "reason": "Página sem correspondência com o tema."})
                     continue
-                from core.research_proof import remember
-                remember(doc)
                 documents.append(doc)
             except ReadStopped:
-                if stop():
-                    raise
                 failures.append({"url": target["url"], "reason": "Prazo de coleta atingido."})
                 break
             except Exception as error:
                 # Há erros sem texto (ex.: TimeoutError()): o tipo é o que sobra para a pessoa entender
                 failures.append({"url": target["url"], "reason": str(error)[:240] or type(error).__name__})
+    _collect(reader_factory or PublicWebReader, gather, stop=stop, progress=progress, limits=limits)
+    from core.research_proof import remember
+    for doc in documents:
+        remember(doc)
     if not documents:
         raise ValueError("Não consegui ler as páginas de origem: " + "; ".join(f["reason"] for f in failures))
     count = re.search(r"\b(\d{1,3}|dois|duas|três|tres|quatro|cinco)\s+(?:links|fontes|páginas|paginas|referências)\b", request, re.I)
@@ -766,6 +796,47 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
                         "requested_urls": list(urls), "visuals_requested": wants_visuals,
                         "editorial": {d["id"]: d["editorial"] for d in documents},
                         **({"response_check": response_check} if response_check else {})}}
+
+
+PASSAGE_LIMITS = ReadLimits(pages=4, scrolls=2, chars=60000, views=0, seconds=45, details=False)
+
+
+def find_passages(query, *, pages=2, chars=3600, should_stop=None, on_progress=None, reader_factory=None) -> list:
+    """Busca e abre as páginas sem chamar modelo nenhum: quem lê é o agente que pediu (core/work_loop).
+    -> [{title, url, text}], só com os parágrafos que falam do assunto, na ordem da página."""
+    def gather(reader):
+        found = []
+        for target in reader.search(query):
+            if len(found) == pages:
+                break
+            try:
+                doc = reader.read(target["url"], source_id=f"P{len(found) + 1}", visuals=False)
+            except ReadStopped:
+                break                                            # acabou o prazo: vale o que já foi lido
+            except Exception:
+                continue                                         # esta não abriu; a próxima pode abrir
+            if topical(query, doc["title"] + " " + doc["text"][:16000]):
+                found.append({"title": doc["title"], "url": doc["url"], "text": best_paragraphs(doc["text"], query, chars)})
+        return found
+    return _collect(reader_factory or PublicWebReader, gather, stop=should_stop or (lambda: False),
+                    progress=on_progress or (lambda _: None), limits=PASSAGE_LIMITS, allow_server_search=False)
+
+
+def best_paragraphs(text, query, room):
+    """Os parágrafos com mais palavras do assunto, até caber, na ordem em que estão na página."""
+    terms = topic_terms(query)
+    rows = [p.strip() for p in text.split("\n") if p.strip()]
+
+    def worth(row):
+        # Menu e rodapé são palavras soltas; número e frase inteira é o que responde
+        return len(terms & topic_terms(row)) * 2 + min(len(row), 400) / 200 + bool(re.search(r"\d", row))
+    chosen, size = set(), 0
+    for index in sorted(range(len(rows)), key=lambda i: (-worth(rows[i]), i)):
+        if size + len(rows[index]) > room:
+            continue
+        chosen.add(index)
+        size += len(rows[index]) + 1
+    return "\n".join(rows[i] for i in sorted(chosen))
 
 
 def remember_sources(session, sources):

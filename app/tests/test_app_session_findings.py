@@ -242,7 +242,7 @@ class QuestionNeverActs(unittest.TestCase):
                 ("tem como organizar fotos por data?", "FILE", False, ""),   # o agente de arquivos movia
                 ("abre o paint", "DESKTOP", True, "DESKTOP")):
             with patch.dict(local_helper._chosen_agents, {(model, said, local_helper.talking.get()): chosen}), \
-                    patch.dict(local_helper._ordered, {(model, said): order}):
+                    patch.dict(local_helper._ordered, {(model, said, local_helper.talking.get()): order}):
                 self.assertEqual(local_helper.local_agent(said, model=model), expected, said)
 
     def test_without_an_answer_from_the_model_nothing_changes(self):

@@ -45,6 +45,17 @@ PYTHON_EXT = {".py", ".pyw", ".pyz", ".pyzw"}
 OPEN_REFUSED_EXT = EXECUTABLE_EXT | PYTHON_EXT
 
 
+_CITED_PATH = re.compile(r'"(?:[A-Za-z]:|~|%\w+%)[\\/][^"\r\n]*"'                        # entre aspas, com espaços
+                         r'|[A-Za-z]:[\\/](?:[^\\/":\r\n]*[\\/])*[^\s"\\/]*'          # solto: espaço só antes de outra barra
+                         r'|[\w.-]+(?:[\\/][\w.-]+)+')
+
+
+def without_paths(text: str) -> str:
+    """O pedido sem os caminhos citados; de cada um fica só a extensão. O nome de uma pasta não é ordem: "copia",
+    "verificacao" e "zips" já foram lidos como copiar, verificar e compactar."""
+    return _CITED_PATH.sub(lambda m: f" {os.path.splitext(m[0].strip(chr(34)))[1]} ", text or "")
+
+
 def launch_extension(path: str) -> str:
     """Extensão que o Windows usa ao abrir o arquivo. O Win32 descarta ponto/espaço final e "::$DATA":
     "programa.exe." tinha extensão "." para o Python, passava pela lista e o sistema executava o .exe."""

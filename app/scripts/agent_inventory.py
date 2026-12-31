@@ -30,9 +30,9 @@ WITHOUT_TOOLS = {
 
 
 def verified_actions() -> set[str]:
-    from core import verification
+    from core import tool_registry, verification
     source = inspect.getsource(verification.independent_check)
-    found = set(re.findall(r"action == ['\"](\w+)['\"]", source))
+    found = set(re.findall(r"action == ['\"](\w+)['\"]", source)) | tool_registry.by_file_tools()
     for group in re.findall(r"action in \(([^)]*)\)", source):
         found |= set(re.findall(r"['\"](\w+)['\"]", group))
     return found

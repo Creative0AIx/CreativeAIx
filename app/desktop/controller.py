@@ -22,6 +22,7 @@ import traceback
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from core import tool_registry
 from desktop.event_bus import bus
 from desktop import history_store
 from desktop.controller_aside import AsideMixin
@@ -38,11 +39,9 @@ from desktop.controller_telemetry import TelemetryMixin
 NO_SCREENSHOT = {
     "wait", "hotkey", "type_text", "app_type", "app_search", "focus_window",
     "vision_click", "vision_type", "uia_click", "uia_type", "run_python",
-    "run_command", "write_file", "create_folder", "create_text_file", "read_file", "list_files",
-    "move_file", "copy_file", "delete_file", "find_files", "pip_install",
-    "excel_write", "wait_for_window", "wait_for_element", "browser_read", "open_path", "browser_task", "app_task", "work_task", "edit_project",
-    "revert_project", "blank_document", "append_text", "append_rows", "zip_files", "unzip_file",
-    "find_duplicates", "organize_folder", "replace_text", "set_cell", "sum_table",
+    "run_command", "write_file", "pip_install",
+    "excel_write", "wait_for_window", "wait_for_element", "browser_read", "browser_task", "app_task", "work_task", "edit_project",
+    "revert_project", "blank_document", *tool_registry.fields(),
 }
 # So cliques repetem sozinhos. Digitar de novo depois de uma falha que ja digitou parte do texto duplicaria o
 # texto (a conferencia pode falhar com o texto ja no campo); vision_type ja tenta achar o campo duas vezes.
@@ -571,6 +570,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
 
     def _arm_engine(self, run, agent_name, said, task_id, ledger, from_voice, dry_run, document_parent, current_step):
         """Executor deste nó: parada, escopo do efeito, confirmação e rastro de progresso no registro."""
+        from core.agent_profiles import allowed_tools, prompt_block
         engine = self.engine
         # Acoes longas (piloto do navegador) param no Esc e narram cada turno
         engine.should_stop = run.interrupted
@@ -579,6 +579,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
         engine.effect_scope = task_id      # cada efeito no maximo uma vez nesta tarefa
         engine.effect_session = self.session.id
         engine.conversation = self.session.work_messages()
+        engine.agent_note = prompt_block(getattr(self.session, "agent_id", ""), budget=1400)
+        engine.agent_tools = allowed_tools(getattr(self.session, "agent_id", ""))
         engine.document_tabs = {v["hwnd"]: v["tab_identity"] for v in self.session.apps.values()
                                 if isinstance(v, dict) and v.get("hwnd") and v.get("tab_identity")}
         engine.document_parent = document_parent
@@ -741,10 +743,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
             self._emit("execution_finished", {"run_id": self._tls.run_id, "success": False, "status": "failed"})
         finally:
             bind_cancel(None)
-            # O escopo de arquivos da conversa vale so para este pedido (a thread pode ser reaproveitada)
+            # O escopo de arquivos e a conversa valem so para este pedido (a thread pode ser reaproveitada)
             from core.file_contracts import AGENT_ROOTS, CONVERSATION_ROOTS
+            from core.local_helper import talking
             CONVERSATION_ROOTS.set(())
             AGENT_ROOTS.set(None)
+            talking.set(())
             chain, self._tls.chain = getattr(self._tls, "chain", None), None
             with self._lock:
                 if self._is_current():

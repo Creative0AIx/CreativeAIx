@@ -3,27 +3,11 @@ import contextvars
 import os
 import re
 
-FIELDS = {'open_path': ('path',), 'list_files': ('path',), 'find_files': ('path', 'pattern'), 'read_file': ('path',),
-          'create_folder': ('path',), 'create_empty_file': ('path',), 'create_text_file': ('path', 'content'),
-          'copy_file': ('source', 'destination'),
-          'move_file': ('source', 'destination'), 'delete_file': ('path',),
-          'append_text': ('path', 'content'), 'append_rows': ('path', 'content'),
-          'replace_text': ('path', 'find', 'replace'), 'set_cell': ('path', 'row', 'column', 'value'),
-          'sum_table': ('path', 'column'),
-          'zip_files': ('source', 'destination'), 'unzip_file': ('source', 'destination'),
-          'find_duplicates': ('path',), 'organize_folder': ('path',)}
+from core import tool_registry
 
-# Parâmetros que são texto, não caminho
-_LITERAL = frozenset({'content', 'find', 'replace', 'row', 'column', 'value'})
-
-# Só formatos que não executam: o agente de arquivos nunca grava script
-TEXT_EXTENSIONS = ('.txt', '.md', '.csv', '.json', '.log')
-# (ação, parâmetro) -> formatos aceitos
-_FORMATS = {('create_text_file', 'path'): TEXT_EXTENSIONS, ('append_text', 'path'): ('.txt', '.md', '.csv', '.log'),
-            ('replace_text', 'path'): TEXT_EXTENSIONS, ('set_cell', 'path'): ('.xlsx', '.csv'),
-            ('sum_table', 'path'): ('.xlsx', '.csv'),
-            ('append_rows', 'path'): ('.xlsx', '.csv'), ('zip_files', 'destination'): ('.zip',),
-            ('unzip_file', 'source'): ('.zip',)}
+FIELDS = tool_registry.fields()
+_LITERAL = tool_registry.literals()                                # parâmetros que são texto, não caminho
+_FORMATS = tool_registry.formats()                                 # (ação, parâmetro) -> formatos aceitos
 
 # Pastas que a conversa ja liberou (o Controller define por execucao, na thread dela). "abra o relatorio para
 # mim" nao cita caminho: sem isto o agente de Arquivos recusava ("nao vou inferir um escopo") o arquivo que o
@@ -42,6 +26,19 @@ def _within(path: str, roots) -> bool:
         except ValueError:
             continue
     return False
+
+
+def _real(path) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def outside_agent(path: str) -> str:
+    """'' quando cabe nas pastas que a pessoa escolheu para o agente desta conversa. Fora delas ele não lê nem muda
+    nada, mesmo que o pedido cite o lugar."""
+    allowed = AGENT_ROOTS.get()
+    if allowed is None or _within(_real(path), [_real(r) for r in allowed]):
+        return ''
+    return f"fora das pastas autorizadas deste agente: {path}. Ele só trabalha em: {'; '.join(allowed) or 'nenhuma'}"
 
 
 def conversation_roots(session) -> list:
@@ -79,13 +76,13 @@ def _cited_root(task, cited):
     O corte vale para qualquer palavra minúscula ("em C:\\x\\casa uma pasta Cliente"), se nada ao lado tem nome maior:
     aqui se decide só o escopo, e cada passo ainda precisa cair dentro dele. Com o corte estrito, a frase inteira virava
     o escopo: o arquivo citado ficava "fora do pedido", ou nascia uma pasta com a frase como nome."""
-    from core.paths import existing_prefix, is_network_path, resolve_path
+    from core.paths import existing_prefix, is_network_path, resolve_path, without_paths
     if is_network_path(cited):
         return cited
     found = existing_prefix(cited, reading=True)
     if not found or os.path.isdir(found) and os.path.normcase(found) == os.path.normcase(resolve_path(cited)):
         return cited
-    return os.path.dirname(found) if os.path.isfile(found) and _TRANSFER_VERB.search(task) else found
+    return os.path.dirname(found) if os.path.isfile(found) and _TRANSFER_VERB.search(without_paths(task)) else found
 
 
 _DRIVE_START = re.compile(r'(?<![A-Za-z0-9])[A-Za-z]:[\\/]')
@@ -207,9 +204,8 @@ def validate(steps, roots, allow_delete=False):
             path = os.path.normcase(os.path.realpath(os.path.expanduser(os.path.expandvars(value))))
             if not whole and not _within(path, roots) and not _beside_source(action, key, path, params):
                 return f'Caminho fora do escopo do pedido: {value}'
-            allowed = AGENT_ROOTS.get()
-            if allowed is not None and not _within(path, [os.path.normcase(os.path.realpath(r)) for r in allowed]):
-                return f'Fora das pastas autorizadas deste agente: {value}'
+            if outside_agent(path):
+                return outside_agent(path)
             # Apagar o arquivo que a pessoa citou é o próprio pedido; uma pasta citada inteira, não
             if not whole and path in roots and (action == 'move_file' or action == 'delete_file' and not os.path.isfile(path)):
                 return _WHOLE
@@ -229,6 +225,70 @@ def validate(steps, roots, allow_delete=False):
             reason = unsplit_row(os.path.expanduser(os.path.expandvars(params['path'])), params['content'])
             if reason:
                 return reason
+    return ''
+
+
+# ── o que só o laço faz (core/work_loop): gravar texto ou código e rodar um programa na cópia isolada ──────────────
+_RUNS_ALONE = ('.exe', '.dll', '.bat', '.cmd', '.ps1', '.vbs', '.lnk', '.scr', '.msi', '.reg')
+
+
+def protected(path: str) -> str:
+    """Windows, credenciais e perfis de programas: nem lidos nem mudados, mesmo citados."""
+    from pathlib import Path
+    from core.chat_tools import DENIED_DIRS, _inside, _windows_dir
+    real, windows = Path(os.path.realpath(path)), _windows_dir()
+    inside = windows and _inside(real, windows) or any(part.lower() in DENIED_DIRS for part in real.parts)
+    return f"pasta protegida, não mexo nela: {path}" if inside else ""
+
+
+def reading_roots(roots) -> list:
+    """Onde o laço lê: o pedido e, num arquivo citado, a pasta dele (o programa importa os vizinhos); só na parte que
+    cabe nas pastas do agente."""
+    folders = [r if os.path.isdir(r) else os.path.dirname(r) for r in roots]
+    allowed = AGENT_ROOTS.get()
+    if allowed is not None:
+        real = [_real(f) for f in folders]
+        folders = [f for f in folders if not outside_agent(f)] + [a for a in allowed if _within(_real(a), real)]
+    return [f for f in folders if os.path.isdir(f)]
+
+
+def written_out(real: str, task: str) -> bool:
+    """Caminho que ainda não existe e que a pessoa escreveu por extenso no pedido ("copia para C:/x/novo")."""
+    said = os.path.normcase(task.replace("/", os.sep))
+    return not os.path.lexists(real) and bool(re.search(re.escape(real) + r"(?![\w\\-]|\.\w)", said))
+
+
+def named(path: str, said: str) -> bool:
+    """A pessoa disse o nome deste arquivo ou pasta? O nome inteiro: "11.txt" não é o 1.txt."""
+    name = re.escape(os.path.basename(path.rstrip("\\/")).casefold())
+    return bool(re.search(rf"(?<![\w.-]){name}(?![\w-]|\.\w)", said.casefold()))
+
+
+def _beside_cited(real: str, roots, task: str) -> bool:
+    """Arquivo NOVO na pasta de um arquivo citado ("lê notas.csv e salva em medias.csv"). O vizinho que já existe
+    só muda se a pessoa escreveu o nome dele."""
+    if written_out(real, task):
+        return True
+    folders = {os.path.dirname(_real(r)) for r in roots if os.path.isfile(r)}
+    return os.path.dirname(real) in folders and (
+        not os.path.lexists(real) or named(real, task))
+
+
+def validate_work(action: str, path: str, roots, task: str) -> str:
+    """write_file = texto ou código escrito pelo modelo; save_result = arquivo que um programa gerou; run_code = rodar
+    um programa nesta pasta. '' = pode."""
+    if outside_agent(path):
+        return outside_agent(path)
+    real = _real(path)
+    if action == 'run_code':
+        return '' if _within(real, [_real(r) for r in reading_roots(roots)]) else f"fora do pedido: {path}"
+    if not _within(real, [_real(r) for r in roots]) and not _beside_cited(real, roots, task):
+        return f"fora do pedido: {path}. Pode mudar em: {', '.join(map(str, roots))}"
+    if action == 'save_result':
+        return "o Windows executa esse tipo de arquivo sozinho" if path.lower().endswith(_RUNS_ALONE) else ''
+    from core.project_versions import TEXT_EXT
+    if not path.lower().endswith((*TEXT_EXT, ".csv", ".log")):
+        return "escrever só grava texto e código; para planilha use as ferramentas de planilha ou python"
     return ''
 
 

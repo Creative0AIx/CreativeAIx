@@ -192,7 +192,7 @@ class FilePlan(Folder):
         client = Mock()
         client.converse.side_effect = lambda *a, **k: NS(content=answers.pop(0))
         with patch("core.chat_tools.DENIED_DIRS", set()):
-            done = WorkLoop(Mock(should_stop=lambda: False), f'compacte a pasta "{self.ws}"', client=client,
+            done = WorkLoop(Mock(should_stop=lambda: False, agent_tools=None), f'compacte a pasta "{self.ws}"', client=client,
                             model="ollama:qwen3.5:4b").run()
         self.assertFalse(done["success"])
         self.assertIn("Nada foi alterado", done["result"])

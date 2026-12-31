@@ -410,7 +410,16 @@ PROMPT_FALLBACK = (
     "O app recusa estes atalhos (win, win+r, win+x, win+s, win+q, ctrl+esc, ctrl+shift+esc): para abrir um programa "
     "use app_search.\n\n"
 
+    "Faca so o que a TAREFA pede: se ela manda abrir, abra e pare. Os exemplos mostram o formato, nao o que fazer.\n\n"
+
     "═══ EXEMPLOS (few-shot) ═══\n\n"
+
+    # Todo exemplo abria E fazia algo, e o modelo copiava a conta do exemplo num pedido que só abria
+    "Tarefa: 'abre o bloco de notas'\n"
+    '{"steps":['
+    '{"step":1,"action":"app_search","params":{"name":"Bloco de Notas"},"description":"Abrir"},'
+    '{"step":2,"action":"wait","params":{"seconds":3},"description":"Aguardar"}'
+    ']}\n\n'
 
     "Tarefa: 'abra o paint e selecione a ferramenta circulo'\n"
     '{"steps":['

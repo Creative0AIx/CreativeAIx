@@ -203,9 +203,10 @@ class ResourcesModelAndSharing(Store):
             return {"success": True}
 
         with patch("core.session.Session", owned):
-            ControllerIntegration("run_task").run_task([{"success": True}], TaskLedger(self.root / "ledger"),
-                                                       domain="FILE", execute_step=step)
+            ran = ControllerIntegration("run_task").run_task([{"success": True}], TaskLedger(self.root / "ledger"),
+                                                             domain="FILE", execute_step=step)
         self.assertEqual(seen, [(inside,)])
+        self.assertIn(agent["name"], ran.engine.agent_note)        # quem ele é também chega ao laço (core/work_loop)
         self.assertIsNone(AGENT_ROOTS.get())
 
     def test_folder_that_disappears_blocks_instead_of_opening_everything(self):

@@ -736,10 +736,12 @@ class Maestro:
         from core.ai_client import local_brain
         if local_brain():
             # O modelo local só escolhe o agente; quem planeja os passos é o agente, com o pedido como foi dito
-            from core.local_helper import local_agent
+            from core.local_helper import local_agent, whole
             agent = local_agent(task)
             if not agent:
                 return {"error": True, "subtasks": [], "message": "Não entendi o que executar"}
+            if agent not in ("FILE", "CODE"):                     # estes dois trabalham com a conversa na mão
+                task = whole(task)
             print("[Maestro] 1 subtask(s), agente escolhido pelo modelo local")
             return {"analysis": "Agente escolhido pelo modelo local",
                     "subtasks": [{"agent": agent, "task": task, "original_task": task, "params": {}}]}
