@@ -163,7 +163,7 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
               </div>
             ) : (
             <div className="mb-3.5 flex flex-col items-center gap-2">
-              <AgentAvatar agent="MAESTRO" size={hero} interactive frameless label={`Agente ${getAgentDisplayName("MAESTRO")}, coordenador`} />
+              <AgentAvatar agent="MAESTRO" size={hero} frameless label={`Agente ${getAgentDisplayName("MAESTRO")}, coordenador`} />
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <AgentStatus state="available" label={`${getAgentDisplayName("MAESTRO")} · coordenação automática`} />
                 <button
@@ -295,7 +295,7 @@ function Assistant({
       {showHeader && owner ? (
         <ProfileAvatar icon={owner.icon} color={owner.color} size={40} />
       ) : showHeader ? (
-        <AgentAvatar agent="MAESTRO" size={40} decorative interactive className="mt-0.5" />
+        <AgentAvatar agent="MAESTRO" size={40} decorative className="mt-0.5" />
       ) : (
         <span className="w-10 shrink-0" aria-hidden="true" />
       )}

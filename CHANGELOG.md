@@ -16,10 +16,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Mascotes: originais do app ou montados peça por peça
 
-- Para montar: sete silhuetas, acabamentos de vinil (liso, listras, xadrez, tie-dye), olhos simples que viram "^ ^" ao comemorar, chapéus, colares e objetos com um toque de surfe antigo e de rua.
-- A janela de personalizar e a de criar agente usam a mesma escolha: os originais ou a montagem, com a peça desenhada em cada opção, além de um botão para sortear. Os modelos prontos por tema saíram.
+- Os originais foram redesenhados em 3D a partir das artes de referência: metal acetinado, olhos maiores, óculos largos com rebites, sobrancelhas em relevo e a marca na bochecha.
+- Maestro (fedora com faixa azul e blocos), Código (gorro de tricô e tablet) e Web (cabelo, óculos de sol, prancha e água) têm peças novas. Entrou o Designer, de boina e mesa de desenho.
+- Arquivos, Dados, Desktop e Detetive seguem o mesmo rosto. Quem montou um mascote de cabeça redonda também o vê no novo estilo.
+- Para montar: três formatos (Original, Seixo e Longboard), acabamentos de vinil (liso, listras, xadrez, tie-dye), chapéus, colares e objetos com um toque de surfe antigo e de rua.
+- Todos os olhos têm o mesmo desenho. Escolhe-se a cor e, à parte, o olhar: Natural, Atento, Relaxado, Feliz ou Sério.
+- A janela de personalizar tem três áreas: Originais, Montar e Movimento. A cor do mascote fica só em Montar › Corpo, as listas longas vêm agrupadas e uma cor sem efeito aparece apagada em vez de sumir.
+- A janela mantém o tamanho e as opções não mudam de lugar ao escolher uma peça. A de criar agente usa a mesma escolha.
+- Trocar uma peça refaz só aquela peça, e o mascote atrás de uma janela aberta para de se mexer: as travadas ao clicar caíram cerca de 90% no roteiro medido no motor do app.
+- A escultura clássica e os modelos prontos por tema saíram; quem usava o Clássico volta ao mascote do próprio agente. As silhuetas e os olhos que saíram viram o mais parecido que ficou.
 - Movimento "Gelatina"; o mascote pula e sorri quando troca de visual.
-- A esfera saiu. Quem a usava fica com um mascote simples da mesma cor, mantendo nome e movimento. Os mascotes já salvos não mudam.
+- A esfera saiu. Quem a usava fica com um mascote simples da mesma cor, mantendo nome e movimento. As escolhas já salvas continuam valendo.
 
 ### Agentes: ferramentas novas e aprendizado mais honesto
 

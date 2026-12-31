@@ -63,7 +63,7 @@ export const AgentCard = memo(function AgentCard({
       aria-checked={role === "radio" ? selected : undefined}
       className={cn("cx-agent-card", className)}
     >
-      <AgentAvatar agent={info.id} size={avatarSize} decorative interactive />
+      <AgentAvatar agent={info.id} size={avatarSize} decorative />
       <span className="cx-agent-card__body">
         <span className="cx-agent-card__header">
           <span className="cx-agent-card__title">{displayName}</span>

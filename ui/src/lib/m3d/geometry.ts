@@ -10,35 +10,47 @@ export interface Mesh {
 
 /** Grade (u,v) -> ponto; normais calculadas pelos vizinhos, com a costura fechada quando as pontas coincidem. */
 export function surface(cols: number, rows: number, at: (u: number, v: number) => Vec3, flip = false): Mesh {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
+  const row = cols + 1, count = row * (rows + 1);
+  const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3), uvs = new Float32Array(count * 2);
+  const indices = new Uint32Array(cols * rows * 6);
   const eps = 1e-3;
+  let p3 = 0, p2 = 0, k = 0;
   for (let r = 0; r <= rows; r++) {
     for (let c = 0; c <= cols; c++) {
       const u = c / cols, v = r / rows;
-      const p = at(u, v);
-      positions.push(...p);
-      uvs.push(u, v);
+      positions.set(at(u, v), p3);
+      uvs[p2++] = u;
+      uvs[p2++] = v;
       // derivadas numéricas; nos polos (derivada nula) anda um pouco para dentro
       const vv = Math.min(1 - eps * 4, Math.max(eps * 4, v));
       const du = sub(at(u + eps, vv), at(u - eps, vv));
       const dv = sub(at(u, vv + eps), at(u, vv - eps));
       const n = normalize(cross(du, dv));
-      normals.push(...(flip ? mul(n, -1) : n));
+      normals.set(flip ? mul(n, -1) : n, p3);
+      p3 += 3;
     }
   }
-  const row = cols + 1;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const a = r * row + c, b = a + 1, d = a + row, e = d + 1;
-      if (flip) indices.push(a, d, b, b, d, e);
-      else indices.push(a, b, d, b, e, d);
+      indices.set(flip ? [a, d, b, b, d, e] : [a, b, d, b, e, d], k);
+      k += 6;
     }
   }
-  return { positions: new Float32Array(positions), normals: new Float32Array(normals), uvs: new Float32Array(uvs),
-    indices: new Uint32Array(indices) };
+  return { positions, normals, uvs, indices };
+}
+
+/** A grade anda linha por linha: o que só depende de `v` é calculado uma vez por linha (e pelas vizinhas da normal). */
+function perRow<T>(make: (v: number) => T): (v: number) => T {
+  const rows = new Map<number, T>();
+  return (v) => {
+    let found = rows.get(v);
+    if (found === undefined) {
+      if (rows.size >= 8) rows.clear();
+      rows.set(v, found = make(v));
+    }
+    return found;
+  };
 }
 
 export function merge(...meshes: Mesh[]): Mesh {
@@ -85,8 +97,7 @@ export function lathe(profile: ReadonlyArray<readonly [number, number]>, cols = 
     }, b[1] < a[1] || (b[1] === a[1] && b[0] > a[0]));
   if (opts.sharp) return merge(...profile.slice(1).map((b, i) => segment(profile[i]!, b)));
   const last = profile.length - 1;
-  return surface(cols, last * 4, (u, v) => {
-    const phi = p0 + (p1 - p0) * u;
+  const ring = perRow((v): readonly [number, number] => {
     const f = Math.min(last - 1e-9, Math.max(0, v * last));
     const i = Math.floor(f), t = f - i;
     // Catmull-Rom: a silhueta passa por todos os pontos sem quinas
@@ -94,8 +105,11 @@ export function lathe(profile: ReadonlyArray<readonly [number, number]>, cols = 
       [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]];
     const spline = (k: 0 | 1) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t
       + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t ** 3);
-    const r = spline(0);
-    return warp([r * Math.sin(phi), spline(1), r * Math.cos(phi) * (opts.squashZ ?? 1)]);
+    return [spline(0), spline(1)];
+  });
+  return surface(cols, last * 4, (u, v) => {
+    const phi = p0 + (p1 - p0) * u, [r, y] = ring(v);
+    return warp([r * Math.sin(phi), y, r * Math.cos(phi) * (opts.squashZ ?? 1)]);
   }, profile[last]![1] < profile[0]![1]);
 }
 
@@ -120,13 +134,14 @@ export function tube(points: ReadonlyArray<Vec3>, radius: number | ((t: number) 
   const at = curve(points, opts.closed);
   const size = typeof radius === "number" ? () => radius : radius;
   const flat = opts.flat ?? 1;
-  return surface(opts.sides ?? 12, opts.seg ?? Math.max(24, points.length * 8), (u, v) => {
+  const ring = perRow((v) => {
     const t = opts.closed ? v : Math.min(1, Math.max(0, v));
-    const p = at(t);
     const tangent = normalize(sub(at(t + 1e-3), at(t - 1e-3)));
     const side = normalize(cross(tangent, Math.abs(tangent[2]) > 0.95 ? [0, 1, 0] : [0, 0, 1]));
-    const up = cross(side, tangent);
-    const a = u * Math.PI * 2, r = size(t);
+    return { p: at(t), side, up: cross(side, tangent), r: size(t) };
+  });
+  return surface(opts.sides ?? 12, opts.seg ?? Math.max(24, points.length * 8), (u, v) => {
+    const { p, side, up, r } = ring(v), a = u * Math.PI * 2;
     return add(p, add(mul(side, Math.cos(a) * r), mul(up, Math.sin(a) * r * flat)));
   });
 }
@@ -191,9 +206,39 @@ export function roundedRect(w: number, h: number, r: number, steps = 6): [number
       const a = (q + i / steps) * (Math.PI / 2);
       out.push([x + Math.cos(a) * r, y + Math.sin(a) * r]);
     }
+    // pontos também no lado reto: sem eles a curva que passa pelo contorno estufa nos cantos
+    const [nx, ny, nq] = corners[(q + 1) % 4]!, a = ((nq as number) * Math.PI) / 2;
+    const from = out[out.length - 1]!, to = [nx + Math.cos(a) * r, ny + Math.sin(a) * r];
+    for (const t of [0.05, 0.2, 0.5, 0.8, 0.95]) out.push([from[0] + (to[0]! - from[0]) * t, from[1] + (to[1]! - from[1]) * t]);
   }
   return out;
 }
 
 export const circle = (r: number, steps = 40): [number, number][] =>
   Array.from({ length: steps }, (_, i) => [Math.cos((i / steps) * Math.PI * 2) * r, Math.sin((i / steps) * Math.PI * 2) * r]);
+
+/** Contorno de estrela de cinco pontas. */
+export const star = (outer: number, inner: number): [number, number][] => Array.from({ length: 10 }, (_, i) => {
+  const a = Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? inner : outer;
+  return [Math.cos(a) * r, Math.sin(a) * r];
+});
+
+/** Curva fechada e macia pelos pontos de um contorno 2D. */
+export const loop = (points: ReadonlyArray<readonly [number, number]>, steps: number): [number, number][] => {
+  const at = curve(points.map(([x, y]) => [x, y, 0] as Vec3), true);
+  return Array.from({ length: steps }, (_, i) => at(i / steps).slice(0, 2) as [number, number]);
+};
+
+/** Moldura entre dois contornos com o mesmo número de pontos (o de dentro e o de fora), com bordas macias. */
+export function rim(inner: ReadonlyArray<readonly [number, number]>, outer: ReadonlyArray<readonly [number, number]>, depth: number,
+  bend: (x: number, y: number) => number): Mesh {
+  const [from, to] = [inner, outer].map((line) => curve(line.map(([x, y]) => [x, y, 0] as Vec3), true)) as
+    [(t: number) => Vec3, (t: number) => Vec3];
+  const ring = perRow((v) => [from(v), to(v)] as const);
+  return surface(20, 160, (u, v) => {
+    const [a, b] = ring(v), c = u * Math.PI * 2;
+    const across = 0.5 + 0.5 * Math.sign(Math.cos(c)) * Math.abs(Math.cos(c)) ** 0.7;
+    const x = a[0] + (b[0] - a[0]) * across, y = a[1] + (b[1] - a[1]) * across;
+    return [x, y, bend(x, y) + (depth / 2) * Math.sign(Math.sin(c)) * Math.abs(Math.sin(c)) ** 0.8];
+  });
+}

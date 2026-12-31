@@ -52,20 +52,7 @@
   --cx-agent-status-unavailable: #545f63;
 }
 
-.cx-agent-svg-defs {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
 .cx-agent-avatar {
-  --cx-eye-x: 0px;
-  --cx-eye-y: 0px;
-  --cx-eye-blink: 1;
-  --cx-tilt-x: 0deg;
-  --cx-tilt-y: 0deg;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -104,9 +91,7 @@
   -webkit-user-drag: none;
   transform:
     translate(var(--cx-opt-x, 0%), var(--cx-opt-y, 0%))
-    scale(var(--cx-opt-scale, 1))
-    rotateX(var(--cx-tilt-x, 0deg))
-    rotateY(var(--cx-tilt-y, 0deg));
+    scale(var(--cx-opt-scale, 1));
   transform-origin: center center;
   transform-style: preserve-3d;
   will-change: transform;
@@ -117,12 +102,6 @@
   object-position: center;
 }
 
-/* Mascote 3D: a inclinação é feita no próprio 3D; o CSS só anima o corpo inteiro */
-.cx-agent-avatar__rig--3d {
-  --cx-tilt-x: 0deg !important;
-  --cx-tilt-y: 0deg !important;
-}
-
 .cx-agent-avatar__canvas {
   display: block;
   width: 100%;
@@ -131,37 +110,11 @@
   pointer-events: none;
 }
 
-.cx-agent-avatar__layer {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  object-position: center;
-  user-select: none;
-  -webkit-user-drag: none;
-  pointer-events: none;
-}
-
-.cx-agent-avatar__layer--eyes {
-  transform: translate3d(var(--cx-eye-x, 0px), var(--cx-eye-y, 0px), 0) scaleY(var(--cx-eye-blink, 1));
-  transform-origin: var(--cx-eye-ox, 55%) var(--cx-eye-oy, 42%);
-  will-change: transform;
-}
-
 .cx-agent-grok-svg {
   display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
-}
-
-.cx-agent-grok-eyes {
-  transform: translate3d(calc(var(--cx-eye-x, 0px) * 1.15), calc(var(--cx-eye-y, 0px) * 1.15), 0)
-    scaleY(var(--cx-eye-blink, 1));
-  transform-origin: 51% 57%;
-  will-change: transform;
 }
 
 /* Animações contínuas do corpo conforme o modo escolhido pelo usuário */
@@ -536,9 +489,70 @@
   }
 }
 
-.cx-studio-section {
+.cx-picker {
+  /* contorno do que está escolhido: a cor do agente, puxada para a do texto para aparecer até no Carvão ou na Pérola */
+  --cx-pick: color-mix(in oklab, var(--cx-studio-hex, #2455d6) 68%, var(--text-primary));
   display: grid;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cx-picker__body {
+  display: grid;
+  align-content: start;
+  gap: 22px;
+  min-height: 340px;
+  padding: 2px 8px 6px 2px;
+}
+
+/* Janela de altura fixa: trocar de aba ou de peça nunca muda o tamanho dela. Só a lista de opções rola.
+   Empilhada (janela estreita) ou dentro de um formulário, quem rola é a janela. */
+@media (min-width: 760px) {
+  .cx-grok-studio--fixed .cx-studio-cols {
+    height: min(600px, calc(100vh - 236px));
+    align-items: stretch;
+  }
+  .cx-grok-studio--fixed .cx-studio-options {
+    display: flex;
+    min-height: 0;
+    padding-right: 0;
+  }
+  .cx-grok-studio--fixed .cx-picker {
+    flex: 1;
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .cx-grok-studio--fixed .cx-picker__body {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;       /* a barra aparecer ou sumir não empurra a grade */
+  }
+}
+
+/* a aba que não tem subgrupos ocupa também a linha deles */
+.cx-picker__body:nth-child(2) {
+  grid-row: 2 / -1;
+}
+
+/* Uma peça: título, o que está escolhido e as opções. Sem efeito agora, fica apagada no mesmo lugar. */
+.cx-part {
+  display: grid;
+  gap: 8px;
+}
+
+.cx-part__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.cx-part__head > :last-child:not(:first-child) {
+  font-size: 12px;
+}
+
+.cx-part[data-off] > :not(.cx-part__head) {
+  opacity: 0.38;
 }
 
 /* Palco: o mascote na frente de um pôr do sol de listras, como camiseta de surfe antiga, na cor do agente */
@@ -592,6 +606,19 @@
   padding: 4px;
 }
 
+/* a paleta de 30 cores em linhas cheias */
+.cx-grok-swatches--palette {
+  display: grid;
+  grid-template-columns: repeat(15, minmax(0, 1fr));
+  gap: 8px 0;
+}
+
+@media (max-width: 759px) {
+  .cx-grok-swatches--palette {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+}
+
 .cx-grok-swatch {
   position: relative;
   flex: none;
@@ -628,8 +655,30 @@
 /* Grades de mascotes e de peças: a miniatura é o botão, sem moldura; só a escolhida ganha contorno */
 .cx-mascot-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));      /* as listas de MascotBuilder têm até sete por grupo */
+  gap: 4px;
+}
+
+.cx-mascot-grid--shapes {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cx-mascot-grid__label {
+  grid-column: 1 / -1;
+  padding: 6px 2px 0;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.cx-mascot-grid__label:first-child {
+  padding-top: 0;
+}
+
+@media (max-width: 520px) {
+  .cx-mascot-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .cx-mascot-grid--big {
@@ -643,15 +692,15 @@
   align-content: start;
   gap: 3px;
   min-width: 0;
-  padding: 5px 4px 7px;
+  padding: 5px 3px 7px;
   border-radius: calc(14px * var(--r-scale, 1));
   color: var(--text-secondary);
   cursor: pointer;
   transition: background-color 150ms ease, box-shadow 150ms ease, color 150ms ease;
 }
 
-.cx-mascot-grid--big .cx-mascot-tile {
-  background: color-mix(in srgb, var(--cx-studio-hex, #2455d6) 8%, transparent);
+:is(.cx-mascot-grid--big, .cx-mascot-grid--shapes) .cx-mascot-tile {
+  background-color: color-mix(in srgb, var(--cx-studio-hex, #2455d6) 8%, transparent);
 }
 
 .cx-mascot-tile:hover {
@@ -661,7 +710,7 @@
 
 .cx-mascot-tile[aria-checked="true"] {
   background-color: color-mix(in srgb, var(--cx-studio-hex, #2455d6) 13%, transparent);
-  box-shadow: inset 0 0 0 1.5px var(--cx-studio-hex, #2455d6);
+  box-shadow: inset 0 0 0 1.5px var(--cx-pick);
   color: var(--text-primary);
 }
 
@@ -675,8 +724,12 @@
   transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.cx-mascot-grid--big .cx-mascot-tile__art {
+.cx-mascot-grid--shapes .cx-mascot-tile__art {
   max-width: 88px;
+}
+
+.cx-mascot-grid--big .cx-mascot-tile__art {
+  max-width: 120px;
 }
 
 .cx-mascot-tile:hover .cx-mascot-tile__art {
@@ -692,21 +745,6 @@
 
 .cx-mascot-thumb[data-shown] {
   opacity: 1;
-}
-
-/* olhos, óculos e boca pedem o rosto mais de perto */
-.cx-mascot-tile[data-zoom] .cx-mascot-tile__art {
-  border-radius: calc(13px * var(--r-scale, 1));
-}
-
-.cx-mascot-tile[data-zoom] .cx-mascot-thumb {
-  scale: 1.5;
-}
-
-/* a roupa fica embaixo: o recorte desce junto */
-.cx-mascot-tile[data-zoom="roupa"] .cx-mascot-thumb {
-  scale: 1.35;
-  translate: 0 -13%;
 }
 
 .cx-mascot-tile__label {
@@ -730,6 +768,7 @@
   padding: 4px 1px 8px;
   border-bottom: 2px solid transparent;
   font-size: 13px;
+  font-weight: 500;
   color: var(--text-secondary);
   transition: color 150ms ease, border-color 150ms ease;
 }
@@ -740,34 +779,53 @@
 }
 
 .cx-mascot-groups > button[aria-checked="true"] {
-  border-color: var(--cx-studio-hex, #2455d6);
-  font-weight: 600;
+  border-color: var(--cx-pick);
 }
 
-.cx-studio-chip {
-  padding: 6px 13px;
-  border-radius: 999px;
-  background: var(--chip, color-mix(in srgb, var(--text-primary) 6%, transparent));
-  font-size: 12.5px;
+/* Movimento: nome e o que ele faz, em duas colunas */
+.cx-studio-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.cx-studio-choice {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 11px 13px;
+  border-radius: calc(14px * var(--r-scale, 1));
+  background-color: color-mix(in srgb, var(--cx-studio-hex, #2455d6) 8%, transparent);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
   color: var(--text-secondary);
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
 }
 
-.cx-studio-chip:hover {
+.cx-studio-choice strong {
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text-primary);
 }
 
-.cx-studio-chip[aria-checked="true"] {
-  background: var(--text-primary);
-  color: var(--bg-surface);
+.cx-studio-choice:hover {
+  background-color: var(--cx-agent-hover-bg);
 }
 
-:is(.cx-mascot-tile, .cx-mascot-groups > button, .cx-studio-chip):focus-visible {
+.cx-studio-choice[aria-checked="true"] {
+  background-color: color-mix(in srgb, var(--cx-studio-hex, #2455d6) 13%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--cx-pick);
+}
+
+:is(.cx-mascot-tile, .cx-mascot-groups > button, .cx-studio-choice):focus-visible {
   outline: 2px solid var(--cx-agent-focus-ring);
   outline-offset: 2px;
 }
 
-/* Pausa total quando a janela está oculta; sem foco, param os enfeites (cada quadro redesenha a janela inteira) */
+/* Pausa total quando a janela está oculta; sem foco ou atrás de um diálogo, param os enfeites (cada quadro redesenha a
+   janela inteira, com o desfoque) */
+[data-aria-hidden="true"] :is(.cx-mascot-float, .cx-agent-avatar__rig, .cx-agent-avatar__img),
 :root[data-window-focus="false"] .cx-mascot-float,
 :root[data-window-focus="false"] .cx-agent-avatar__rig,
 :root[data-window-focus="false"] .cx-agent-avatar__img,

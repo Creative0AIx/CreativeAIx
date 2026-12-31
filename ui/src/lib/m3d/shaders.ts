@@ -1,4 +1,4 @@
-// Shaders dos mascotes. O rosto (olhos, pálpebras, sobrancelhas e boca) é desenhado na própria esfera:
+// Shaders dos mascotes. O rosto (olhos, pálpebras e boca) é desenhado na própria esfera:
 // fica nítido em qualquer tamanho e o olhar anima sem remontar nenhuma malha.
 
 export const VERTEX = `#version 300 es
@@ -33,12 +33,11 @@ in vec2 vUv;
 uniform vec3 uColor, uCamera, uIris;
 uniform float uMetal, uRough, uOpacity, uGlow, uOpen, uSmile, uTilt;
 uniform vec2 uGaze;
-uniform int uKind;            // 0 comum, 1 pele (com rosto), 2 lente, 3 feltro, 4 sombra, 5 textura, 6 cabelo, 7 tela, 8 acrílico, 9 vidro
-uniform int uBrows, uMouth, uTrait, uFinish;   // traço: 1 bochechas, 2 sardas, 3 cílios, 4 zinco, 5 curativo
+uniform int uKind;            // 0 comum, 1 pele (com rosto), 2 lente, 3 feltro, 4 sombra, 5 textura, 6 cabelo, 7 tela, 8 acrílico, 9 vidro, 10 tricô, 11 água
+uniform int uMouth, uTrait, uFinish;   // traço: 1 bochechas, 2 sardas, 3 cílios, 4 zinco, 5 curativo
                               // acabamento: 1 holográfico, 2 galáxia, 3 vinil, 4 listras, 5 xadrez, 6 tie-dye
-uniform int uEyes;            // 0 realistas; simples: 1 pílula, 2 ponto, 3 risonho, 4 maresia, 5 bravo
-uniform vec3 uInk, uSecond;   // cor dos olhos simples; segunda cor do vinil
-uniform float uEyeX;
+uniform vec3 uSecond;         // segunda cor do vinil
+uniform vec3 uEye;            // distância ao centro, altura e escala dos olhos
 uniform sampler2D uMap;
 uniform sampler2DShadow uShadow;
 out vec4 outColor;
@@ -99,64 +98,22 @@ float shadow() {
 // distância até a curva y = f(x) limitada a [a, b]
 float band(float d, float half_, float aa) { return smoothstep(half_ + aa, half_ - aa, d); }
 
-void brow(float ox, float qy, vec3 color, float aa, inout vec3 base, inout float rough, inout float metal) {
-  float shape = sat(1.0 - pow(ox / 0.265, 2.0));
-  float lift = uBrows == 2 ? 0.052 * shape : uBrows == 3 ? ox * 0.45 - 0.022 : uBrows == 4 ? 0.058 + 0.030 * shape : 0.012;
-  float bx = clamp(ox, -0.20, 0.19);
-  float by = 0.29 + (uBrows == 3 ? bx * 0.45 - 0.022 : lift);
-  float dist = length(vec2(ox - bx, qy - by));
-  float ink = band(dist, 0.014 + 0.012 * sat(1.0 - pow(bx / 0.2, 2.0)), aa);
-  base = mix(base, color, ink);
-  metal *= 1.0 - ink;
-  rough = mix(rough, 0.5, ink);
-}
-
-/** Olho simples: quanto do ponto está pintado. ox é positivo para fora do rosto. */
-float simpleEye(vec2 q, float ox, float aa) {
-  float open = clamp(uOpen, 0.0, 1.1);
-  float ax = clamp(q.x, -0.088, 0.088);
-  float arc = band(length(vec2(q.x - ax, q.y - 0.050 + 7.5 * ax * ax)), 0.030, aa);         // "^"
-  if (uEyes == 3) return arc;
-  bool dot_ = uEyes == 2;
-  float r = dot_ ? 0.076 : 0.064, tall = dot_ ? 0.076 : 0.140;
-  float ry = max(0.022, tall * open);                                // piscar achata até virar um risco
-  float round_ = min(r, ry);
-  vec2 p = vec2(q.x - q.y * 0.17, q.y);                              // levemente inclinado, como quem anda para a frente
-  vec2 d = vec2(abs(p.x) - (r - round_), abs(p.y) - (ry - round_));
-  float eye = smoothstep(aa, -aa, length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - round_);
-  if (uEyes == 4) {                                                  // pálpebra a meio, de fim de tarde
-    vec2 h = vec2(q.x / 0.100, (q.y - 0.030) / max(0.03, 0.105 * open));
-    eye = band(length(h), 1.0, aa / 0.1) * smoothstep(aa, -aa, q.y - 0.030);
-    eye = max(eye, band(length(vec2(q.x - clamp(q.x, -0.105, 0.105), q.y - 0.030)), 0.024, aa));
-  }
-  if (uEyes == 5) eye *= smoothstep(aa, -aa, q.y - 0.045 - 0.75 * ox);
-  return mix(eye, arc, smoothstep(0.35, 0.65, uSmile));
-}
-
 /** Desenha o rosto sobre a pele. Devolve a cor do olho e quanto do ponto é abertura do olho. */
 float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout vec3 emit, float aa) {
   if (p.z < 0.25) return 0.0;
   float eyeMask = 0.0;
   vec3 ink = vec3(0.006, 0.007, 0.009);
-  vec3 stroke = uEyes > 0 ? linear(uInk) : uFinish == 2 ? vec3(0.60, 0.56, 0.95) : ink;   // no corpo escuro, traço claro
-  if (uEyes > 0) {
-    for (int i = 0; i < 2; i++) {
-      float side = i == 0 ? -1.0 : 1.0;
-      vec2 q = p.xy - vec2(side * uEyeX + uGaze.x * 0.085, 0.082 + uGaze.y * 0.060);
-      eyeMask = max(eyeMask, simpleEye(q, q.x * side, aa));
-      if (uBrows > 0) brow(q.x * side, q.y - uGaze.y * 0.02 + 0.045, stroke, aa, base, rough, metal);
-    }
-    emit = uInk.r > 0.5 ? vec3(2.4) : stroke;
-  } else for (int i = 0; i < 2; i++) {
+  vec3 stroke = uFinish == 2 ? vec3(0.60, 0.56, 0.95) : ink;         // no corpo escuro, traço claro
+  aa /= uEye.z;
+  for (int i = 0; i < 2; i++) {
     float side = i == 0 ? -1.0 : 1.0;
-    vec2 c = vec2(side * 0.362, 0.078);
-    vec2 q = p.xy - c;
+    vec2 q = (p.xy - vec2(side * uEye.x, uEye.y)) / uEye.z;
     float ox = q.x * side;                        // positivo para fora do rosto
     float W = 0.265;
     float nx = ox / W;
     float shape = sat(1.0 - nx * nx);
     float open = clamp(uOpen, 0.0, 1.2);
-    float tilt = uTilt * ox * 0.55;
+    float tilt = uTilt * ox * 0.55 * smoothstep(1.0, 0.72, nx);      // some no canto de fora, senão a pálpebra corta reto
     float yu = 0.192 * open * pow(shape, 0.50) + tilt + 0.008;
     float yl = -0.146 * min(open, 1.0) * (1.0 - 0.5 * uSmile) * pow(shape, 0.72) + uSmile * 0.062 * shape - 0.004;
     float within = 1.0 - abs(nx);
@@ -197,14 +154,14 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
     }
 
     if (inside > 0.0) {
-      vec3 white = linear(vec3(0.945, 0.955, 0.975));
-      white *= 1.0 - 0.52 * exp(-max(yu - q.y, 0.0) / 0.040);          // sombra da pálpebra
-      white *= 1.0 - 0.24 * smoothstep(0.45, 1.0, abs(nx));
+      vec3 white = linear(vec3(0.905, 0.945, 0.985));
+      white *= 1.0 - 0.58 * exp(-max(yu - q.y, 0.0) / 0.045);          // sombra da pálpebra
+      white *= mix(vec3(1.0), vec3(0.42, 0.56, 0.72), smoothstep(0.35, 1.0, abs(nx)));       // a esfera do olho vira para o canto
       white *= 1.0 - 0.10 * exp(-max(q.y - yl, 0.0) / 0.020);
-      vec2 center = c + vec2(uGaze.x * 0.078, uGaze.y * 0.056 - 0.008);
-      vec2 r = p.xy - center;
+      vec2 look = vec2(uGaze.x * 0.078 - side * 0.060, uGaze.y * 0.056 - 0.006);      // as íris moram perto do nariz
+      vec2 r = q - look;
       float rr = length(r);
-      float R = 0.128;
+      float R = 0.130;
       float a = atan(r.y, r.x);
       float fibers = 0.80 + 0.40 * noise(vec3(a * 16.0, rr * 40.0, side));
       vec3 iris = uIris * mix(1.6, 0.50, smoothstep(0.036, R, rr)) * fibers + vec3(0.012);
@@ -214,70 +171,60 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
       iris = mix(iris, vec3(0.002), band(rr, 0.062, aa));                                     // pupila
       vec3 eye = mix(white, iris, band(rr, R, aa));
       eye *= 1.0 - 0.45 * exp(-max(yu - q.y, 0.0) / 0.028);
-      // reflexos: uma janela grande no alto e um ponto embaixo, presos à luz (andam menos que a íris)
-      vec2 k = p.xy - (center * 0.55 + c * 0.45) - vec2(-0.046, 0.054);
-      float win = smoothstep(aa * 2.0, -aa, max(abs(k.x + k.y * 0.25) - 0.026, abs(k.y) - 0.021) - 0.008);
-      vec2 k2 = p.xy - (center * 0.7 + c * 0.3) - vec2(0.040, -0.036);
-      float dot_ = band(length(k2), 0.012, aa);
+      // reflexos: uma luz grande e redonda no alto e um ponto embaixo, presos à luz (andam menos que a íris)
+      vec2 k = q - look * 0.75 - vec2(-0.052, 0.044);
+      float win = smoothstep(0.036, 0.024, length(k * vec2(1.0, 1.15)));
+      vec2 k2 = q - look * 0.8 - vec2(0.046, -0.040);
+      float dot_ = band(length(k2), 0.009, aa);
       float light = 0.80 + 0.28 * sat(dot(normalize(vec3(q / 0.34, 1.0)), KEY));
-      emit = mix(emit, eye * light * 0.86 + vec3(2.6) * win + vec3(0.9) * dot_, inside);
+      emit = mix(emit, eye * light * 0.90 + vec3(2.6) * win + vec3(0.9) * dot_, inside);
       eyeMask = max(eyeMask, inside);
     }
-
-    if (uBrows > 0) brow(ox, q.y, stroke * 1.6, aa, base, rough, metal);
   }
 
+  aa *= uEye.z;
+
   if (uMouth > 0) {
-    // no rosto simples a boca é menor e fica perto dos olhos
-    vec2 m = uEyes > 0 ? (p.xy - vec2(uGaze.x * 0.05, -0.205 + uGaze.y * 0.035)) / 0.62 : p.xy - vec2(0.0, -0.44);
-    if (uEyes > 0) aa /= 0.62;
+    vec2 m = p.xy - vec2(0.02, uMouth == 4 ? -0.285 : -0.255);
     float groove = 0.0, lip = 0.0, hollow = 0.0;
     if (uMouth <= 3) {
-      float a0 = uMouth == 2 ? -0.155 : -0.19, a1 = uMouth == 2 ? 0.205 : uMouth == 3 ? 0.14 : 0.19;
-      if (uMouth == 3) a0 = -0.14;
+      float a0 = uMouth == 2 ? -0.225 : uMouth == 3 ? -0.19 : -0.275, a1 = uMouth == 2 ? 0.275 : uMouth == 3 ? 0.19 : 0.275;
       float x = clamp(m.x, a0, a1);
-      float y = uMouth == 1 ? 1.55 * x * x - 0.034 : uMouth == 2 ? 1.05 * x * x + 0.15 * x - 0.024 : -0.006 + 0.10 * x * x;
+      float y = uMouth == 1 ? 1.45 * x * x - 0.046 : uMouth == 2 ? 1.42 * x * x + 0.06 * x - 0.036 : -0.006 + 0.10 * x * x;
       float t = sat(1.0 - pow((x - 0.5 * (a0 + a1)) / (0.5 * (a1 - a0)), 2.0));
-      float w = 0.005 + 0.012 * pow(t, 0.6);
-      if (uEyes > 0) w = 0.036;                      // traço de caneta, da mesma espessura dos olhos
+      float w = 0.004 + 0.015 * pow(t, 0.6);
       float dist = length(vec2(m.x - x, m.y - y));
       groove = band(dist, w, aa);
       lip = exp(-pow((m.y - y + w + 0.010) / 0.008, 2.0)) * smoothstep(0.03, 0.0, abs(m.x - x));
       base *= 1.0 - 0.22 * exp(-pow((m.y - y - w - 0.012) / 0.014, 2.0)) * smoothstep(0.03, 0.0, abs(m.x - x));
     } else if (uMouth == 4) {
-      float x = m.x / 0.175;
-      float top = 0.020 * x * x - 0.002, bottom = -0.140 * sat(1.0 - x * x) + 0.020 * x * x;
+      float x = m.x / 0.265;
+      float top = 0.105 * x * x - 0.020, bottom = -0.112 * sat(1.0 - x * x) + 0.105 * x * x;
       float d = min(top - m.y, m.y - bottom);
-      d = min(d, (1.0 - abs(x)) * 0.175);
+      d = min(d, (1.0 - abs(x)) * 0.265);
       hollow = smoothstep(-aa, aa, d);
       lip = exp(-pow((bottom - m.y - 0.010) / 0.009, 2.0)) * sat(1.0 - x * x);
-      float tongue = band(length(vec2(m.x / 1.55, m.y + 0.118)), 0.055, aa) * hollow;
+      float tongue = band(length(vec2((m.x - 0.01) / 1.9, m.y + 0.128)), 0.062, aa) * hollow;
       base = mix(base, vec3(0.022, 0.003, 0.005), hollow);
       base = mix(base, linear(vec3(0.86, 0.36, 0.44)), tongue);
       metal *= 1.0 - hollow;
       rough = mix(rough, 0.55, hollow);
     } else {
       float dist = abs(length(m + vec2(0.0, 0.01)) - 0.058);
-      groove = band(dist, uEyes > 0 ? 0.030 : 0.019, aa);
+      groove = band(dist, 0.019, aa);
       hollow = band(length(m + vec2(0.0, 0.01)), 0.050, aa);
       base = mix(base, vec3(0.020, 0.003, 0.005), hollow);
     }
-    if (uEyes > 0) {
-      eyeMask = max(eyeMask, groove);
-      aa *= 0.62;
-    } else {
-      base = mix(base, stroke, groove * 0.97);
-      metal *= 1.0 - groove;
-      base *= 1.0 + 0.50 * lip * (1.0 - groove);
-    }
+    base = mix(base, stroke, groove * 0.97);
+    metal *= 1.0 - groove;
+    base *= 1.0 + 0.50 * lip * (1.0 - groove);
   }
 
   if (uTrait == 1 || uTrait == 2) {
-    vec2 near = uEyes > 0 ? vec2(0.12, -0.12) : vec2(0.0);           // acompanham os olhos mais juntos
     for (int i = 0; i < 2; i++) {
       float side = i == 0 ? -1.0 : 1.0;
       if (uTrait == 1) {                             // bochechas coradas
-        vec2 d = (p.xy - vec2(side * (0.60 - near.x), -0.26 - near.y)) / vec2(0.17, 0.11);
+        vec2 d = (p.xy - vec2(side * 0.60, -0.26)) / vec2(0.17, 0.11);
         float blush = exp(-dot(d, d) * 1.8);
         base = mix(base, uFinish >= 3 ? mix(linear(uSecond), vec3(1.0, 0.72, 0.74), 0.55) : linear(vec3(1.0, 0.40, 0.50)), blush * 0.9);
         metal *= 1.0 - blush * 0.75;
@@ -287,7 +234,7 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
         for (int j = 0; j < 5; j++) {
           vec2 at = j == 0 ? vec2(0.48, -0.22) : j == 1 ? vec2(0.60, -0.20) : j == 2 ? vec2(0.55, -0.30)
                   : j == 3 ? vec2(0.67, -0.29) : vec2(0.42, -0.30);
-          spots = max(spots, band(length(p.xy - vec2(side * (at.x - near.x), at.y - near.y)), j > 2 ? 0.017 : 0.022, aa));
+          spots = max(spots, band(length(p.xy - vec2(side * at.x, at.y)), j > 2 ? 0.017 : 0.022, aa));
         }
         base = mix(base, linear(vec3(0.42, 0.20, 0.10)), spots * 0.9);
         metal *= 1.0 - spots;
@@ -295,10 +242,9 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
     }
   }
   if (uTrait == 4) {                                 // zinco de surfista: dois riscos de dedo em cada bochecha
-    float cheek = uEyes > 0 ? uEyeX + 0.20 : 0.60;
     for (int i = 0; i < 4; i++) {
       float side = i < 2 ? -1.0 : 1.0, row = float(i % 2);
-      vec2 d = p.xy - vec2(side * (cheek + 0.012 * row), -0.115 - 0.098 * row);
+      vec2 d = p.xy - vec2(side * (0.60 + 0.012 * row), -0.115 - 0.098 * row);
       d.y -= d.x * side * 0.22;
       d.x -= clamp(d.x, -0.088, 0.088);
       float smear = band(length(d), 0.031 + 0.007 * (noise(p * 26.0) - 0.5), aa);
@@ -308,7 +254,7 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
     }
   }
   if (uTrait == 5) {                                 // curativo atravessado, de quem caiu do skate
-    vec2 d = p.xy - vec2(uEyes > 0 ? uEyeX + 0.22 : 0.60, -0.15);
+    vec2 d = p.xy - vec2(0.60, -0.15);
     d = mat2(0.86, 0.51, -0.51, 0.86) * d;
     vec2 e = abs(d) - vec2(0.095, 0.010);
     float strip = band(length(max(e, 0.0)) + min(max(e.x, e.y), 0.0), 0.046, aa);
@@ -378,7 +324,7 @@ void main() {
   if (uKind == 1) {
     if (uFinish < 3) {                               // grão do metal acetinado
       float grain = noise(vLocal * 120.0) - 0.5;
-      base *= 1.0 + 0.11 * grain + 0.05 * (noise(vLocal * 9.0) - 0.5);
+      base *= 1.0 + 0.055 * grain + 0.05 * (noise(vLocal * 9.0) - 0.5);
       rough = sat(rough + 0.08 * grain);
     } else toy(vLocal, n, base, rough, aa);
     if (uFinish == 1) {                              // holográfico: a cor muda com o ângulo
@@ -397,14 +343,26 @@ void main() {
   }
   if (uKind == 5) base *= linear(texture(uMap, vUv).rgb);
   if (uKind == 3) {                                  // feltro: fibras e penugem na borda
-    vec3 g = vec3(noise(vPos * 70.0), noise(vPos * 70.0 + 9.1), noise(vPos * 70.0 + 23.7)) - 0.5;
-    n = normalize(n + g * 0.30);
-    base *= 0.80 + 0.42 * noise(vPos * 190.0) + 0.10 * (noise(vPos * 14.0) - 0.5);
+    vec3 g = vec3(noise(vPos * 120.0), noise(vPos * 120.0 + 9.1), noise(vPos * 120.0 + 23.7)) - 0.5;
+    n = normalize(n + g * 0.26);
+    base *= 0.82 + 0.36 * noise(vPos * 210.0);
+    rough = 0.95;
+  }
+  if (uKind == 10) {                                 // tricô: nervuras de pontos em V, com relevo de verdade na luz
+    float u = fract(vUv.x) - 0.5, column = 0.5 + 0.5 * cos(u * 6.28318);
+    float stitch = abs(fract(vUv.y + abs(u) * 0.9) - 0.5) * 2.0;
+    float fade = smoothstep(0.85, 0.25, max(fwidth(vUv.x), fwidth(vUv.y)));
+    float h = column * (0.80 + 0.20 * smoothstep(0.05, 0.6, stitch));
+    vec3 px = dFdx(vPos), py = dFdy(vPos), rx = cross(py, n), ry = cross(n, px);
+    float det = dot(px, rx);
+    n = normalize(abs(det) * n - sign(det) * (dFdx(h) * rx + dFdy(h) * ry) * 0.013 * fade * smoothstep(0.1, 0.6, dot(n, v)));
+    base *= mix(0.80, 0.38 + 0.95 * h, fade) * (0.86 + 0.30 * noise(vPos * 90.0));
     rough = 0.95;
   }
   if (uKind == 6) {                                  // fios ao longo de cada mecha
-    float strand = noise(vec3(vUv.x * 58.0, vUv.y * 3.0, 4.0)) * 0.65 + noise(vec3(vUv.x * 150.0, vUv.y * 5.0, 11.0)) * 0.35;
-    base *= 0.18 + 1.9 * strand * strand;
+    float strand = noise(vec3(vUv.x * 30.0, vUv.y * 2.0, 4.0)) * 0.70 + noise(vec3(vUv.x * 90.0, vUv.y * 4.0, 11.0)) * 0.30;
+    base *= 0.42 + 1.05 * strand;
+    base = mix(base, base * vec3(2.6, 2.1, 1.5), smoothstep(0.58, 0.86, strand) * (0.35 + 0.65 * smoothstep(0.2, 0.8, noise(vPos * 2.3 + 3.0))));      // reflexo dourado do sol
     rough = 0.26 + 0.34 * strand;
   }
 
@@ -428,13 +386,25 @@ void main() {
   color += fresnel * min(ggx, 14.0) * 0.30 * ndl * vis;
   // contraluz que separa a silhueta do fundo
   color += vec3(0.55, 0.62, 0.78) * pow(1.0 - nv, 3.0) * max(0.0, dot(n, normalize(vec3(0.65, 0.35, -0.68)))) * 0.55;
-  if (uKind == 3) color += base * pow(1.0 - nv, 2.2) * 0.75;
+  if (uKind == 3 || uKind == 10) color += base * pow(1.0 - nv, 2.2) * 0.45;
+  if (uKind == 1 && uFinish == 0 && uMetal > 0.5) {  // metal acetinado das artes: luz larga na testa e outra no meio do rosto, base escura e um filete de cada lado
+    float up = smoothstep(-0.95, 0.10, n.y);
+    vec3 satin = mix(vec3(0.20, 0.19, 0.18), vec3(0.36, 0.365, 0.385), up);
+    vec2 g = (n.xy - vec2(-0.03, 0.50)) / vec2(0.62, 0.34);
+    satin += vec3(1.75, 1.80, 1.90) * exp(-dot(g, g) * 1.7);
+    g = (n.xy - vec2(-0.14, -0.05)) / vec2(0.60, 0.34);
+    satin += vec3(0.98, 0.99, 1.05) * exp(-dot(g, g) * 1.7);
+    satin *= (1.0 - 0.24 * n.x) * mix(0.38, 1.0, smoothstep(0.02, 0.62, nv));
+    satin += vec3(1.10, 0.92, 0.74) * exp(-pow((n.x + 0.80) / 0.13, 2.0)) * smoothstep(-0.75, 0.05, n.y) * 0.62;
+    satin += vec3(1.10, 1.14, 1.24) * exp(-pow((n.x - 0.84) / 0.10, 2.0)) * smoothstep(-0.55, 0.30, n.y) * 0.60;
+    color = mix(color, base * satin * mix(0.50, 1.0, vis), 0.88);
+  }
   if (uKind == 6) {                                  // reflexo alongado do cabelo
     float sheen = pow(sat(1.0 - abs(dot(n, normalize(vec3(-0.2, 0.55, 0.8))) - 0.82) * 4.0), 3.0);
     color += vec3(0.16, 0.14, 0.12) * sheen * vis;
   }
   // sombra de contato: escurece onde o corpo chega perto do chão
-  color *= mix(0.55, 1.0, smoothstep(-1.18, -0.40, vPos.y));
+  color *= mix(0.55, 1.0, smoothstep(-1.18, uKind == 1 ? -0.70 : -0.40, vPos.y));
   color += base * uGlow;
   if (uKind == 1 && uFinish >= 3) {                 // a borda acende como borracha translúcida
     color += base * (0.16 + 0.55 * pow(1.0 - nv, 2.0)) + linear(uSecond) * 0.30 * pow(1.0 - nv, 3.0) * sat(0.4 - n.y);
@@ -447,26 +417,35 @@ void main() {
     float edge = pow(1.0 - nv, 3.0);
     vec3 shine = env(r, 0.03);
     // coordenadas da própria peça: o reflexo fica preso ao vidro quando a cabeça gira
-    vec2 side = vec2(vLocal.x < 0.0 ? vLocal.x + 0.372 : vLocal.x - 0.372, vLocal.y - 0.082);
-    // reflexo de janela: dois vidros no alto da lente
-    float sx = side.x - side.y * 0.30;
-    float pane = smoothstep(0.010, -0.006, max(abs(sx + 0.085) - 0.045, abs(side.y - 0.070) - 0.042))
-               + smoothstep(0.010, -0.006, max(abs(sx - 0.020) - 0.040, abs(side.y - 0.070) - 0.042));
+    vec2 side = vec2(vLocal.x < 0.0 ? vLocal.x + uEye.x : vLocal.x - uEye.x, vLocal.y - uEye.y);
+    // reflexo da luz: uma faixa diagonal no alto da lente; perto do aro o vidro azula
+    float sx = side.x + side.y * 0.75;
+    float pane = (smoothstep(0.020, -0.012, abs(sx + 0.060) - 0.055) + 0.6 * smoothstep(0.016, -0.010, abs(sx - 0.045) - 0.016))
+               * smoothstep(0.0, 0.15, side.y) * 0.6;
+    float near = smoothstep(0.55, 1.0, length(side / vec2(0.37, 0.21)));
     if (metal > 0.5) {                                // espelhada: pôr do sol refletido
-      float y = sat((side.y + 0.13) / 0.27);
+      float y = sat((side.y + 0.27) / 0.40);
       float cloud = noise(vec3(vLocal.x * 9.0, vLocal.y * 34.0, 2.0)) * 0.6 + noise(vec3(vLocal.x * 22.0, vLocal.y * 60.0, 7.0)) * 0.4;
-      vec3 low = base * 0.20, mid = base * 1.15;
-      vec3 high = mix(base, linear(vec3(1.0, 0.80, 0.30)), 0.82) * 1.5;
-      color = mix(low, mid, smoothstep(0.05, 0.45, y));
-      color = mix(color, high, smoothstep(0.38, 0.62, y) * smoothstep(0.82, 0.58, y));
-      color = mix(color, base * 0.55, smoothstep(0.66, 0.95, y));
-      color *= 0.82 + 0.45 * smoothstep(0.35, 0.75, cloud) * smoothstep(0.3, 0.6, y);
-      color += shine * base * 0.35 + vec3(0.55) * pane * 0.55;
+      vec3 low = base * vec3(0.80, 0.42, 0.40), high = mix(base, linear(vec3(1.0, 0.56, 0.06)), 0.80) * 1.15;
+      color = mix(low, base * 1.2, smoothstep(0.15, 0.55, y));
+      color = mix(color, high, smoothstep(0.52, 0.82, y));
+      color = mix(color, base * 1.1, smoothstep(0.88, 1.10, y));
+      color *= 0.86 + 0.34 * smoothstep(0.35, 0.75, cloud) * smoothstep(0.35, 0.6, y);
+      color += shine * base * 0.25 + vec3(0.9, 0.7, 0.4) * pane * 0.35;
+      alpha = mix(alpha, 0.92, smoothstep(0.55, 0.25, y));
     } else {
       color = base * (0.42 + uGlow) + shine * (0.07 + edge) + vec3(0.66, 0.78, 1.0) * pane * 0.85;
-      color += vec3(0.30, 0.45, 0.80) * smoothstep(0.02, 0.16, side.y) * 0.12;
-      alpha = clamp(alpha + edge * 0.55 + pane * 0.42 + dot(shine, vec3(0.02)), 0.0, 0.96);
+      color += vec3(0.09, 0.28, 0.56) * near;
+      alpha = clamp(alpha + near * 0.32 + edge * 0.55 + pane * 0.42 + dot(shine, vec3(0.02)), 0.0, 0.96);
     }
+  }
+  if (uKind == 11) {                                  // água: clara por dentro, veios de luz e borda que reflete o céu
+    vec3 w = vec3(noise(vPos * 9.0), noise(vPos * 9.0 + 4.7), noise(vPos * 9.0 + 9.2)) - 0.5;
+    n = normalize(n + w * 0.9);
+    float rim = pow(1.0 - sat(dot(n, v)), 2.0);
+    float vein = pow(1.0 - abs(noise(vPos * vec3(6.0, 11.0, 6.0)) - 0.5) * 2.0, 9.0);
+    color = mix(base * 0.55, linear(vec3(0.55, 0.88, 0.98)), 0.55 * rim + 0.55 * vein) + env(reflect(-v, n), 0.05) * (0.06 + 0.45 * rim);
+    alpha = clamp(alpha + rim * 0.35 + vein * 0.30, 0.0, 0.95);
   }
   if (uKind == 8) {                                   // acrílico colorido: cor funda, borda acesa e janelas refletidas
     float streak = smoothstep(0.035, 0.0, abs(vLocal.x + vLocal.y * 1.4 - 0.02) - 0.07)
@@ -475,7 +454,7 @@ void main() {
     color += env(r, 0.03) * 0.035 + vec3(0.45, 0.9, 0.55) * streak * 0.14;
   }
   if (uKind == 7) {                                   // óculos-tela: olhos de pixel que seguem o olhar
-    vec2 q = vec2(vLocal.x < 0.0 ? vLocal.x + 0.372 : vLocal.x - 0.372, vLocal.y - 0.082);
+    vec2 q = vec2(vLocal.x < 0.0 ? vLocal.x + uEye.x : vLocal.x - uEye.x, vLocal.y - uEye.y);
     float cell = 0.040;
     vec2 look = vec2(uGaze.x * 0.065, uGaze.y * 0.045);
     vec2 g = (floor((q - look) / cell) + 0.5) * cell;

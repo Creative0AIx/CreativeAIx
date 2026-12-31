@@ -44,7 +44,7 @@ export function LabHub({ onOpen }: { onOpen: (area: LabArea) => void }) {
             <span className="lab-hub-art lab-hub-print" aria-hidden><img src={area.print} alt="" /></span>
           ) : (
             <span className="lab-hub-art cx-agent-stage" style={{ "--cx-stage-tint": getAgentColorPreset("auto").hex } as CSSProperties} aria-hidden>
-              <AgentAvatar agent={area.art!} size={220} decorative interactive frameless />
+              <AgentAvatar agent={area.art!} size={220} decorative frameless />
             </span>
           )}
           <span className="lab-hub-text">
@@ -106,7 +106,7 @@ function AppAgentCard({ id, onOpen, onCustomize }: { id: string; onOpen: () => v
     <div role="listitem">
       <AgentCharacterCard name={displayName} role={getAgentPresentation(id).role} color={custom?.color ?? "auto"} mood={mood}
         onOpen={onOpen}
-        character={<AgentAvatar agent={id} size={248} decorative interactive frameless celebrate={mood.celebrating} />}
+        character={<AgentAvatar agent={id} size={248} decorative frameless celebrate={mood.celebrating} />}
         corner={
           <button type="button" className="lab-agent-customize-btn" aria-label={`Personalizar visual de ${displayName}`}
             title={`Personalizar cor, corpo e animação de ${displayName}`} onClick={onCustomize}>

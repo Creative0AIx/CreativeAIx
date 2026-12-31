@@ -3,11 +3,9 @@ import { getAgentCustomization } from "./agentCustomization";
 
 // Registro único de apresentação e identidade visual dos agentes.
 // Preserva os IDs estáveis do núcleo (MAESTRO, FILE, CODE, DATA, DESKTOP, WEB e auxiliares)
-// e centraliza nomes em português, função curta, PNGs transparentes em camadas (corpo, objetos, olhos),
-// enquadramento óptico e fallback.
+// e centraliza nomes em português, função curta, imagem parada para máquinas sem 3D, enquadramento óptico e fallback.
 
 export const COMPANION_AGENT_IDS = ["MAESTRO", "FILE", "CODE", "DATA", "DESKTOP", "WEB"] as const;
-export type CompanionAgentId = (typeof COMPANION_AGENT_IDS)[number];
 
 export interface OpticalFrame {
   /** Fator de escala óptica para normalizar peso visual sem cortar livro, órbita ou cursor */
@@ -16,22 +14,6 @@ export interface OpticalFrame {
   offsetX: number;
   /** Ajuste vertical em % (compensa sombra inferior suave nos PNGs transparentes) */
   offsetY: number;
-}
-
-export interface AgentLayeredRig {
-  /** Corpo sem olhos + sombra suave em PNG transparente (recebe recoloração seletiva) */
-  base: string;
-  baseSm: string;
-  /** Objetos claros, escleras e cursor verde-lima em PNG transparente (permanecem na cor original) */
-  props: string;
-  propsSm: string;
-  /** Olhos ou pupilas 3D em PNG transparente (movem-se com o cursor e piscam) */
-  eyes: string;
-  eyesSm: string;
-  /** Centro óptico horizontal dos olhos (%) para transform-origin */
-  eyeOriginX: number;
-  /** Centro óptico vertical dos olhos (%) para piscada natural sem deslocamento */
-  eyeOriginY: number;
 }
 
 export interface AgentPresentation {
@@ -47,8 +29,6 @@ export interface AgentPresentation {
   asset: string | null;
   /** Miniatura otimizada (128x128 RGBA transparente) para tamanhos compactos <= 64px */
   thumb: string | null;
-  /** Camadas separadas para recoloração seletiva e animação real dos olhos */
-  rig: AgentLayeredRig | null;
   /** Monograma curto exibido caso o asset não esteja disponível ou falhe no carregamento */
   fallback: string;
   optical: OpticalFrame;
@@ -56,19 +36,6 @@ export interface AgentPresentation {
 }
 
 const DEFAULT_OPTICAL: OpticalFrame = { scale: 1, offsetX: 0, offsetY: -1 };
-
-function makeRig(stem: string, eyeOriginX: number, eyeOriginY: number): AgentLayeredRig {
-  return {
-    base: `./agents/${stem}_base.png`,
-    baseSm: `./agents/${stem}_base@sm.png`,
-    props: `./agents/${stem}_props.png`,
-    propsSm: `./agents/${stem}_props@sm.png`,
-    eyes: `./agents/${stem}_eyes.png`,
-    eyesSm: `./agents/${stem}_eyes@sm.png`,
-    eyeOriginX,
-    eyeOriginY,
-  };
-}
 
 export const AGENT_REGISTRY: Readonly<Record<string, AgentPresentation>> = {
   MAESTRO: {
@@ -81,7 +48,6 @@ export const AGENT_REGISTRY: Readonly<Record<string, AgentPresentation>> = {
     expectedAsset: "CreativeAIx_Agente_Maestro.png",
     asset: "./agents/CreativeAIx_Agente_Maestro.png",
     thumb: "./agents/CreativeAIx_Agente_Maestro@sm.png",
-    rig: makeRig("CreativeAIx_Agente_Maestro", 55.5, 45.5),
     fallback: "M",
     optical: { scale: 1.02, offsetX: 0, offsetY: -1 },
     companion: true,
@@ -96,7 +62,6 @@ export const AGENT_REGISTRY: Readonly<Record<string, AgentPresentation>> = {
     expectedAsset: "CreativeAIx_Agente_Arquivos.png",
     asset: "./agents/CreativeAIx_Agente_Arquivos.png",
     thumb: "./agents/CreativeAIx_Agente_Arquivos@sm.png",
-    rig: makeRig("CreativeAIx_Agente_Arquivos", 57.1, 39.2),
     fallback: "AR",
     optical: { scale: 0.98, offsetX: 0.5, offsetY: -1 },
     companion: true,
@@ -111,7 +76,6 @@ export const AGENT_REGISTRY: Readonly<Record<string, AgentPresentation>> = {
     expectedAsset: "CreativeAIx_Agente_Codigo.png",
     asset: "./agents/CreativeAIx_Agente_Codigo.png",
     thumb: "./agents/CreativeAIx_Agente_Codigo@sm.png",
-    rig: makeRig("CreativeAIx_Agente_Codigo", 53.5, 43.0),
     fallback: "</>",
     optical: { scale: 1.01, offsetX: -1.5, offsetY: -1 },
     companion: true,
@@ -126,7 +90,6 @@ export const AGENT_REGISTRY: Readonly<Record<string, AgentPresentation>> = {
     expectedAsset: "CreativeAIx_Agente_Dados.png",
     asset: "./agents/CreativeAIx_Agente_Dados.png",
     thumb: "./agents/CreativeAIx_Agente_Dados@sm.png",
-    rig: makeRig("CreativeAIx_Agente_Dados", 44.0, 39.8),
     fallback: "DA",
     optical: { scale: 1.05, offsetX: 0, offsetY: -1 },
     companion: true,
@@ -141,7 +104,6 @@ export const AGENT_REGISTRY: Readonly<Record<string, AgentPresentation>> = {
     expectedAsset: "CreativeAIx_Agente_Desktop.png",
     asset: "./agents/CreativeAIx_Agente_Desktop.png",
     thumb: "./agents/CreativeAIx_Agente_Desktop@sm.png",
-    rig: makeRig("CreativeAIx_Agente_Desktop", 60.3, 41.2),
     fallback: "PC",
     optical: { scale: 1.07, offsetX: 1, offsetY: -1 },
     companion: true,
@@ -156,7 +118,6 @@ export const AGENT_REGISTRY: Readonly<Record<string, AgentPresentation>> = {
     expectedAsset: "CreativeAIx_Agente_Web.png",
     asset: "./agents/CreativeAIx_Agente_Web.png",
     thumb: "./agents/CreativeAIx_Agente_Web@sm.png",
-    rig: makeRig("CreativeAIx_Agente_Web", 58.9, 37.1),
     fallback: "WB",
     optical: { scale: 0.99, offsetX: -0.5, offsetY: -1 },
     companion: true,
@@ -171,7 +132,6 @@ export const AGENT_REGISTRY: Readonly<Record<string, AgentPresentation>> = {
     expectedAsset: null,
     asset: "./agents/CreativeAIx_Agente_Maestro.png",
     thumb: "./agents/CreativeAIx_Agente_Maestro@sm.png",
-    rig: makeRig("CreativeAIx_Agente_Maestro", 55.5, 45.5),
     fallback: "M",
     optical: { scale: 1.02, offsetX: 0, offsetY: -1 },
     companion: false,
@@ -186,7 +146,6 @@ export const AGENT_REGISTRY: Readonly<Record<string, AgentPresentation>> = {
     expectedAsset: null,
     asset: null,
     thumb: null,
-    rig: null,
     fallback: ">_",
     optical: DEFAULT_OPTICAL,
     companion: false,
@@ -201,7 +160,6 @@ export const AGENT_REGISTRY: Readonly<Record<string, AgentPresentation>> = {
     expectedAsset: null,
     asset: null,
     thumb: null,
-    rig: null,
     fallback: "ME",
     optical: DEFAULT_OPTICAL,
     companion: false,
@@ -216,7 +174,6 @@ export const AGENT_REGISTRY: Readonly<Record<string, AgentPresentation>> = {
     expectedAsset: null,
     asset: null,
     thumb: null,
-    rig: null,
     fallback: "CX",
     optical: DEFAULT_OPTICAL,
     companion: false,
@@ -237,7 +194,6 @@ export function getAgentPresentation(name: string): AgentPresentation {
     name: key ? label : "Maestro",
     asset: key ? null : AGENT_REGISTRY.MAESTRO!.asset,
     thumb: key ? null : AGENT_REGISTRY.MAESTRO!.thumb,
-    rig: key ? null : AGENT_REGISTRY.MAESTRO!.rig,
     fallback: (key || label).slice(0, 2).toUpperCase(),
     companion: false,
   };
@@ -263,9 +219,4 @@ export function agentLabel(name: string): string {
   const custom = getAgentCustomization(key).customName.trim();
   if (custom) return custom;
   return AGENT_REGISTRY[key]?.name ?? name ?? "";
-}
-
-export function agentIcon(name: string): IconName {
-  const key = normalizeAgentId(name);
-  return AGENT_REGISTRY[key]?.icon ?? "sparkle";
 }

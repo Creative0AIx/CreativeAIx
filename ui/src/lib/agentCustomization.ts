@@ -28,8 +28,6 @@ export interface AgentColorPreset {
   label: string;
   hex: string;
   glow: string;
-  /** Matriz 4x5 SVG <feColorMatrix> para recolorir a camada _base.png preservando iluminacao 3D e sombra preta pura */
-  matrix: string | null;
 }
 
 export interface AgentMotionPreset {
@@ -42,13 +40,13 @@ export interface AgentVisualCustomization {
   color: AgentColorId;
   motion: AgentMotionId;
   customName: string;
-  /** Mascote 3D de outro agente usado no lugar do próprio ("" = o do agente). */
+  /** Um original do app ("WEB") ou um mascote montado ("mod:..."); "" = o do próprio agente. */
   art: string;
 }
 
-/** Os mascotes oferecidos ao criar um agente e ao personalizar um existente. CLASSICO é a escultura anterior. */
-export const ART_AGENTS = ["MAESTRO", "FILE", "CODE", "DATA", "DESKTOP", "WEB", "DETETIVE", "CLASSICO"] as const;
-const OLD_ART = ["PROGRAMADOR", "SURFISTA", "LEITOR"];        // perfis salvos antes; viram CODE, WEB e FILE
+/** Os mascotes oferecidos ao criar um agente e ao personalizar um existente. */
+export const ART_AGENTS = ["MAESTRO", "FILE", "CODE", "DATA", "DESKTOP", "WEB", "DESIGNER", "DETETIVE"] as const;
+const OLD_ART = ["PROGRAMADOR", "SURFISTA", "LEITOR", "CLASSICO"];        // perfis salvos antes; viram CODE, WEB, FILE e MAESTRO
 
 /** Desenho válido para um agente: um render pronto ou um mascote montado ("mod:..."). */
 export function isMascotArt(art: string): boolean {
@@ -66,31 +64,20 @@ function channels(hex: string): [number, number, number] {
   return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 }
 
-function buildColorMatrix(hex: string): string {
-  const [r, g, b] = channels(hex).map((v) => v / 255) as [number, number, number];
-  const row = (t: number) => {
-    const cR = (0.30 * t + 0.34 * (1 - t)).toFixed(4);
-    const cG = (0.50 * t + 0.13 * (1 - t)).toFixed(4);
-    const cB = (1.04 * t + 0.02 * (1 - t)).toFixed(4);
-    return `${cR} ${cG} ${cB} 0 0`;
-  };
-  return `${row(r)}  ${row(g)}  ${row(b)}  0 0 0 1 0`;
-}
-
-function preset({ id, label, hex, matrixHex = hex }: { id: AgentColorId; label: string; hex: string; matrixHex?: string }): AgentColorPreset {
-  return { id, label, hex, glow: `rgba(${channels(hex).join(", ")}, 0.28)`, matrix: buildColorMatrix(matrixHex) };
+function preset({ id, label, hex }: { id: AgentColorId; label: string; hex: string }): AgentColorPreset {
+  return { id, label, hex, glow: `rgba(${channels(hex).join(", ")}, 0.28)` };
 }
 
 // Ordem de tela: original, depois o círculo cromático e os neutros. A lista é a mesma de app/core/agent_profiles.py.
 export const AGENT_COLOR_PRESETS: readonly AgentColorPreset[] = [
-  // "Original": o metal prateado do 3D (e o azul da escultura clássica), sem recolorir
-  { id: "auto", label: "Original", hex: "#2455d6", glow: "rgba(36, 85, 214, 0.30)", matrix: null },
+  // "Original": o metal prateado do 3D, sem recolorir
+  preset({ id: "auto", label: "Original", hex: "#2455d6" }),
   preset({ id: "crimson", label: "Vermelho", hex: "#ff2a3c" }),
   preset({ id: "wine", label: "Vinho", hex: "#9e1b46" }),
   preset({ id: "coral", label: "Coral", hex: "#ff6f5e" }),
   preset({ id: "orange", label: "Laranja", hex: "#ff620a" }),
   preset({ id: "copper", label: "Cobre", hex: "#c4683a" }),
-  preset({ id: "earth", label: "Terra", hex: "#8d5b34", matrixHex: "#9a6236" }),
+  preset({ id: "earth", label: "Terra", hex: "#8d5b34" }),
   preset({ id: "sand", label: "Areia", hex: "#c9a878" }),
   preset({ id: "amber", label: "Âmbar", hex: "#ff9d0a" }),
   preset({ id: "gold", label: "Dourado", hex: "#d9a514" }),
@@ -103,7 +90,7 @@ export const AGENT_COLOR_PRESETS: readonly AgentColorPreset[] = [
   preset({ id: "teal", label: "Turquesa", hex: "#0fb899" }),
   preset({ id: "aqua", label: "Água", hex: "#12c3d6" }),
   preset({ id: "sky", label: "Céu", hex: "#2aa6ff" }),
-  { id: "cobalt", label: "Azul", hex: "#2455d6", glow: "rgba(36, 85, 214, 0.30)", matrix: null },
+  preset({ id: "cobalt", label: "Azul", hex: "#2455d6" }),
   preset({ id: "navy", label: "Marinho", hex: "#243b86" }),
   preset({ id: "indigo", label: "Índigo", hex: "#5b4ee6" }),
   preset({ id: "violet", label: "Roxo", hex: "#8952ff" }),
@@ -112,7 +99,7 @@ export const AGENT_COLOR_PRESETS: readonly AgentColorPreset[] = [
   preset({ id: "pink", label: "Rosa", hex: "#ff2e93" }),
   preset({ id: "rose", label: "Rosé", hex: "#f48fb1" }),
   preset({ id: "pearl", label: "Pérola", hex: "#d9dde6" }),
-  preset({ id: "slate", label: "Grafite", hex: "#737780", matrixHex: "#7c828d" }),
+  preset({ id: "slate", label: "Grafite", hex: "#737780" }),
   preset({ id: "graphite", label: "Carvão", hex: "#3a3f4b" }),
 ] as const;
 
@@ -165,7 +152,8 @@ function sanitizeEntry(raw: unknown): AgentVisualCustomization {
   const customName = typeof obj.customName === "string" ? obj.customName.trim().slice(0, 32) : "";
   // "form" existia com a esfera e as silhuetas (cubo, cápsula...): era ela que aparecia, não o mascote salvo ao lado
   const plain = typeof obj.form === "string" && obj.form !== "companion";
-  const art = plain ? PLAIN_MASCOT : typeof obj.art === "string" && isMascotArt(obj.art) ? obj.art : "";
+  // a escultura "CLASSICO" era a do próprio agente: quem a usava volta para o personagem dele
+  const art = plain ? PLAIN_MASCOT : typeof obj.art === "string" && obj.art !== "CLASSICO" && isMascotArt(obj.art) ? obj.art : "";
   return { color, motion, customName, art };
 }
 
@@ -317,9 +305,4 @@ export function getAgentColorPreset(color: AgentColorId): AgentColorPreset {
 /** Cor do corpo no 3D; null deixa a do material: prata no metal, azul da marca no vinil. */
 export function mascotTint(spec: MascotSpec, color: AgentColorId): string | null {
   return color === "auto" && spec.body !== "cor" ? null : getAgentColorPreset(color).hex;
-}
-
-/** Sem "#": o id vai dentro de url(#...). */
-export function colorFilterId(color: AgentColorId): string {
-  return `cx-agent-tint-${color.replace("#", "x")}`;
 }

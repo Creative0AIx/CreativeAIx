@@ -48,7 +48,7 @@ describe("mascotes 3D gerados por código", () => {
 
   it("chapéu e óculos ficam do lado de fora do corpo em toda silhueta", () => {
     for (const shape of SHAPES) {
-      const body = shapeOf(shape, true);
+      const body = shapeOf(shape);
       const scene = buildScene({ ...PLAIN, shape, hat: "virado", glasses: "retro" }, null);
       const top = (name: string) => Math.max(...scene.parts.filter((p) => p.name === name).flatMap((p) => {
         const { positions } = p.mesh, ys: number[] = [];
@@ -62,13 +62,14 @@ describe("mascotes 3D gerados por código", () => {
   });
 
   it("os personagens das referências têm os objetos de cada um", () => {
-    expect([...names(CHARACTERS.MAESTRO)]).toEqual(expect.arrayContaining(["aba", "copa", "lente", "aro", "cursor", "assinatura"]));
-    expect([...names(CHARACTERS.CODE)]).toEqual(expect.arrayContaining(["lapis", "borracha", "papel", "lente"]));
-    expect([...names(CHARACTERS.WEB)]).toEqual(expect.arrayContaining(["mecha", "prancha", "agua", "barra"]));
+    expect([...names(CHARACTERS.MAESTRO)]).toEqual(expect.arrayContaining(["aba", "copa", "faixa", "aro", "sobrancelha", "assinatura", "bloco"]));
+    expect([...names(CHARACTERS.CODE)]).toEqual(expect.arrayContaining(["gorro", "dobra", "pompom", "tablet", "tela", "lente"]));
+    expect([...names(CHARACTERS.WEB)]).toEqual(expect.arrayContaining(["mecha", "prancha", "agua", "mosquetao"]));
     expect([...names(CHARACTERS.FILE)]).toEqual(expect.arrayContaining(["viseira", "capa", "marcador", "friso"]));
+    expect([...names(CHARACTERS.DESIGNER)]).toEqual(expect.arrayContaining(["boina", "debrum", "mesa", "caneta"]));
     expect(characterFor("", "CODE")).toEqual(CHARACTERS.CODE);
     expect(characterFor("PROGRAMADOR", "MAESTRO")).toEqual(CHARACTERS.CODE);
-    expect(characterFor("CLASSICO", "CODE")).toBeNull();
+    expect(characterFor("CLASSICO", "CODE")).toEqual(CHARACTERS.MAESTRO);
     expect(characterFor("", "toString")).toBeNull();
     expect(characterFor(serializeMascot(DEFAULT_MASCOT), "CODE")).toEqual(DEFAULT_MASCOT);
   });
@@ -79,15 +80,28 @@ describe("mascotes 3D gerados por código", () => {
     expect(body(null)).not.toEqual(body("#15c45d"));
   });
 
+  it("trocar uma peça reaproveita todas as outras, com o mesmo resultado", () => {
+    const before = buildScene(CHARACTERS.WEB, null), after = buildScene({ ...CHARACTERS.WEB, hat: "bone" }, "#15c45d");
+    const mesh = (scene: typeof before, name: string) => scene.parts.find((p) => p.name === name)!.mesh;
+    for (const name of ["corpo", "aro", "prancha", "sobrancelha"]) expect(mesh(after, name), name).toBe(mesh(before, name));
+    expect(after.parts.some((p) => p.name === "mecha")).toBe(false);
+  });
+
+  it("todo olhar usa o mesmo olho: só a pálpebra muda", () => {
+    const looks = MASCOT_PARTS.find((p) => p.key === "look")!.options.map(([look]) => buildScene({ ...DEFAULT_MASCOT, look }, null));
+    for (const scene of looks) expect(scene.face).toEqual(looks[0]!.face);
+    expect(new Set(looks.map((s) => `${s.restOpen} ${s.lidTilt} ${s.restSmile}`)).size).toBe(looks.length);
+  });
+
   it("piscar fecha as pálpebras e o olhar move a íris, sem mover o corpo", () => {
     const scene = buildScene(CHARACTERS.CODE, null);
     expect(faceState(scene, { ...REST_POSE, open: 0 }).open).toBe(0);
     expect(faceState(scene, REST_POSE).open).toBeGreaterThan(0.3);
     expect(faceState(scene, { ...REST_POSE, gazeX: 1 }).gazeX).toBe(1);
     expect(faceState(scene, { ...REST_POSE, gazeX: 9 }).gazeX).toBe(1);
-    expect(poseMatrices(scene, { ...REST_POSE, gazeX: 1 }).head).toEqual(poseMatrices(scene, REST_POSE).head);
+    expect(poseMatrices({ ...REST_POSE, gazeX: 1 }).head).toEqual(poseMatrices(REST_POSE).head);
     // a cabeça vira de verdade quando a pose pede
-    const turned = poseMatrices(scene, { ...REST_POSE, yaw: 0.1 });
+    const turned = poseMatrices({ ...REST_POSE, yaw: 0.1 });
     expect(transformPoint(turned.head, [0, 0, 1])[0]).toBeGreaterThan(0);
   });
 });

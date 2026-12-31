@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AppDialog, Button, Field } from "../ui";
 import { COMPANION_AGENT_IDS, getAgentPresentation } from "../../lib/agents";
 import {
@@ -9,23 +9,26 @@ import {
   resetAgentCustomization,
   updateAgentCustomization,
   useAgentCustomization,
+  type AgentMotionId,
 } from "../../lib/agentCustomization";
 import { cn } from "../../lib/cn";
 import { onRadioKeys } from "../../lib/radioKeys";
 import { AgentAvatar } from "./AgentAvatar";
-import { ColorPicker } from "./ColorPicker";
 import { MascotPicker } from "./MascotPicker";
 import { characterId } from "../../lib/mascot";
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+/** Os jeitos de se mover, cada um com o que faz. */
+function MotionPicker({ value, onChange }: { value: AgentMotionId; onChange: (motion: AgentMotionId) => void }) {
   return (
-    <section className="cx-studio-section">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        {hint && <span className="text-xs text-fg-muted">{hint}</span>}
-      </div>
-      {children}
-    </section>
+    <div role="radiogroup" aria-label="Modo de animação do agente" className="cx-studio-choices" onKeyDown={onRadioKeys}>
+      {AGENT_MOTION_PRESETS.map((m) => (
+        <button key={m.id} type="button" role="radio" aria-checked={value === m.id} tabIndex={value === m.id ? 0 : -1}
+          onClick={() => onChange(m.id)} className="cx-studio-choice">
+          <strong>{m.label}</strong>
+          <span>{m.hint}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -67,7 +70,7 @@ export function AgentCustomizerStudio({
 
   return (
     <div
-      className="cx-grok-studio"
+      className="cx-grok-studio cx-grok-studio--fixed"
       style={{ "--cx-studio-hex": activeColor.hex } as CSSProperties}
     >
       {showAgentTabs && onAgentChange && (
@@ -108,7 +111,6 @@ export function AgentCustomizerStudio({
             <AgentAvatar
               agent={info.id}
               size={184}
-              interactive
               frameless
               celebrate={happy}
               label={`Pré-visualização de ${displayName}`}
@@ -139,64 +141,28 @@ export function AgentCustomizerStudio({
         </div>
 
         <div className="cx-studio-options">
-          <Section title="Mascote">
-            <MascotPicker art={mascot} color={custom.color} label="Mascote 3D do agente"
-              onChange={(art, color) => updateAgentCustomization(info.id, { art: art === info.id ? "" : art, ...(color && { color }) })} />
-          </Section>
-
-          <Section title="Cor" hint={activeColor.label}>
-            <ColorPicker value={custom.color} onChange={(color) => updateAgentCustomization(info.id, { color })} />
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <button
-                type="button"
-                onClick={() => setApplied({
-                  agent: info.id,
-                  color: custom.color,
-                  undo: applyPresetAcrossAgents(COMPANION_AGENT_IDS, { color: custom.color }),
-                })}
-                className="text-xs font-medium text-accent-ink hover:underline"
-              >
-                Aplicar esta cor aos agentes do app
-              </button>
-              <span role="status" className="text-xs text-fg-muted">
-                {canUndo
-                  ? "Cor aplicada ao Maestro e aos especialistas."
-                  : "Vale para o Maestro e os especialistas; os agentes que você criou não mudam."}
-              </span>
-              {canUndo && (
-                <button type="button" className="text-xs font-medium text-accent-ink hover:underline"
-                  onClick={() => { applied!.undo(); setApplied(null); }}>
-                  Desfazer
-                </button>
-              )}
-            </div>
-          </Section>
-
-          <Section title="Movimento" hint={AGENT_MOTION_PRESETS.find((m) => m.id === custom.motion)?.hint}>
-            <div
-              role="radiogroup"
-              aria-label="Modo de animação do agente"
-              className="flex flex-wrap gap-1.5"
-              onKeyDown={onRadioKeys}
-            >
-              {AGENT_MOTION_PRESETS.map((m) => {
-                const checked = custom.motion === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={checked}
-                    tabIndex={checked ? 0 : -1}
-                    onClick={() => updateAgentCustomization(info.id, { motion: m.id })}
-                    className="cx-studio-chip"
-                  >
-                    {m.label}
+          <MascotPicker art={mascot} color={custom.color} label="Mascote 3D do agente"
+            onChange={(art, color) => updateAgentCustomization(info.id, { art: art === info.id ? "" : art, ...(color && { color }) })}
+            onColor={(color) => updateAgentCustomization(info.id, { color })}
+            motion={<MotionPicker value={custom.motion} onChange={(motion) => updateAgentCustomization(info.id, { motion })} />}
+            colorNote={
+              <span className="flex items-center gap-2">
+                {canUndo ? (
+                  <>
+                    <span role="status">Aplicada em todos.</span>
+                    <button type="button" className="font-medium text-accent-ink hover:underline"
+                      onClick={() => { applied!.undo(); setApplied(null); }}>Desfazer</button>
+                  </>
+                ) : (
+                  <button type="button" className="font-medium text-accent-ink hover:underline"
+                    title="Vale para o Maestro e os especialistas; os agentes que você criou não mudam."
+                    onClick={() => setApplied({ agent: info.id, color: custom.color,
+                      undo: applyPresetAcrossAgents(COMPANION_AGENT_IDS, { color: custom.color }) })}>
+                    Usar em todos os agentes
                   </button>
-                );
-              })}
-            </div>
-          </Section>
+                )}
+              </span>
+            } />
         </div>
       </div>
     </div>

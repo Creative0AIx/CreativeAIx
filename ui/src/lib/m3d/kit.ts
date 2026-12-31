@@ -9,14 +9,14 @@ export interface Material {
   metal?: number;
   rough?: number;
   opacity?: number;                // < 1 desenha depois, com mistura
-  kind?: "skin" | "lens" | "felt" | "shadow" | "map" | "hair" | "screen" | "acrylic" | "glass";
+  kind?: "skin" | "lens" | "felt" | "shadow" | "map" | "hair" | "screen" | "acrylic" | "glass" | "knit" | "water";
   finish?: "holo" | "galaxy" | "vinyl" | "stripes" | "checker" | "tiedye";      // acabamento especial do corpo
   second?: Vec3;                   // cor que faz par com a principal nos acabamentos de vinil
   map?: TextureName;
   glow?: number;
 }
 
-export type TextureName = "code" | "surf" | "screen";
+export type TextureName = "code" | "surf" | "screen" | "draw";
 
 export type Put = (name: string, mesh: Mesh, mat: Material, at?: Transform | Mat4, group?: Group) => void;
 

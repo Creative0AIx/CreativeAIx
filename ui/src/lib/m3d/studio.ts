@@ -1,12 +1,13 @@
-// Porta única para o 3D: um renderizador para o app inteiro e as últimas cenas montadas em cache.
+// Porta única para o 3D: um renderizador para o app inteiro e as últimas cenas montadas.
 import { serializeMascot, type MascotSpec } from "../mascot";
-import { MascotRenderer, REST_POSE, type Pose } from "./renderer";
-import { buildScene, type Scene } from "./scene";
+import { MascotRenderer, REST_POSE, type Focus, type Pose } from "./renderer";
+import { buildScene, onPieceForgotten, type Scene } from "./scene";
 
-const LIMIT = 24;
+const LIMIT = 40;
 const scenes = new Map<string, Scene>();
 const restored = new Set<() => void>();
 let renderer: MascotRenderer | null | undefined;
+onPieceForgotten((parts) => renderer?.release(parts));
 
 function shared(): MascotRenderer | null {
   if (renderer === undefined) {
@@ -29,33 +30,20 @@ export function onMascotRestore(redraw: () => void): () => void {
   return () => void restored.delete(redraw);
 }
 
-function sceneFor(spec: MascotSpec, tint: string | null): Scene {
-  const key = `${serializeMascot(spec)}|${tint ?? ""}`;
+/** A cena é só a lista das peças, que ficam no cache de scene.ts: guardar várias custa pouco. */
+function sceneFor(spec: MascotSpec, tint: string | null, badge = true): Scene {
+  const key = `${serializeMascot(spec)}|${tint ?? ""}|${badge}`;
   const found = scenes.get(key);
-  if (found) {
-    scenes.delete(key);
-    scenes.set(key, found);                        // a usada agora vai para o fim da fila
-    return found;
-  }
-  const made = buildScene(spec, tint);
-  scenes.set(key, made);
-  if (scenes.size > LIMIT) {
-    const [oldest, scene] = scenes.entries().next().value!;
-    scenes.delete(oldest);
-    renderer?.release(scene);
-  }
-  return made;
+  scenes.delete(key);
+  const scene = found ?? buildScene(spec, tint, badge);
+  scenes.set(key, scene);                              // a usada agora vai para o fim da fila
+  if (scenes.size > LIMIT) scenes.delete(scenes.keys().next().value!);
+  return scene;
 }
 
-/** Miniatura: monta, desenha uma vez e devolve a memória, sem tirar do cache as cenas que estão vivas na tela. */
-export function drawMascotOnce(target: HTMLCanvasElement, spec: MascotSpec, tint: string | null): boolean {
-  const engine = shared();
-  if (!engine) return false;
-  const live = scenes.get(`${serializeMascot(spec)}|${tint ?? ""}`);
-  const scene = live ?? buildScene(spec, tint);
-  const drawn = engine.draw(scene, REST_POSE, target);
-  if (!live) engine.release(scene);
-  return drawn;
+/** Miniatura: o mascote em repouso, inteiro ou só a parte em `focus`. */
+export function drawMascotThumb(target: HTMLCanvasElement, spec: MascotSpec, tint: string | null, focus?: Focus): boolean {
+  return shared()?.draw(sceneFor(spec, tint, focus !== "rosto"), REST_POSE, target, focus) ?? false;
 }
 
 export function drawMascot(target: HTMLCanvasElement, spec: MascotSpec, tint: string | null, pose: Pose = REST_POSE): boolean {

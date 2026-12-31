@@ -2,8 +2,7 @@ import type { AgentMotionId } from "./agentCustomization";
 import { REST_POSE, type Pose } from "./m3d/renderer";
 
 // Controlador unico e leve (singleton rAF) de olhar, piscada natural e inclinacao 3D dos agentes.
-// Atualiza variaveis CSS diretamente no elemento DOM (--cx-eye-x, --cx-eye-y, --cx-eye-blink, --cx-tilt-x, --cx-tilt-y)
-// sem causar re-renders do React. Pausa com [data-motion="off"], prefers-reduced-motion, aba oculta ou janela sem foco,
+// Entrega a pose a quem desenha o mascote, sem causar re-renders do React. Pausa com [data-motion="off"], prefers-reduced-motion, aba oculta ou janela sem foco,
 // e dorme entre uma piscada e outra: quadro a quadro só enquanto algo está de fato se mexendo.
 // A suavização é por tempo decorrido (não por quadro): o movimento é o mesmo em 60 Hz, 144 Hz ou com engasgos.
 
@@ -11,11 +10,13 @@ interface Subscriber {
   el: HTMLElement;
   /** Dentro de um cartão, só segue o cursor enquanto ele está sobre o próprio personagem. */
   scope: Element | null;
-  /** Mascote 3D: recebe o mesmo olhar em forma de pose, para redesenhar. */
-  onPose?: (pose: Pose) => void;
+  /** Recebe o olhar em forma de pose, para redesenhar. */
+  onPose: (pose: Pose) => void;
   motion: AgentMotionId;
   maxEyePx: number;
   rect: DOMRect | null;
+  /** Atrás de uma janela aberta: mexer ali refaz o desfoque da tela inteira a cada quadro, e ninguém vê. */
+  covered: boolean;
   curX: number;
   curY: number;
   curTiltX: number;
@@ -54,17 +55,8 @@ function motionReduced(): boolean {
   return false;
 }
 
-function resetVars(el: HTMLElement): void {
-  el.style.setProperty("--cx-eye-x", "0px");
-  el.style.setProperty("--cx-eye-y", "0px");
-  el.style.setProperty("--cx-eye-blink", "1");
-  el.style.setProperty("--cx-tilt-x", "0deg");
-  el.style.setProperty("--cx-tilt-y", "0deg");
-}
-
 function reset(sub: Subscriber): void {
-  resetVars(sub.el);
-  sub.onPose?.(REST_POSE);
+  sub.onPose(REST_POSE);
 }
 
 function onPointerMove(e: PointerEvent): void {
@@ -118,6 +110,7 @@ function tick(now: number): void {
   if (rectsDirty || now - rectsAt > 500) {
     for (const sub of subs.values()) {
       sub.rect = sub.el.getBoundingClientRect();
+      sub.covered = typeof sub.el.closest === "function" && sub.el.closest("[data-aria-hidden]") !== null;
     }
     rectsDirty = false;
     rectsAt = now;
@@ -137,6 +130,10 @@ function tick(now: number): void {
       continue;
     }
     anyActive = true;
+    if (sub.covered) {
+      wakeAt = Math.min(wakeAt, now + 500);            // confere se a janela já fechou
+      continue;
+    }
     const rect = sub.rect ?? (sub.rect = sub.el.getBoundingClientRect());
     const cx = rect.left + rect.width * 0.5;
     const cy = rect.top + rect.height * 0.5;
@@ -213,14 +210,9 @@ function tick(now: number): void {
     }
     wakeAt = Math.min(wakeAt, sub.nextBlinkAt, tracksEyes && !follow ? sub.nextIdleAt : Infinity);
 
-    sub.el.style.setProperty("--cx-eye-x", `${sub.curX.toFixed(2)}px`);
-    sub.el.style.setProperty("--cx-eye-y", `${sub.curY.toFixed(2)}px`);
-    sub.el.style.setProperty("--cx-eye-blink", blinkScale.toFixed(3));
-    sub.el.style.setProperty("--cx-tilt-x", `${sub.curTiltX.toFixed(2)}deg`);
-    sub.el.style.setProperty("--cx-tilt-y", `${sub.curTiltY.toFixed(2)}deg`);
     // a cabeça 3D gira no máximo ~7°; o olhar é quem acompanha de verdade
     const turn = (deg: number) => (deg * (5 / 6) * Math.PI) / 180;
-    sub.onPose?.({ gazeX: sub.curX / sub.maxEyePx, gazeY: -sub.curY / sub.maxEyePx, open: (blinkScale - 0.08) / 0.92,
+    sub.onPose({ gazeX: sub.curX / sub.maxEyePx, gazeY: -sub.curY / sub.maxEyePx, open: (blinkScale - 0.08) / 0.92,
       yaw: turn(sub.curTiltY), pitch: turn(sub.curTiltX), smile: 0 });
   }
 
@@ -253,7 +245,7 @@ function ensureLoop(): void {
 }
 
 export function registerLiveAvatar(el: HTMLElement, motion: AgentMotionId, pixelSize: number,
-  onPose?: (pose: Pose) => void): () => void {
+  onPose: (pose: Pose) => void): () => void {
   bindGlobalListeners();
   const now = typeof performance !== "undefined" ? performance.now() : 0;
   // Deslocamento maximo proporcional ao diametro renderizado (~1.55% do quadro 512px -> ~8px em 512, ~3.5px em 220, ~1.9px em 116)
@@ -265,6 +257,7 @@ export function registerLiveAvatar(el: HTMLElement, motion: AgentMotionId, pixel
     motion,
     maxEyePx,
     rect: null,
+    covered: false,
     curX: 0,
     curY: 0,
     curTiltX: 0,

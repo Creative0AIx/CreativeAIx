@@ -21,8 +21,9 @@ const LIGHT = multiply(ortho(2.3, 1, 12), lookAtOrigin([-0.48 * 6, 0.7 * 6, 0.53
 /** Joga tudo para fora do mapa: ícone pequeno não precisa calcular sombra. */
 const NO_SHADOW = compose({ at: [10, 10, 10], scale: 0 });
 const SHADOW_SIZE = 1024;
+const LARGEST = 1024;
 const KINDS: Record<NonNullable<Material["kind"]>, number> = { skin: 1, lens: 2, felt: 3, shadow: 4, map: 5, hair: 6, screen: 7,
-  acrylic: 8, glass: 9 };
+  acrylic: 8, glass: 9, knit: 10, water: 11 };
 const FINISHES: Record<NonNullable<Material["finish"]>, number> = { holo: 1, galaxy: 2, vinyl: 3, stripes: 4, checker: 5, tiedye: 6 };
 const linear = (c: Vec3): [number, number, number] => [c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2];
 
@@ -50,7 +51,7 @@ export class MascotRenderer {
   static create(): MascotRenderer | null {
     if (typeof document === "undefined") return null;
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1024;
+    canvas.width = canvas.height = 512;
     // sem MSAA: ele resolveria o canvas inteiro a cada ícone; a superamostragem abaixo já suaviza as bordas
     const gl = canvas.getContext("webgl2", { alpha: true, antialias: false, premultipliedAlpha: true });
     return gl ? new MascotRenderer(canvas, gl) : null;
@@ -171,9 +172,9 @@ export class MascotRenderer {
     return made;
   }
 
-  /** Devolve a memória da GPU de uma cena que saiu do cache. */
-  release(scene: Scene): void {
-    for (const part of scene.parts) {
+  /** Devolve a memória da GPU de peças que saíram do cache. */
+  release(parts: readonly Part[]): void {
+    for (const part of parts) {
       const found = this.buffers.get(part.mesh);
       if (!found) continue;
       this.gl.deleteVertexArray(found.vao);
@@ -197,14 +198,16 @@ export class MascotRenderer {
   }
 
   /** Desenha a cena na pose dada e copia para `target` (já no tamanho em pixels desejado). */
-  draw(scene: Scene, pose: Pose, target: HTMLCanvasElement): boolean {
+  draw(scene: Scene, pose: Pose, target: HTMLCanvasElement, focus?: Focus): boolean {
     const gl = this.gl;
     const out = target.width;
     const ctx = target.getContext("2d");
     if (this.lost || !ctx || out < 1) return false;
     // desenha maior e reduz (serrilhado some): ícone minúsculo pede mais, palco grande pede menos
-    const size = Math.min(this.canvas.width, Math.round(out * (out <= 96 ? 3 : out <= 300 ? 2 : 1.6)));
-    const groups = poseMatrices(scene, pose);
+    const size = Math.min(LARGEST, Math.round(out * (out <= 96 ? 3 : out <= 300 ? 2 : 1.6)));
+    // copiar daqui custa o canvas inteiro, não só o pedaço usado: ele só cresce quando um palco grande pede
+    if (size > this.canvas.width) this.canvas.width = this.canvas.height = LARGEST;
+    const groups = poseMatrices(pose);
     const shadows = out > 64;
     const head = `${Math.round(pose.yaw * 240)},${Math.round(pose.pitch * 240)}`;
     if (shadows && (this.shadowKey?.scene !== scene || this.shadowKey.head !== head)) {
@@ -217,18 +220,15 @@ export class MascotRenderer {
     gl.scissor(0, 0, size, size);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const { view, camera } = frame(scene);
+    const { view, camera } = frame(scene, focus);
     const state = faceState(scene, pose);
     gl.uniformMatrix4fv(this.uniform("uViewProj"), false, view);
     gl.uniformMatrix4fv(this.uniform("uLight"), false, shadows ? LIGHT : NO_SHADOW);
     gl.uniform3fv(this.uniform("uCamera"), camera as unknown as number[]);
     gl.uniform3fv(this.uniform("uIris"), linear(scene.face.iris));
-    gl.uniform1i(this.uniform("uBrows"), scene.face.brows);
     gl.uniform1i(this.uniform("uMouth"), scene.face.mouth);
     gl.uniform1i(this.uniform("uTrait"), scene.face.trait);
-    gl.uniform1i(this.uniform("uEyes"), scene.face.eyes);
-    gl.uniform3fv(this.uniform("uInk"), scene.face.ink as unknown as number[]);
-    gl.uniform1f(this.uniform("uEyeX"), scene.face.eyeX);
+    gl.uniform3f(this.uniform("uEye"), scene.face.eyeX, scene.face.eyeY, scene.face.eyeSize);
     gl.uniform1f(this.uniform("uOpen"), state.open);
     gl.uniform1f(this.uniform("uSmile"), state.smile);
     gl.uniform1f(this.uniform("uTilt"), scene.lidTilt);
@@ -264,23 +264,27 @@ export class MascotRenderer {
   }
 }
 
-/** Câmera levemente acima, enquadrando a caixa da cena com folga. */
-export function frame(scene: Scene): { view: Mat4; camera: Vec3 } {
+/** Parte do corpo que a miniatura mostra de perto: altura do centro e meia altura do quadro. */
+const CLOSE = { rosto: [0.07, 0.86], roupa: [-0.36, 0.92] } as const;
+export type Focus = keyof typeof CLOSE;
+
+/** Câmera levemente acima, enquadrando a caixa da cena com folga (ou só a parte pedida). */
+export function frame(scene: Scene, focus?: Focus): { view: Mat4; camera: Vec3 } {
   const fov = 0.42;
-  const cx = (scene.min[0] + scene.max[0]) / 2;
+  const cx = focus ? 0 : (scene.min[0] + scene.max[0]) / 2;
   const low = Math.min(scene.min[1], -1.14);
-  const cy = (low + scene.max[1]) / 2;
+  const cy = focus ? CLOSE[focus][0] : (low + scene.max[1]) / 2;
   // o corpo não encolhe demais por causa de uma peça longe: meia altura mínima e máxima
-  const half = Math.min(1.85, Math.max(1.22, (scene.max[0] - scene.min[0]) / 2 + 0.07, (scene.max[1] - low) / 2 + 0.05));
+  const half = focus ? CLOSE[focus][1] : Math.min(1.85, Math.max(1.22, (scene.max[0] - scene.min[0]) / 2 + 0.07, (scene.max[1] - low) / 2 + 0.05));
   const distance = half / Math.tan(fov / 2) + 0.75;
-  const tilt = 0.09;
+  const tilt = scene.tilt;
   const camera: Vec3 = [cx, cy + Math.sin(tilt) * distance, Math.cos(tilt) * distance];
   const look = multiply(compose({ rot: [tilt, 0, 0] }), compose({ at: [-camera[0], -camera[1], -camera[2]] }));
   return { view: multiply(perspective(fov, 1, 0.5, 40), look), camera };
 }
 
-export function poseMatrices(scene: Scene, pose: Pose): Record<Group, Mat4> {
-  void scene;
+/** Para onde a cabeça, os objetos e o chão vão nesta pose. Os objetos acompanham a cabeça só em parte. */
+export function poseMatrices(pose: Pose): Record<Group, Mat4> {
   const head = around([0, -0.2, 0], [-pose.pitch, pose.yaw, 0]);
   return {
     head, floor: compose(),
@@ -295,7 +299,7 @@ export function faceState(scene: Scene, pose: Pose): { gazeX: number; gazeY: num
     gazeX: clamp(pose.gazeX + scene.restGaze[0], -1, 1),
     gazeY: clamp(pose.gazeY + scene.restGaze[1], -1, 1),
     open: clamp(scene.restOpen * pose.open, 0, 1.15),
-    smile: clamp(pose.smile, 0, 1),
+    smile: clamp(pose.smile + scene.restSmile, 0, 1),
   };
 }
 
@@ -354,17 +358,49 @@ function paintTexture(name: TextureName): HTMLCanvasElement {
       g.arc(x, y, r, 0, Math.PI * 2);
       g.fill();
     }
-  } else {
-    g.fillStyle = "#101521";
+  } else if (name === "draw") {                        // a pincelada de cores na mesa de desenho
+    g.fillStyle = "#eadfcb";
     g.fillRect(0, 0, 512, 512);
-    const colors = ["#7dd3fc", "#a7f3d0", "#fcd34d", "#c4b5fd", "#e5e7eb"];
-    for (let row = 0; row < 13; row++) {
-      let x = 36 + (row % 4 === 0 ? 0 : 40);
-      for (let i = 0; i < 3; i++) {
-        const width = 40 + ((row * 53 + i * 71) % 110);
+    g.strokeStyle = "#6f675b";
+    g.lineWidth = 5;
+    g.strokeRect(5, 5, 502, 502);
+    const colors = g.createLinearGradient(70, 0, 460, 0);
+    ["#3fa9f0", "#4a5bf0", "#8a4df0", "#e0489c", "#f79a35"].forEach((color, i) => colors.addColorStop(i / 4, color));
+    g.strokeStyle = colors;
+    g.lineCap = "round";
+    for (let i = 0; i < 26; i++) {                     // cerdas: cada fio com a sua largura e começo
+      const k = (i - 13) * 4.6;
+      g.globalAlpha = 0.86;
+      g.lineWidth = 6 + (i * 7) % 5;
+      g.beginPath();
+      g.moveTo(74 + ((i * 37) % 34), 398 + k * 0.55);
+      g.bezierCurveTo(150, 236 + k, 236, 104 + k, 268, 186 + k);
+      g.bezierCurveTo(292, 262 + k, 250, 372 + k * 0.9, 440 + ((i * 23) % 26), 176 + k * 0.5);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  } else {                                             // código na tela, nas cores da marca
+    g.fillStyle = "#10141f";
+    g.fillRect(0, 0, 512, 512);
+    const colors = ["#a8e01e", "#5cb8f2", "#a8e01e", "#4aa0e6", "#cfeaf8"];
+    for (let row = 0; row < 11; row++) {
+      let x = 40 + [0, 36, 36, 0, 40, 40, 0, 36, 72, 36, 0][row]!;
+      const y = 34 + row * 42;
+      if (row % 3 === 0) {
+        g.fillStyle = "#dcefff";
+        g.beginPath();
+        g.arc(x - 12, y + 8, 7, 0, Math.PI * 2);
+        g.fill();
+        x += 14;
+      }
+      for (let i = 0; i < 2 + (row % 3 === 1 ? 1 : 0); i++) {
+        const width = 62 + ((row * 53 + i * 71) % 118);
         g.fillStyle = colors[(row + i * 2) % colors.length]!;
-        g.fillRect(x, 30 + row * 37, width, 15);
+        g.beginPath();
+        g.roundRect(x, y, Math.min(width, 480 - x), 17, 8);
+        g.fill();
         x += width + 20;
+        if (x > 440) break;
       }
     }
   }

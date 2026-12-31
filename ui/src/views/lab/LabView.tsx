@@ -142,7 +142,7 @@ export function LabView({ onOpenSource, onConversation, onNewConversation }: {
               )}
               <section className="lab-memory-editor" aria-label={`Conhecimento de ${look.name}`}>
                 <header>
-                  <AgentAvatar agent={agent} size={44} decorative interactive />
+                  <AgentAvatar agent={agent} size={44} decorative />
                   <div className="min-w-0">
                     <h2 className="text-lg font-semibold text-fg">{getAgentDisplayName(agent)}</h2>
                     <p className="text-xs text-fg-muted">{getAgentPresentation(agent).role}</p>
@@ -169,7 +169,7 @@ export function LabView({ onOpenSource, onConversation, onNewConversation }: {
               ) : (
                 <Button icon="arrow-left" size="compact" onClick={() => go({ area: "agents" })}>Agentes</Button>
               )}
-              <AgentAvatar agent={agent} size={48} decorative interactive />
+              <AgentAvatar agent={agent} size={48} decorative />
               <div className="min-w-0 flex-1">
                 <h2 className="truncate text-lg font-semibold text-fg">{getAgentDisplayName(agent)}</h2>
                 <p className="truncate text-xs text-fg-muted">{spec?.role || getAgentPresentation(agent).role}</p>

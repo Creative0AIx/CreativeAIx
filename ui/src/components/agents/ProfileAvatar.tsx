@@ -10,6 +10,6 @@ export function ProfileAvatar({ icon, color, size, celebrate }: { icon: string; 
   const own = (COMPANION_AGENT_IDS as readonly string[]).includes(art);
   return (
     <AgentAvatar agent={own ? art : "MAESTRO"} artOverride={own ? "" : art} size={size} colorOverride={color}
-      celebrate={celebrate} interactive={size >= 96} frameless decorative />
+      celebrate={celebrate} frameless decorative />
   );
 }

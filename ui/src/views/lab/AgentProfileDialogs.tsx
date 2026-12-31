@@ -5,7 +5,6 @@ import { ProfileAvatar } from "../../components/agents/ProfileAvatar";
 import { characterId } from "../../lib/mascot";
 import { AppDialog, Button, Field } from "../../components/ui";
 import { getAgentColorPreset } from "../../lib/agentCustomization";
-import { ColorPicker } from "../../components/agents/ColorPicker";
 import { modelId } from "../../lib/chatResponse";
 import { core, pickFolder } from "../../lib/host";
 import { ANTHROPIC, shortModel } from "../task/ModelPicker";
@@ -108,8 +107,7 @@ export function AgentFormDialog({ open, agent, others = [], onOpenChange, onSave
         </div>
         <div className="cx-studio-options">
           <MascotPicker art={characterId(iconArt(draft.icon))} color={draft.color} label="Mascote do agente"
-            onChange={(art, color) => set({ icon: artIcon(art), ...(color && { color }) })} />
-          <ColorPicker value={draft.color} onChange={(color) => set({ color })} />
+            onChange={(art, color) => set({ icon: artIcon(art), ...(color && { color }) })} onColor={(color) => set({ color })} />
           <textarea className={AREA} rows={3} maxLength={2000} aria-label="Instruções do agente"
             placeholder="Instruções: estilo, prioridades, o que conferir antes de concluir"
             value={draft.instructions} onChange={(e) => set({ instructions: e.target.value })} />

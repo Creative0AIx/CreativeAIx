@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from "react";
-import { CLOTH, FRAME, hex as rgb, luminance, partner } from "../../lib/m3d/scene";
+import { CLOTH, FRAME, hex as rgb, partner } from "../../lib/m3d/scene";
 import { silhouette } from "../../lib/m3d/shape";
 import type { MascotSpec } from "../../lib/mascot";
 
@@ -267,15 +267,8 @@ function FrontAccessory({ kind }: { kind: string }) {
   return null;
 }
 
-/** Olhos chapados das silhuetas novas: pílula, ponto, risonho, maresia e bravo. */
-function simpleEye(kind: string, cx: number, inner: number): string | null {
-  if (kind === "pilula") return `M${cx - 5} 94 a5 5 0 0 1 10 0 v14 a5 5 0 0 1 -10 0 Z`;
-  if (kind === "ponto") return `M${cx - 6} 102 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0 Z`;
-  if (kind === "risonho") return `M${cx - 11} 107 Q${cx} 89 ${cx + 11} 107 L${cx + 7} 109 Q${cx} 98 ${cx - 7} 109 Z`;
-  if (kind === "maresia") return `M${cx - 11} 98 H${cx + 11} Q${cx + 9} 110 ${cx} 110 Q${cx - 9} 110 ${cx - 11} 98 Z`;
-  if (kind === "bravo") return `M${cx - 8 * inner} 92 L${cx + 7 * inner} 100 Q${cx + 6 * inner} 112 ${cx} 112 Q${cx - 8 * inner} 111 ${cx - 8 * inner} 92 Z`;
-  return null;
-}
+/** Até onde a pálpebra de cima desce em cada olhar (o olho vai de 90 a 114). */
+const LID: Record<string, number> = { atento: 92, relaxado: 101, feliz: 95, serio: 96 };
 
 export interface ModularMascotProps {
   spec: MascotSpec;
@@ -291,7 +284,6 @@ export const ModularMascot = memo(function ModularMascot({ spec, hex, uid, detai
   const toy = TOYS.includes(spec.body);
   const second = `#${partner(rgb(hex)).map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`;
   const outline = silhouette(spec.shape) || "M30 112 a70 70 0 1 0 140 0 a70 70 0 1 0 -140 0 Z";
-  const ink = toy && luminance(rgb(hex)) <= 0.62 ? "#ffffff" : "#13171f";
   const base = toy ? [mix(hex, "#ffffff", 0.5), mix(hex, "#ffffff", 0.14), hex, mix(hex, second, 0.7), second]
     : spec.body === "cor"
     ? [mix(hex, "#ffffff", 0.82), mix(hex, "#ffffff", 0.42), hex, mix(hex, "#000000", 0.3), mix(hex, "#000000", 0.55)]
@@ -300,7 +292,8 @@ export const ModularMascot = memo(function ModularMascot({ spec, hex, uid, detai
   const hat = CLOTH[spec.hatColor] ?? CLOTH.marrom!;
   const iris = IRIS[spec.eyes] ?? IRIS.azul!;
   const frame = FRAME[spec.frame] ?? FRAME.preto!;
-  const angry = spec.brows === "franzidas";
+  const angry = spec.look === "serio" || (spec.look === "natural" && spec.brows === "franzidas");
+  const top = LID[spec.look] ?? 97;
   const brow: Record<string, (cx: number, inner: number) => string> = {
     retas: (cx) => `M${cx - 13} 82 L${cx + 13} 82`,
     arqueadas: (cx) => `M${cx - 13} 85 Q${cx} 74 ${cx + 13} 85`,
@@ -349,19 +342,20 @@ export const ModularMascot = memo(function ModularMascot({ spec, hex, uid, detai
         )}
       </g>
       <g className="cx-agent-grok-eyes">
-        {([[78, 1], [122, -1]] as const).map(([cx, inner]) => simpleEye(spec.eyes, cx, inner) ? (
-          <path key={cx} d={simpleEye(spec.eyes, cx, inner)!} fill={ink} />
-        ) : (
+        {([[78, 1], [122, -1]] as const).map(([cx, inner]) => (
           <g key={cx}>
             <ellipse cx={cx} cy="102" rx="14.5" ry="12" fill="#f7f8fb" />
             <circle cx={cx} cy="103" r="7.6" fill={iris} />
             <circle cx={cx} cy="103" r="4" fill="#121319" />
             <circle cx={cx + 2.6} cy="100" r="2.1" fill="#ffffff" />
-            {/* pálpebra: olhar atento como nos renders, recortada no formato do olho */}
+            {/* pálpebras recortadas no formato do olho, como nos renders */}
             <clipPath id={`${uid}-eye${cx}`}><ellipse cx={cx} cy="102" rx="14.5" ry="12" /></clipPath>
-            <path clipPath={`url(#${uid}-eye${cx})`} d={angry ? `M${cx - 16 * inner} 88 L${cx + 16 * inner} 88 L${cx + 16 * inner} 102 L${cx - 16 * inner} 93 Z`
-              : `M${cx - 16} 88 H${cx + 16} V97 Q${cx} 92 ${cx - 16} 97 Z`} fill={lid} />
-            <path d={angry ? `M${cx - 14 * inner} 94 L${cx + 14 * inner} 101` : `M${cx - 14} 97 Q${cx} 92 ${cx + 14} 97`}
+            <g clipPath={`url(#${uid}-eye${cx})`} fill={lid}>
+              <path d={angry ? `M${cx - 16 * inner} 88 L${cx + 16 * inner} 88 L${cx + 16 * inner} ${top + 5} L${cx - 16 * inner} ${top - 4} Z`
+                : `M${cx - 16} 88 H${cx + 16} V${top} Q${cx} ${top - 5} ${cx - 16} ${top} Z`} />
+              {spec.look === "feliz" && <path d={`M${cx - 16} 116 V109 Q${cx} 101 ${cx + 16} 109 V116 Z`} />}
+            </g>
+            <path d={angry ? `M${cx - 14 * inner} ${top - 3} L${cx + 14 * inner} ${top + 4}` : `M${cx - 14} ${top} Q${cx} ${top - 5} ${cx + 14} ${top}`}
               stroke="#3a3c45" strokeWidth="2.2" fill="none" strokeLinecap="round" />
           </g>
         ))}

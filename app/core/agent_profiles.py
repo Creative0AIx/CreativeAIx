@@ -30,14 +30,14 @@ TOOLS = ("FILE", "DATA", "CODE", "WEB", "DESKTOP", "BRAIN")          # BRAIN: co
 TOOL_LABELS = {"FILE": "Arquivos", "DATA": "Dados", "CODE": "Código", "WEB": "Web", "DESKTOP": "Desktop",
                "BRAIN": "Cérebro", "EXTCODE": "Claude / Codex"}
 # Visual: os mascotes 3D do app (os mesmos de ui/src/lib/agentCustomization.ts) ou um montado peça por peça.
-# CLASSICO é a escultura anterior; PROGRAMADOR, SURFISTA e LEITOR seguem válidos em perfis já salvos.
-ICONS = tuple(f"art:{a}" for a in ("MAESTRO", "FILE", "CODE", "DATA", "DESKTOP", "WEB", "DETETIVE", "CLASSICO",
-                                   "PROGRAMADOR", "SURFISTA", "LEITOR"))
+# CLASSICO, PROGRAMADOR, SURFISTA e LEITOR saíram da escolha, mas seguem válidos em perfis já salvos.
+ICONS = tuple(f"art:{a}" for a in ("MAESTRO", "FILE", "CODE", "DATA", "DESKTOP", "WEB", "DESIGNER", "DETETIVE",
+                                   "CLASSICO", "PROGRAMADOR", "SURFISTA", "LEITOR"))
 # A esfera e as silhuetas que existiam antes: quem tinha uma fica com o mascote mais simples (o resto do perfil não muda)
 _OLD_ICONS = tuple(f"form:{f}" for f in ("orb", "blob", "squircle", "capsule", "prism", "hex", "drop"))
-PLAIN = "mod:vinil.pilula.nenhum.preto.nenhum.marrom.nenhuma.nenhuma.nenhum.nenhum.clara.nenhum.nenhum.seixo"
-# Mascote montável: peças em palavras curtas (o mesmo formato de ui/src/lib/mascot.ts; de 10 no antigo a 14 hoje)
-_MODULAR = re.compile(r"mod:[a-z]{2,12}(\.[a-z]{2,12}){9,13}")
+PLAIN = "mod:vinil.azul.nenhum.preto.nenhum.marrom.nenhuma.sorriso.nenhum.nenhum.clara.nenhum.nenhum.seixo.natural"
+# Mascote montável: peças em palavras curtas (o mesmo formato de ui/src/lib/mascot.ts; de 10 no antigo a 15 hoje)
+_MODULAR = re.compile(r"mod:[a-z]{2,12}(\.[a-z]{2,12}){9,14}")
 
 
 def _icon(icon):

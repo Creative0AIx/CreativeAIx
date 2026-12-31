@@ -48,12 +48,12 @@ function contrastRatio(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-describe("identidade visual, personalização estilo Grok Bot e camadas animadas", () => {
+describe("identidade visual e personalização", () => {
   afterEach(() => {
     resetAllAgentCustomizations();
   });
 
-  it("mantém os seis IDs estáveis, PNGs transparentes e camadas separadas (_base, _props, _eyes)", () => {
+  it("mantém os seis IDs estáveis e a imagem parada de cada agente", () => {
     expect(COMPANION_AGENT_IDS).toEqual(["MAESTRO", "FILE", "CODE", "DATA", "DESKTOP", "WEB"]);
     expect(agentLabel("CODE")).toBe("Código");
     expect(agentLabel("FILE")).toBe("Arquivos");
@@ -66,50 +66,32 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
       expect(info.expectedAsset).toMatch(/^CreativeAIx_Agente_\w+\.png$/);
       expect(info.asset).toMatch(/^\.\/agents\/CreativeAIx_Agente_\w+\.png$/);
       expect(info.thumb).toMatch(/^\.\/agents\/CreativeAIx_Agente_\w+@sm\.png$/);
-      expect(info.rig).not.toBeNull();
-      expect(info.rig?.base).toMatch(/^\.\/agents\/CreativeAIx_Agente_\w+_base\.png$/);
-      expect(info.rig?.props).toMatch(/^\.\/agents\/CreativeAIx_Agente_\w+_props\.png$/);
-      expect(info.rig?.eyes).toMatch(/^\.\/agents\/CreativeAIx_Agente_\w+_eyes\.png$/);
-      expect(info.rig!.eyeOriginX).toBeGreaterThan(20);
-      expect(info.rig!.eyeOriginY).toBeGreaterThan(20);
       expect(info.optical.scale).toBeGreaterThanOrEqual(0.9);
       expect(info.optical.scale).toBeLessThanOrEqual(1.15);
     }
     expect(AGENT_REGISTRY.CODE?.fallback).toBe("</>");
   });
 
-  it("renderiza AgentAvatar compacto, em camadas animadas 3D e fallback resiliente", () => {
+  it("renderiza o personagem 3D em qualquer tamanho e fallback resiliente", () => {
     // O padrão é o personagem 3D, desenhado no canvas e com nome acessível
     const live = renderToStaticMarkup(<AgentAvatar agent="WEB" size={44} />);
     expect(live).toContain('data-character="WEB"');
     expect(live).toContain("<canvas");
     expect(live).toContain('aria-label="Agente Web"');
 
-    const standalone = renderToStaticMarkup(<AgentAvatar agent="WEB" size={44} artOverride="CLASSICO" />);
-    expect(standalone).toContain('width="44"');
-    expect(standalone).toContain('height="44"');
-    expect(standalone).toContain('alt="Agente Web"');
-    expect(standalone).toContain("srcSet=");
+    // sem 3D para aquele desenho, a imagem parada, nítida em tela densa
+    const still = renderToStaticMarkup(<AgentAvatar agent="WEB" size={44} srcOverride="./agents/x.png" />);
+    expect(still).toContain('width="44"');
+    expect(still).toContain('height="44"');
+    expect(still).toContain('alt="Agente Web"');
 
     const decorative = renderToStaticMarkup(<AgentAvatar agent="FILE" size="xs" decorative />);
     expect(decorative).toContain('aria-hidden="true"');
     expect(decorative).not.toContain("aria-label=");
 
-    const codeImg = renderToStaticMarkup(<AgentAvatar agent="CODE" size={64} artOverride="CLASSICO" />);
-    expect(codeImg).toContain("CreativeAIx_Agente_Codigo@sm.png");
-    expect(codeImg).toContain('alt="Agente Código"');
+    // quem tinha a escultura clássica salva vê um personagem 3D
+    expect(renderToStaticMarkup(<AgentAvatar agent="CODE" size={64} artOverride="CLASSICO" />)).toContain('data-character="MAESTRO"');
 
-    // Palco grande ou interativo monta as 3 camadas (_base + _props + _eyes) para olhar vivo e recoloração seletiva
-    const layered = renderToStaticMarkup(<AgentAvatar agent="MAESTRO" size={124} interactive frameless artOverride="CLASSICO" />);
-    expect(layered).toContain("CreativeAIx_Agente_Maestro_base.png");
-    expect(layered).toContain("CreativeAIx_Agente_Maestro_props.png");
-    expect(layered).toContain("CreativeAIx_Agente_Maestro_eyes.png");
-    expect(layered).toContain("cx-agent-avatar--frameless");
-
-    // Cor personalizada aplica filtro SVG <feColorMatrix> apenas na camada base
-    const tinted = renderToStaticMarkup(<AgentAvatar agent="DATA" size={72} colorOverride="violet" artOverride="CLASSICO" />);
-    expect(tinted).toContain("feColorMatrix");
-    expect(tinted).toContain('data-color="violet"');
     // No 3D a cor vai direto no material, sem filtro por cima da imagem
     const tinted3d = renderToStaticMarkup(<AgentAvatar agent="DATA" size={72} colorOverride="violet" />);
     expect(tinted3d).not.toContain("feColorMatrix");
@@ -144,11 +126,14 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
 
     const studioHtml = renderToStaticMarkup(<AgentCustomizerStudio agent="CODE" />);
     expect(studioHtml).toContain("DevBot");
-    expect(studioHtml).toContain('aria-label="Cor do agente"');
+    // a cor fica num lugar só: a aba Corpo da montagem
+    expect(studioHtml).not.toContain('aria-label="Cor do agente"');
+    expect(studioHtml).not.toContain('aria-label="Modo de animação do agente"');
+    updateAgentCustomization("CODE", { art: PLAIN_MASCOT });
+    expect(renderToStaticMarkup(<AgentCustomizerStudio agent="CODE" />).match(/aria-label="Cor do agente"/g)).toHaveLength(1);
+    updateAgentCustomization("CODE", { art: "" });
     expect(studioHtml).not.toContain("Esfera");
-    expect(studioHtml).toContain('aria-label="Cor própria em HEX"');
     expect(studioHtml).not.toContain("Grok Bot");
-    expect(studioHtml).toContain('aria-label="Modo de animação do agente"');
     // A mesma escolha oferecida ao criar um agente, com os originais na frente
     expect(studioHtml).toContain('aria-label="Mascote 3D do agente"');
     expect(studioHtml).toContain("Detetive");
@@ -183,14 +168,16 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
     expect(getAgentCustomization("CODE").art).toBe("DATA");
   });
 
+  it("quem usava a escultura clássica volta ao mascote do próprio agente", () => {
+    updateAgentCustomization("DATA", { color: "teal", art: "CLASSICO" });
+    expect(getAgentCustomization("DATA")).toMatchObject({ color: "teal", art: "" });
+  });
+
   it("aceita cor própria em HEX", () => {
     updateAgentCustomization("DATA", { color: "#1F7A4A" as AgentColorId });
     expect(getAgentCustomization("DATA").color).toBe("#1f7a4a");
     updateAgentCustomization("DATA", { color: "verde-limão" as AgentColorId });
     expect(getAgentCustomization("DATA").color).toBe("auto");               // texto que não é cor não fica salvo
-    const tinted = renderToStaticMarkup(
-      <AgentAvatar agent="DATA" size={72} colorOverride="#1f7a4a" artOverride="CLASSICO" />);
-    expect(tinted).toContain("url(#cx-agent-tint-x1f7a4a)");                // "#" não pode entrar no url()
   });
 
   it("renderiza AgentCard com semântica acessível, seleção não dependente apenas de cor e estado indisponível", () => {

@@ -6,7 +6,7 @@ function Linked({ id, color, onOpen }: { id: string; color: AgentColorId; onOpen
   const mood = useCharacterMood(id);
   return (
     <AgentCharacterCard compact name={getAgentDisplayName(id)} role={getAgentPresentation(id).role} color={color} mood={mood}
-      onOpen={onOpen} character={<AgentAvatar agent={id} size={184} decorative interactive frameless celebrate={mood.celebrating} />} />
+      onOpen={onOpen} character={<AgentAvatar agent={id} size={184} decorative frameless celebrate={mood.celebrating} />} />
   );
 }
 
