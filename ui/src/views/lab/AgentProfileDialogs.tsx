@@ -106,7 +106,7 @@ export function AgentFormDialog({ open, agent, others = [], onOpenChange, onSave
           )}
         </div>
         <div className="cx-studio-options">
-          <MascotPicker art={characterId(iconArt(draft.icon))} color={draft.color} label="Mascote do agente"
+          <MascotPicker art={characterId(iconArt(draft.icon))} color={draft.color}
             onChange={(art, color) => set({ icon: artIcon(art), ...(color && { color }) })} onColor={(color) => set({ color })} />
           <textarea className={AREA} rows={3} maxLength={2000} aria-label="Instruções do agente"
             placeholder="Instruções: estilo, prioridades, o que conferir antes de concluir"

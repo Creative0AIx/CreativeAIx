@@ -17,7 +17,8 @@ import { dispatchTask, taskStore, useTask, wireTaskEvents, wireVoiceEvents } fro
 import { useCoreEvent, useCoreStatus } from "./lib/useCore";
 import { wireMainWindow } from "./lib/windowing";
 import type { Harness } from "./views/HarnessView";
-import { startTask, TaskView } from "./views/task/TaskView";
+import { TaskView } from "./views/task/TaskView";
+import { startTask } from "./lib/startTask";
 
 // Telas carregadas sob demanda: a Conversa abre logo; o resto (Markdown, grafo, Lab...) so quando visitado.
 const ActivityView = lazy(() => import("./views/ActivityView").then((m) => ({ default: m.ActivityView })));

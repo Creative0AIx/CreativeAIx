@@ -10,6 +10,7 @@ import { deriveAgentExecution, doneLabel, statusFromTurnStatus, type AgentStatus
 import { cn } from "../../lib/cn";
 import { dispatchTask, useTask } from "../../lib/stores";
 import { core, openExternal } from "../../lib/host";
+import { startTask } from "../../lib/startTask";
 
 // Markdown (react-markdown + remark-gfm, ~170 KB) carrega sob demanda: a abertura do app nao paga por ele
 const Prose = lazy(() => import("../../components/Prose").then((m) => ({ default: m.Prose })));
@@ -84,13 +85,6 @@ const SUGGESTIONS: Array<{ icon: IconName; text: string }> = [
   { icon: "folder", text: "Organize os arquivos da pasta Downloads por tipo" },
   { icon: "monitor", text: "Abra o Bloco de Notas e anote uma pauta rápida" },
 ];
-
-export function startTask(raw: string, opts: ComposerOptions, heard?: string) {
-  const text = raw.trim();
-  dispatchTask({ type: "start", text, heard, dryRun: opts.dryRun, now: Date.now() });
-  if (opts.tool) void core().call("executeWithTool", text, opts.tool, opts.folder || "", opts.dryRun, opts.report);
-  else void core().call("executeTask", text, opts.dryRun, opts.report);
-}
 
 interface DevMode {
   enabled: boolean;
@@ -270,6 +264,9 @@ function UserBubble({ text, sub }: { text: string; sub?: string }) {
   );
 }
 
+/** Mascote ao lado das respostas: o mesmo 3D solto e animado da tela inicial. Fora da tela ele para sozinho. */
+const REPLY_MASCOT = 76;
+
 /** Resposta do assistente. Quem aparece é o Maestro ou o agente criado dono da conversa: os especialistas
     trabalham por trás e não assinam mensagens. */
 function Assistant({
@@ -292,12 +289,10 @@ function Assistant({
   const displayName = owner ? owner.name : getAgentDisplayName("MAESTRO");
   return (
     <div className="flex items-start gap-3" data-chat-author={owner ? owner.id : "MAESTRO"}>
-      {showHeader && owner ? (
-        <ProfileAvatar icon={owner.icon} color={owner.color} size={40} />
-      ) : showHeader ? (
-        <AgentAvatar agent="MAESTRO" size={40} decorative className="mt-0.5" />
+      {owner ? (
+        <ProfileAvatar icon={owner.icon} color={owner.color} size={REPLY_MASCOT} />
       ) : (
-        <span className="w-10 shrink-0" aria-hidden="true" />
+        <AgentAvatar agent="MAESTRO" size={REPLY_MASCOT} frameless decorative />
       )}
       <div className="min-w-0 flex-1">
         {(showHeader || statusState === "error" || statusState === "awaiting_approval") && (

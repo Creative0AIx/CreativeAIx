@@ -127,6 +127,12 @@ class Bridge(QObject, BridgeCore):
         if self._window_mode:
             self._window_mode.main_activated()
 
+    @Slot(bool)
+    def setMiniExpanded(self, expanded: bool) -> None:
+        """Clique no mascote companheiro: abre o painel ou recolhe."""
+        if self._window_mode:
+            self._window_mode.set_expanded(expanded)
+
     @Slot(result="QVariantList")
     def cursorPos(self) -> list:
         """Posicao global do cursor (orbe do mini chat: abrir o trajeto com o cursor em cima sem a janela

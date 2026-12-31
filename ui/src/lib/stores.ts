@@ -117,5 +117,5 @@ export function wireVoiceEvents(): void {
 }
 
 export function useVoice(): VoiceState {
-  return useSyncExternalStore(voiceStore.subscribe, voiceStore.get);
+  return useSyncExternalStore(voiceStore.subscribe, voiceStore.get, voiceStore.get);
 }

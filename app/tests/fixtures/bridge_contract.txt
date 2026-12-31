@@ -157,6 +157,7 @@ slot rsiHistory(QString) -> QString
 slot saveSettings(QString) -> QString
 slot setIntroSeen(QString,bool) -> void
 slot setLiveConversation(bool) -> void
+slot setMiniExpanded(bool) -> void
 slot setTitleBarColor(QString) -> void
 slot studioAgent(QString) -> QString
 slot studioSave(QString,QString) -> QString

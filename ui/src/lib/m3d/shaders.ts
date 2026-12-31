@@ -34,7 +34,7 @@ uniform vec3 uColor, uCamera, uIris;
 uniform float uMetal, uRough, uOpacity, uGlow, uOpen, uSmile, uTilt;
 uniform vec2 uGaze;
 uniform int uKind;            // 0 comum, 1 pele (com rosto), 2 lente, 3 feltro, 4 sombra, 5 textura, 6 cabelo, 7 tela, 8 acrílico, 9 vidro, 10 tricô, 11 água
-uniform int uMouth, uTrait, uFinish;   // traço: 1 bochechas, 2 sardas, 3 cílios, 4 zinco, 5 curativo
+uniform int uMouth, uTrait, uVinyl;   // traço: 1 bochechas, 2 sardas, 3 cílios, 4 zinco, 5 curativo
                               // acabamento: 1 holográfico, 2 galáxia, 3 vinil, 4 listras, 5 xadrez, 6 tie-dye
 uniform vec3 uSecond;         // segunda cor do vinil
 uniform vec3 uEye;            // distância ao centro, altura e escala dos olhos
@@ -103,7 +103,6 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
   if (p.z < 0.25) return 0.0;
   float eyeMask = 0.0;
   vec3 ink = vec3(0.006, 0.007, 0.009);
-  vec3 stroke = uFinish == 2 ? vec3(0.60, 0.56, 0.95) : ink;         // no corpo escuro, traço claro
   aa /= uEye.z;
   for (int i = 0; i < 2; i++) {
     float side = i == 0 ? -1.0 : 1.0;
@@ -148,7 +147,7 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
         float h = sat(dot(pa, ba) / dot(ba, ba));
         lash = max(lash, band(length(pa - ba * h), 0.018 * (1.0 - 0.7 * h), aa));
       }
-      base = mix(base, stroke, lash);
+      base = mix(base, ink, lash);
       metal *= 1.0 - lash;
       rough = mix(rough, 0.4, lash);
     }
@@ -215,7 +214,7 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
       hollow = band(length(m + vec2(0.0, 0.01)), 0.050, aa);
       base = mix(base, vec3(0.020, 0.003, 0.005), hollow);
     }
-    base = mix(base, stroke, groove * 0.97);
+    base = mix(base, ink, groove * 0.97);
     metal *= 1.0 - groove;
     base *= 1.0 + 0.50 * lip * (1.0 - groove);
   }
@@ -226,7 +225,7 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
       if (uTrait == 1) {                             // bochechas coradas
         vec2 d = (p.xy - vec2(side * 0.60, -0.26)) / vec2(0.17, 0.11);
         float blush = exp(-dot(d, d) * 1.8);
-        base = mix(base, uFinish >= 3 ? mix(linear(uSecond), vec3(1.0, 0.72, 0.74), 0.55) : linear(vec3(1.0, 0.40, 0.50)), blush * 0.9);
+        base = mix(base, uVinyl == 1 ? mix(linear(uSecond), vec3(1.0, 0.72, 0.74), 0.55) : linear(vec3(1.0, 0.40, 0.50)), blush * 0.9);
         metal *= 1.0 - blush * 0.75;
         rough = mix(rough, 0.62, blush);
       } else {                                       // sardas
@@ -269,40 +268,14 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
   return eyeMask;
 }
 
-/** Vinil de brinquedo: cor viva com uma luz da segunda cor por dentro, e as estampas de praia e de rua por cima. */
-void toy(vec3 p, vec3 n, inout vec3 base, inout float rough, float aa) {
-  vec3 second = linear(uSecond), sand = linear(vec3(0.965, 0.925, 0.83));
+/** Vinil de brinquedo: cor viva com uma luz da segunda cor por dentro. */
+void toy(vec3 p, inout vec3 base) {
+  vec3 second = linear(uSecond);
   // a luz de dentro mora embaixo e segue o olhar de leve
   vec2 g = p.xy - vec2(0.10 + uGaze.x * 0.30, -0.95 + uGaze.y * 0.22);
   float inner = exp(-dot(g, g) * 1.25);
   vec3 deep = base * mix(0.62, 1.0, smoothstep(1.05, 0.25, p.y));
-  if (uFinish == 3) {
-    base = mix(deep, second, inner * 0.92);
-  } else if (uFinish == 4) {                         // faixas de prancha e de van dos anos 70, subindo de um lado ao outro
-    float wave = p.y + 0.60 - 0.30 * smoothstep(-0.75, 0.95, p.x) - 0.10 * sin(p.x * 2.3 + 0.6);
-    base = mix(deep, second, inner * 0.35);
-    vec3 stripes[4] = vec3[4](sand, second, mix(base, vec3(0.0), 0.45), sand);
-    for (int i = 0; i < 4; i++) {
-      float at = wave + 0.115 * float(i);
-      float line = smoothstep(-aa, aa, at) * smoothstep(-aa, aa, 0.094 - at);
-      base = mix(base, stripes[i], line);
-    }
-  } else if (uFinish == 5) {                         // barra xadrez
-    base = mix(deep, second, inner * 0.30);
-    float turn = atan(p.x, p.z) / 6.28318 * 28.0, row = (p.y + 0.34) / 0.185;
-    float even = (step(0.5, fract(turn * 0.5)) - 0.5) * (step(0.5, fract(row * 0.5)) - 0.5) > 0.0 ? 1.0 : 0.0;
-    float zone = smoothstep(aa, -aa, p.y + 0.34);
-    base = mix(base, mix(linear(vec3(0.09, 0.10, 0.12)), sand, even), zone);
-    base = mix(base, second, zone * smoothstep(aa, -aa, abs(p.y + 0.36) - 0.022));
-  } else {                                           // tie-dye: espiral torcida a partir do ombro
-    vec2 c = p.xy - vec2(-0.30, 0.42);
-    float r = length(c);
-    float swirl = sin(atan(c.y, c.x) * 3.0 + r * 6.5 + noise(p * 4.0) * 1.7);
-    float bleed = noise(p * 9.0) * 0.35;
-    base = mix(deep, second, smoothstep(-0.15, 0.45, swirl + bleed - 0.15) * 0.95);
-    base = mix(base, sand, smoothstep(0.80, 1.05, swirl + bleed) * 0.55);
-    rough = 0.42;
-  }
+  base = mix(deep, second, inner * 0.92);
 }
 
 void main() {
@@ -318,27 +291,15 @@ void main() {
   vec3 base = linear(uColor);
   float rough = uRough, metal = uMetal, alpha = uOpacity;
   vec3 emit = vec3(0.0);
-  float eyeMask = 0.0, star = 0.0;
+  float eyeMask = 0.0;
   float aa = max(length(fwidth(vLocal.xy)) * 0.65, 0.0015);
 
   if (uKind == 1) {
-    if (uFinish < 3) {                               // grão do metal acetinado
+    if (uVinyl == 0) {                               // grão do metal acetinado
       float grain = noise(vLocal * 120.0) - 0.5;
       base *= 1.0 + 0.055 * grain + 0.05 * (noise(vLocal * 9.0) - 0.5);
       rough = sat(rough + 0.08 * grain);
-    } else toy(vLocal, n, base, rough, aa);
-    if (uFinish == 1) {                              // holográfico: a cor muda com o ângulo
-      float h = sat(dot(n, v)) * 1.35 + vLocal.y * 0.34 + vLocal.x * 0.24 + noise(vLocal * 2.6) * 0.32;
-      base = mix(base, 0.56 + 0.44 * cos(6.28318 * (h + vec3(0.0, 0.33, 0.67))), 0.80);
-    } else if (uFinish == 2) {                       // galáxia: nebulosas e estrelas presas ao corpo
-      float cloud = noise(vLocal * 2.4) * 0.65 + noise(vLocal * 6.0) * 0.35;
-      base = mix(base, linear(vec3(0.52, 0.20, 0.72)), smoothstep(0.42, 0.76, cloud));
-      base = mix(base, linear(vec3(0.08, 0.50, 0.70)), smoothstep(0.55, 0.86, noise(vLocal * 3.3 + 7.0)) * 0.8);
-      vec3 cell = floor(vLocal * 14.0), off = fract(vLocal * 14.0) - 0.5;
-      off -= (vec3(hash(cell + 1.0), hash(cell + 2.0), hash(cell + 5.0)) - 0.5) * 0.7;      // fora da grade
-      float twinkle = hash(cell + 3.0);
-      star = step(0.70, hash(cell)) * smoothstep(0.10 + 0.24 * twinkle, 0.03, length(off)) * (0.35 + twinkle);
-    }
+    } else toy(vLocal, base);
     eyeMask = face(vLocal, base, rough, metal, emit, aa);
   }
   if (uKind == 5) base *= linear(texture(uMap, vUv).rgb);
@@ -387,7 +348,7 @@ void main() {
   // contraluz que separa a silhueta do fundo
   color += vec3(0.55, 0.62, 0.78) * pow(1.0 - nv, 3.0) * max(0.0, dot(n, normalize(vec3(0.65, 0.35, -0.68)))) * 0.55;
   if (uKind == 3 || uKind == 10) color += base * pow(1.0 - nv, 2.2) * 0.45;
-  if (uKind == 1 && uFinish == 0 && uMetal > 0.5) {  // metal acetinado das artes: luz larga na testa e outra no meio do rosto, base escura e um filete de cada lado
+  if (uKind == 1 && uVinyl == 0 && uMetal > 0.5) {  // metal acetinado das artes: luz larga na testa e outra no meio do rosto, base escura e um filete de cada lado
     float up = smoothstep(-0.95, 0.10, n.y);
     vec3 satin = mix(vec3(0.20, 0.19, 0.18), vec3(0.36, 0.365, 0.385), up);
     vec2 g = (n.xy - vec2(-0.03, 0.50)) / vec2(0.62, 0.34);
@@ -406,10 +367,9 @@ void main() {
   // sombra de contato: escurece onde o corpo chega perto do chão
   color *= mix(0.55, 1.0, smoothstep(-1.18, uKind == 1 ? -0.70 : -0.40, vPos.y));
   color += base * uGlow;
-  if (uKind == 1 && uFinish >= 3) {                 // a borda acende como borracha translúcida
+  if (uKind == 1 && uVinyl == 1) {                 // a borda acende como borracha translúcida
     color += base * (0.16 + 0.55 * pow(1.0 - nv, 2.0)) + linear(uSecond) * 0.30 * pow(1.0 - nv, 3.0) * sat(0.4 - n.y);
   }
-  if (uKind == 1 && uFinish == 2) color += vec3(1.5, 1.4, 1.7) * star + linear(vec3(0.46, 0.36, 0.96)) * pow(1.0 - nv, 2.4) * 0.8;
 
   if (eyeMask > 0.0) color = mix(color, emit * mix(0.58, 1.0, vis) + env(r, 0.02) * 0.035, eyeMask);
 

@@ -149,7 +149,7 @@ export const AgentAvatar = memo(function AgentAvatar({
         <span className="cx-agent-avatar__rig cx-agent-avatar__rig--3d">
           <Mascot3D
             spec={character}
-            tint={mascotTint(character, color)}
+            tint={mascotTint(color)}
             px={px}
             motion={motion}
             live={px >= 36 && motion !== "still"}

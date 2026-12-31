@@ -1,11 +1,11 @@
-import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { getAgentColorPreset, mascotTint, type AgentColorId } from "../../lib/agentCustomization";
 import { CLOTH, FRAME } from "../../lib/m3d/scene";
 import type { Focus } from "../../lib/m3d/renderer";
 import { DEFAULT_MASCOT, MASCOT_PARTS, serializeMascot, type MascotPartKey, type MascotSpec } from "../../lib/mascot";
 import { onRadioKeys } from "../../lib/radioKeys";
 import { ColorPicker } from "./ColorPicker";
-import { MascotThumb } from "./MascotThumb";
+import { MascotThumb, warmMascotThumbs } from "./MascotThumb";
 
 /** Peças que são só uma cor: aparecem como bolinhas. */
 const SWATCHES: Partial<Record<MascotPartKey, Readonly<Record<string, string>>>> = {
@@ -20,7 +20,6 @@ const SWATCHES: Partial<Record<MascotPartKey, Readonly<Record<string, string>>>>
 /** Listas longas, separadas pelo que a pessoa procura; as outras peças aparecem numa grade só.
  *  Toda opção da peça precisa estar num grupo, senão ninguém a encontra (agentProfiles.test.tsx confere). */
 export const SETS: Partial<Record<MascotPartKey, ReadonlyArray<readonly [label: string, ids: readonly string[]]>>> = {
-  body: [["Metais", ["prata", "ouro", "holografico", "galaxia"]], ["Vinil e estampas", ["vinil", "fosco", "listras", "xadrez", "tiedye"]]],
   glasses: [["Do dia a dia", ["nenhum", "quadrado", "fino", "redondo", "oval", "retro", "monoculo"]],
     ["Divertidos", ["esportivo", "pixel", "estrela", "coracao"]]],
   hat: [["Bonés e gorros", ["nenhum", "bone", "virado", "viseira", "gorro", "touca", "bandana"]],
@@ -41,10 +40,12 @@ const GROUPS: ReadonlyArray<{ id: string; label: string; parts: readonly MascotP
   { id: "roupa", label: "Roupa", parts: ["outfit"] },
   { id: "objetos", label: "Objetos", parts: ["accessory", "pet"] },
 ];
+const TILE_PX = 72;
+/** Peças com duas ou três opções: miniaturas grandes, lado a lado. */
+const WIDE: readonly MascotPartKey[] = ["shape", "body"];
 const ZOOM: Partial<Record<MascotPartKey, Focus>> = { look: "rosto", brows: "rosto", mouth: "rosto", face: "rosto", glasses: "rosto", outfit: "roupa" };
 
 const HATS_WITHOUT_COLOR = ["nenhum", "astronauta", "flores", "coroa"];
-const OWN_COLOR = ["ouro", "holografico", "galaxia"];
 /** Por que uma cor não muda nada agora. A linha continua no lugar, apagada: sumir com ela mexeria no resto da tela. */
 function idle(key: MascotPartKey, spec: MascotSpec): string {
   if (key === "hatColor" && HATS_WITHOUT_COLOR.includes(spec.hat)) return spec.hat === "nenhum" ? "Escolha algo para a cabeça" : "Esta peça tem cor própria";
@@ -52,14 +53,11 @@ function idle(key: MascotPartKey, spec: MascotSpec): string {
   return key === "lens" && spec.glasses === "pixel" ? "O modelo Pixel usa a própria tela" : "";
 }
 
-/** "Cor do agente" era o metal na cor da marca: hoje é Metal com a cor escolhida logo abaixo. */
-const chosen = (spec: MascotSpec, key: MascotPartKey) => (key === "body" && spec.body === "cor" ? "prata" : spec[key]);
-
-/** O mesmo corpo da pessoa só com a peça em questão: a miniatura mostra a peça, não a fantasia inteira. */
-function sample(spec: MascotSpec, key: MascotPartKey, id: string): MascotSpec {
-  const face = ZOOM[key] === "rosto";
+/** A peça em questão sobre um rosto neutro, com o formato e as cores da pessoa. Olhar, sobrancelha e boca escolhidos
+ *  ficam de fora: senão trocar um deles redesenhava as miniaturas de todas as outras peças. */
+export function sample(spec: MascotSpec, key: MascotPartKey, id: string): MascotSpec {
   return { ...DEFAULT_MASCOT, shape: spec.shape, body: spec.body, eyes: spec.eyes, frame: spec.frame, lens: spec.lens, hatColor: spec.hatColor,
-    glasses: "nenhum", brows: face ? spec.brows : "nenhuma", mouth: face ? spec.mouth : "sorriso", look: face ? spec.look : "natural", [key]: id };
+    glasses: "nenhum", brows: "nenhuma", [key]: id };
 }
 
 function PartHeader({ title, value }: { title: string; value?: string }) {
@@ -80,7 +78,7 @@ function PartOptions({ part: key, spec, color, onChange }: {
   const part = MASCOT_PARTS.find((p) => p.key === key)!;
   const options = part.options as ReadonlyArray<readonly [string, string]>;
   const swatches = SWATCHES[key];
-  const current = chosen(spec, key), off = idle(key, spec);
+  const current = spec[key], off = idle(key, spec);
   const button = (id: string) => {
     const label = options.find((o) => o[0] === id)![1];
     const checked = current === id;
@@ -93,7 +91,7 @@ function PartOptions({ part: key, spec, color, onChange }: {
     const look = sample(spec, key, id);
     return (
       <button key={id} {...common} className="cx-mascot-tile">
-        <span className="cx-mascot-tile__art"><MascotThumb spec={look} tint={mascotTint(look, color)} px={72} focus={ZOOM[key]} /></span>
+        <span className="cx-mascot-tile__art"><MascotThumb spec={look} tint={mascotTint(color)} px={TILE_PX} focus={ZOOM[key]} /></span>
         <span className="cx-mascot-tile__label">{label}</span>
       </button>
     );
@@ -102,7 +100,7 @@ function PartOptions({ part: key, spec, color, onChange }: {
     <div className="cx-part" data-off={off ? "" : undefined}>
       <PartHeader title={part.label} value={off || options.find(([id]) => id === current)?.[1]} />
       <div role="radiogroup" aria-label={part.label} onKeyDown={onRadioKeys}
-        className={swatches ? "cx-grok-swatches" : key === "shape" ? "cx-mascot-grid cx-mascot-grid--shapes" : "cx-mascot-grid"}>
+        className={swatches ? "cx-grok-swatches" : WIDE.includes(key) ? "cx-mascot-grid cx-mascot-grid--shapes" : "cx-mascot-grid"}>
         {SETS[key] ? SETS[key]!.map(([label, ids]) => [
           <span key={label} className="cx-mascot-grid__label">{label}</span>, ...ids.map(button),
         ]) : options.map(([id]) => button(id))}
@@ -121,7 +119,17 @@ export function MascotBuilder({ spec, color, onChange, onColor, colorNote }: {
   colorNote?: ReactNode;
 }) {
   const [group, setGroup] = useState(GROUPS[0]!);
-  const own = OWN_COLOR.includes(spec.body);
+  // as outras abas são desenhadas nas folgas, depois que a escolha assenta: trocar de aba não mostra quadrados vazios
+  const chosen = serializeMascot(spec);
+  useEffect(() => {
+    let stop = () => {};
+    const wait = window.setTimeout(() => {
+      const tint = mascotTint(color);
+      stop = warmMascotThumbs(GROUPS.flatMap((g) => g.parts).filter((key) => !SWATCHES[key]).flatMap((key) =>
+        MASCOT_PARTS.find((p) => p.key === key)!.options.map(([id]) => ({ spec: sample(spec, key, id), tint, px: TILE_PX, focus: ZOOM[key] }))));
+    }, 400);
+    return () => { window.clearTimeout(wait); stop(); };
+  }, [chosen, color]);
   return (
     <>
       <div role="radiogroup" aria-label="Parte do mascote" className="cx-mascot-groups" onKeyDown={onRadioKeys}>
@@ -136,8 +144,8 @@ export function MascotBuilder({ spec, color, onChange, onColor, colorNote }: {
           <Fragment key={key}>
             <PartOptions part={key} spec={spec} color={color} onChange={onChange} />
             {key === "shape" && (
-              <div className="cx-part" data-off={own ? "" : undefined}>
-                <PartHeader title="Cor" value={own ? "Este acabamento tem cor própria" : getAgentColorPreset(color).label} />
+              <div className="cx-part">
+                <PartHeader title="Cor" value={getAgentColorPreset(color).label} />
                 <ColorPicker value={color} onChange={onColor} note={colorNote} />
               </div>
             )}

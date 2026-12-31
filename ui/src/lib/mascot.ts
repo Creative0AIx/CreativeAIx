@@ -7,9 +7,7 @@ import type { AgentColorId } from "./agentCustomization";
 type Option = readonly [id: string, label: string];
 
 export const MASCOT_PARTS = [
-  { key: "body", label: "Acabamento", options: [["prata", "Metal"], ["cor", "Cor do agente"], ["ouro", "Ouro"], ["fosco", "Fosco"],
-    ["holografico", "Holográfico"], ["galaxia", "Galáxia"], ["vinil", "Vinil"], ["listras", "Listras 70"], ["xadrez", "Xadrez"],
-    ["tiedye", "Tie-dye"]] },
+  { key: "body", label: "Acabamento", options: [["prata", "Normal"], ["vinil", "Vinil"]] },
   { key: "eyes", label: "Cor dos olhos", options: [["azul", "Azuis"], ["verde", "Verdes"], ["castanho", "Castanhos"], ["cinza", "Cinza"]] },
   { key: "glasses", label: "Óculos", options: [["nenhum", "Sem óculos"], ["quadrado", "Quadrado"], ["fino", "Fino"], ["redondo", "Redondo"],
     ["esportivo", "Esportivo"], ["pixel", "Pixel"], ["monoculo", "Monóculo"], ["estrela", "Estrela"], ["coracao", "Coração"],
@@ -93,7 +91,7 @@ export function mascotRender(id: string): { asset: string; thumb: string } | nul
   return file ? { asset: `./agents/CreativeAIx_Mascote_${file}.png`, thumb: `./agents/CreativeAIx_Mascote_${file}@sm.png` } : null;
 }
 
-/** Sorteia um mascote montado: todo formato e estampa pode sair, e os enfeites aparecem só às vezes. */
+/** Sorteia um mascote montado: todo formato e acabamento pode sair, e os enfeites aparecem só às vezes. */
 export function randomMascot(random: () => number = Math.random): { spec: MascotSpec; color: AgentColorId } {
   const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
   const maybe = (chance: number, list: readonly string[], without = "nenhum") => (random() < chance ? pick(list) : without);
@@ -102,7 +100,7 @@ export function randomMascot(random: () => number = Math.random): { spec: Mascot
     color: pick(["cobalt", "orange", "emerald", "pink", "amber", "violet", "crimson", "teal", "sky", "coral", "indigo", "mint"]),
     spec: make({
       shape: pick(["classico", "seixo", "longboard"]),
-      body: pick(["prata", "vinil", "vinil", "listras", "xadrez", "tiedye"]),
+      body: pick(["prata", "vinil"]),
       eyes: pick(["azul", "verde", "castanho", "cinza"]),
       look: pick(["natural", "natural", "atento", "relaxado", "feliz", "serio"]),
       brows: pick(["retas", "arqueadas", "franzidas", "levantadas"]),
@@ -133,7 +131,9 @@ export function serializeMascot(spec: MascotSpec): string {
   return PREFIX + MASCOT_PARTS.map((p) => spec[p.key]).join(".");
 }
 
-/** O que saiu da escolha vira o mais parecido que ficou: silhuetas de brinquedo e os olhos de traço simples. */
+/** O que saiu da escolha vira o mais parecido que ficou: os outros acabamentos, silhuetas e olhos de traço simples. */
+const RETIRED_BODY: Readonly<Record<string, string>> = { cor: "prata", ouro: "prata", holografico: "prata", galaxia: "prata",
+  fosco: "prata", listras: "vinil", xadrez: "vinil", tiedye: "vinil" };
 const RETIRED: Readonly<Record<string, Partial<MascotSpec>>> = {
   gota: { shape: "seixo" }, onda: { shape: "seixo" }, parafina: { shape: "seixo" }, hibisco: { shape: "seixo" }, sol: { shape: "seixo" },
   risonho: { look: "feliz" }, maresia: { look: "relaxado" }, bravo: { look: "serio" },
@@ -146,6 +146,7 @@ export function parseMascot(art: string): MascotSpec {
   MASCOT_PARTS.forEach((part, i) => {
     const value = values[i];
     if (value && part.options.some(([id]) => id === value)) spec[part.key] = value;
+    else if (value && part.key === "body") spec.body = RETIRED_BODY[value] ?? spec.body;
     else if (value && (part.key === "shape" || part.key === "eyes")) Object.assign(spec, RETIRED[value]);
   });
   return spec;

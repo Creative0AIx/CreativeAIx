@@ -122,6 +122,7 @@ export interface Methods {
   saveSettings: [args: [payload: string], result: unknown];
   setIntroSeen: [args: [key: string, seen: boolean], result: null];
   setLiveConversation: [args: [on: boolean], result: null];
+  setMiniExpanded: [args: [expanded: boolean], result: null];
   setTitleBarColor: [args: [color: string], result: null];
   studioAgent: [args: [agent: string], result: unknown];
   studioSave: [args: [agent: string, payload: string], result: unknown];

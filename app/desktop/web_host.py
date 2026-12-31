@@ -35,6 +35,7 @@ from PySide6.QtWebEngineCore import (QWebEnginePage, QWebEngineProfile, QWebEngi
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
+from desktop.window_mode import BUBBLE_SIZE
 from desktop.bridge import Bridge
 from desktop.server import HOST_METHODS, RPC_METHODS, Dispatcher, EventServer
 
@@ -42,7 +43,6 @@ APP_DIR = Path(__file__).resolve().parents[1]
 UI_DIST = APP_DIR.parent / "ui" / "dist"
 SCHEME = b"app"
 UI_ORIGIN = "app://ui"
-MINI_SIZE = (380, 520)
 FONT_TYPES = {".woff2": "font/woff2", ".woff": "font/woff"}     # fonte da interface (Inter), empacotada em ui/dist
 IMAGE_TYPES = {".webp": "image/webp"}                          # o mimetypes do Windows nao conhece WebP
 BASE_BG = "#08090a"          # base da paleta padrao (app/design/theme.json): sem flash branco ao abrir
@@ -159,6 +159,15 @@ class WidgetWindow(QObject):
     def height(self): return self.w.height()                 # noqa: E704
     def screen(self): return self.w.screen()                 # noqa: E704
     def setPosition(self, x, y): self.w.move(x, y)           # noqa: E704,N802
+    def resize(self, width, height): self.w.resize(width, height)  # noqa: E704
+
+    def _flag(self, flag, on: bool) -> None:
+        handle = self.w.windowHandle()
+        if handle is not None and bool(handle.flags() & flag) != on:
+            handle.setFlag(flag, on)
+
+    def setNoFocus(self, on: bool): self._flag(Qt.WindowType.WindowDoesNotAcceptFocus, on)        # noqa: E704,N802
+    def setClickThrough(self, on: bool): self._flag(Qt.WindowType.WindowTransparentForInput, on)  # noqa: E704,N802
 
     def setProperty(self, name, value):  # noqa: N802
         if name == "_q_showWithoutActivating":
@@ -178,7 +187,6 @@ class WebBridge(Bridge):
 
     def __init__(self, server: EventServer) -> None:
         self._server = server
-        self._mini_view = None
         self._main_view = None
         Bridge.__init__(self)
         self._gui_call.connect(self._run_gui_call, Qt.ConnectionType.QueuedConnection)
@@ -186,8 +194,6 @@ class WebBridge(Bridge):
     def _emit(self, name: str, payload: Any = None) -> None:
         Bridge._emit(self, name, payload)
         self._server.publish(name, payload)
-        if name == "runningChanged" and self._mini_view is not None:
-            self._on_gui(lambda: self._set_mini_passive(bool(payload)))
 
     # ── Thread da interface ──────────────────────────────────────────
     @Slot(object)
@@ -249,23 +255,15 @@ class WebBridge(Bridge):
             self._on_gui(lambda: holder.get("box") is not None and holder["box"].isVisible() and holder["box"].done(0))
         return close
 
-    def attach_mini(self, view) -> None:
-        self._mini_view = view
-
-    def _set_mini_passive(self, passive: bool) -> None:
-        """Durante a tarefa o mini chat nao recebe clique nem foco (o agente esta usando outro app)."""
-        handle = self._mini_view.windowHandle() if self._mini_view else None
-        if handle is None:
-            return
-        handle.setFlag(Qt.WindowType.WindowTransparentForInput, passive)
-        handle.setFlag(Qt.WindowType.WindowDoesNotAcceptFocus, passive)
-
     # ── Metodos de janela (chamados pela interface) ──────────────────
     def restoreMain(self) -> None:  # noqa: N802
         self._on_gui(lambda: Bridge.restoreMain(self))
 
     def closeMini(self) -> None:  # noqa: N802
         self._on_gui(lambda: Bridge.closeMini(self))
+
+    def setMiniExpanded(self, expanded: bool) -> None:  # noqa: N802
+        self._on_gui(lambda: Bridge.setMiniExpanded(self, expanded))
 
     def mainActivated(self) -> None:  # noqa: N802
         self._on_gui(lambda: Bridge.mainActivated(self))
@@ -581,7 +579,7 @@ def run() -> int:
     mini.setWindowTitle("Creative AIx · mini chat")
     mini.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
     mini.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-    mini.resize(*MINI_SIZE)
+    mini.resize(*BUBBLE_SIZE)
     mini.winId()                                   # cria a janela nativa sem mostrar
 
     def attach_core() -> None:
@@ -612,7 +610,6 @@ def run() -> int:
         holder["bridge"] = bridge
         bridge.set_title_window(main.windowHandle())
         bridge.attach_windows(WidgetWindow(main), WidgetWindow(mini))
-        bridge.attach_mini(mini)
         bridge.attach_main(main)
         server.attach(Dispatcher(bridge, RPC_METHODS | HOST_METHODS))
         from desktop import mcp_gateway

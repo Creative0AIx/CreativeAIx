@@ -24,7 +24,6 @@ const SHADOW_SIZE = 1024;
 const LARGEST = 1024;
 const KINDS: Record<NonNullable<Material["kind"]>, number> = { skin: 1, lens: 2, felt: 3, shadow: 4, map: 5, hair: 6, screen: 7,
   acrylic: 8, glass: 9, knit: 10, water: 11 };
-const FINISHES: Record<NonNullable<Material["finish"]>, number> = { holo: 1, galaxy: 2, vinyl: 3, stripes: 4, checker: 5, tiedye: 6 };
 const linear = (c: Vec3): [number, number, number] => [c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2];
 
 interface Buffers {
@@ -244,7 +243,7 @@ export class MascotRenderer {
       gl.uniform1f(this.uniform("uOpacity"), m.opacity ?? 1);
       gl.uniform1f(this.uniform("uGlow"), m.glow ?? 0);
       gl.uniform1i(this.uniform("uKind"), m.kind ? KINDS[m.kind] : 0);
-      gl.uniform1i(this.uniform("uFinish"), m.finish ? FINISHES[m.finish] : 0);
+      gl.uniform1i(this.uniform("uVinyl"), m.vinyl ? 1 : 0);
       if (m.second) gl.uniform3fv(this.uniform("uSecond"), m.second as unknown as number[]);
       if (m.map) gl.bindTexture(gl.TEXTURE_2D, this.texture(m.map));
       gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);

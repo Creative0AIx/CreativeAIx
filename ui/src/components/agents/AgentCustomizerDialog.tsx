@@ -17,7 +17,7 @@ import { AgentAvatar } from "./AgentAvatar";
 import { MascotPicker } from "./MascotPicker";
 import { characterId } from "../../lib/mascot";
 
-/** Os jeitos de se mover, cada um com o que faz. */
+/** Como o mascote reage à pessoa: os jeitos de se mover, cada um com o que faz. */
 function MotionPicker({ value, onChange }: { value: AgentMotionId; onChange: (motion: AgentMotionId) => void }) {
   return (
     <div role="radiogroup" aria-label="Modo de animação do agente" className="cx-studio-choices" onKeyDown={onRadioKeys}>
@@ -61,6 +61,7 @@ export function AgentCustomizerStudio({
   const custom = useAgentCustomization(info.id);
   const activeColor = getAgentColorPreset(custom.color);
   const displayName = custom.customName.trim() || info.name;
+  const bio = custom.bio.trim() || info.role;
   const customized = !isDefaultCustomization(custom);
   const mascot = characterId(custom.art || info.id);
   const happy = useDressUp(`${info.id}|${mascot}`);
@@ -117,7 +118,7 @@ export function AgentCustomizerStudio({
             />
             <div className="text-center">
               <p className="text-base font-semibold text-fg">{displayName}</p>
-              <p className="text-xs text-fg-muted">{info.role}</p>
+              <p className="break-words text-xs text-fg-muted">{bio}</p>
             </div>
           </div>
           <label className="grid gap-1.5 text-xs font-medium text-fg-muted">
@@ -128,6 +129,16 @@ export function AgentCustomizerStudio({
               value={custom.customName}
               maxLength={32}
               onChange={(e) => updateAgentCustomization(info.id, { customName: e.target.value })}
+            />
+          </label>
+          <label className="grid gap-1.5 text-xs font-medium text-fg-muted">
+            Bio
+            <Field
+              aria-label="Bio do agente"
+              placeholder={info.role}
+              value={custom.bio}
+              maxLength={80}
+              onChange={(e) => updateAgentCustomization(info.id, { bio: e.target.value })}
             />
           </label>
           <Button
@@ -141,10 +152,13 @@ export function AgentCustomizerStudio({
         </div>
 
         <div className="cx-studio-options">
-          <MascotPicker art={mascot} color={custom.color} label="Mascote 3D do agente"
+          <MascotPicker art={mascot} color={custom.color}
             onChange={(art, color) => updateAgentCustomization(info.id, { art: art === info.id ? "" : art, ...(color && { color }) })}
             onColor={(color) => updateAgentCustomization(info.id, { color })}
-            motion={<MotionPicker value={custom.motion} onChange={(motion) => updateAgentCustomization(info.id, { motion })} />}
+            interaction={<>
+              <p className="text-xs text-fg-muted">Como ele reage a você. Passe o cursor e clique nele ao lado para testar.</p>
+              <MotionPicker value={custom.motion} onChange={(motion) => updateAgentCustomization(info.id, { motion })} />
+            </>}
             colorNote={
               <span className="flex items-center gap-2">
                 {canUndo ? (
@@ -192,7 +206,7 @@ export function AgentCustomizerDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Personalizar agente"
-      description="Escolha o mascote, a cor e o jeito de se mover. As mudanças valem na hora."
+      description="Monte o mascote e escolha como ele interage com você. As mudanças valem na hora."
       actions={<Button variant="primary" onClick={() => onOpenChange(false)}>Concluir</Button>}
     >
       {/* cada janela personaliza o agente por onde foi aberta: os especialistas nao sao listados */}

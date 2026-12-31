@@ -3,7 +3,7 @@ import { AppDialog, Button, Icon } from "../../components/ui";
 import { AgentAvatar, AgentCharacterCard, AgentCustomizerDialog, useCharacterMood } from "../../components/agents";
 import { ProfileAvatar } from "../../components/agents/ProfileAvatar";
 import { agentProfiles, toolsLabel, type AgentProfile, type AgentProfileDraft } from "../../lib/agentProfiles";
-import { getAgentDisplayName, getAgentPresentation } from "../../lib/agents";
+import { getAgentBio, getAgentDisplayName } from "../../lib/agents";
 import {
   getAgentColorPreset,
   parseAgentColor,
@@ -104,7 +104,7 @@ function AppAgentCard({ id, onOpen, onCustomize }: { id: string; onOpen: () => v
   const displayName = getAgentDisplayName(id);
   return (
     <div role="listitem">
-      <AgentCharacterCard name={displayName} role={getAgentPresentation(id).role} color={custom?.color ?? "auto"} mood={mood}
+      <AgentCharacterCard name={displayName} role={getAgentBio(id)} color={custom?.color ?? "auto"} mood={mood}
         onOpen={onOpen}
         character={<AgentAvatar agent={id} size={248} decorative frameless celebrate={mood.celebrating} />}
         corner={

@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
-import { isModular, PLAIN_MASCOT, type MascotSpec } from "./mascot";
+import { isModular } from "./mascot";
 
 // Personalização visual dos agentes:
 //   1. Cor: paleta pronta ou um HEX próprio (recolore só o corpo, preservando olhos e objetos)
-//   2. Mascote: um dos originais do app ou um montado peça por peça
+//   2. Mascote montado peça por peça (cada agente começa no personagem dele)
 //   3. Modos de movimento
-//   4. Apelido opcional por agente (preservando os IDs internos MAESTRO, FILE, CODE, DATA, DESKTOP, WEB)
+//   4. Apelido e bio opcionais por agente (preservando os IDs internos MAESTRO, FILE, CODE, DATA, DESKTOP, WEB)
 
 export type AgentColorId =
   | "auto" | "crimson" | "wine" | "coral" | "orange" | "copper" | "earth" | "sand" | "amber" | "gold"
@@ -40,11 +40,13 @@ export interface AgentVisualCustomization {
   color: AgentColorId;
   motion: AgentMotionId;
   customName: string;
-  /** Um original do app ("WEB") ou um mascote montado ("mod:..."); "" = o do próprio agente. */
+  /** A linha embaixo do nome; "" = a função do agente. */
+  bio: string;
+  /** Um personagem do app ("WEB") ou um mascote montado ("mod:..."); "" = o do próprio agente. */
   art: string;
 }
 
-/** Os mascotes oferecidos ao criar um agente e ao personalizar um existente. */
+/** Os personagens do app, montados com as mesmas peças do editor. */
 export const ART_AGENTS = ["MAESTRO", "FILE", "CODE", "DATA", "DESKTOP", "WEB", "DESIGNER", "DETETIVE"] as const;
 const OLD_ART = ["PROGRAMADOR", "SURFISTA", "LEITOR", "CLASSICO"];        // perfis salvos antes; viram CODE, WEB, FILE e MAESTRO
 
@@ -57,6 +59,7 @@ export const DEFAULT_AGENT_CUSTOMIZATION: Readonly<AgentVisualCustomization> = {
   color: "auto",
   motion: "immersive",
   customName: "",
+  bio: "",
   art: "",
 };
 
@@ -142,6 +145,10 @@ function normalizeKey(agent: string): string {
   return (agent || "MAESTRO").trim().toUpperCase() || "MAESTRO";
 }
 
+// O mascote liso que versões anteriores gravaram no lugar da esfera e das silhuetas: não foi escolha de ninguém, e o
+// agente volta ao personagem dele ("pilula" nem existe mais no editor, então ninguém monta isto à mão).
+const CONVERTED = "mod:vinil.pilula.nenhum.preto.nenhum.marrom.nenhuma.nenhuma.nenhum.nenhum.clara.nenhum.nenhum.seixo";
+
 function sanitizeEntry(raw: unknown): AgentVisualCustomization {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_AGENT_CUSTOMIZATION };
   const obj = raw as Record<string, unknown>;
@@ -149,12 +156,15 @@ function sanitizeEntry(raw: unknown): AgentVisualCustomization {
   const motion = typeof obj.motion === "string" && VALID_MOTIONS.has(obj.motion)
     ? (obj.motion as AgentMotionId)
     : DEFAULT_AGENT_CUSTOMIZATION.motion;
-  const customName = typeof obj.customName === "string" ? obj.customName.trim().slice(0, 32) : "";
-  // "form" existia com a esfera e as silhuetas (cubo, cápsula...): era ela que aparecia, não o mascote salvo ao lado
-  const plain = typeof obj.form === "string" && obj.form !== "companion";
-  // a escultura "CLASSICO" era a do próprio agente: quem a usava volta para o personagem dele
-  const art = plain ? PLAIN_MASCOT : typeof obj.art === "string" && obj.art !== "CLASSICO" && isMascotArt(obj.art) ? obj.art : "";
-  return { color, motion, customName, art };
+  // sem trim: o texto é gravado a cada tecla, e aparar aqui impediria de digitar espaços (quem exibe apara)
+  const customName = typeof obj.customName === "string" ? obj.customName.slice(0, 32) : "";
+  const bio = typeof obj.bio === "string" ? obj.bio.slice(0, 80) : "";
+  // "form" existia com a esfera e as silhuetas: o mascote salvo ao lado não era o que aparecia
+  const old = typeof obj.form === "string" && obj.form !== "companion";
+  // a escultura "CLASSICO" também era a do próprio agente
+  const art = !old && typeof obj.art === "string" && obj.art !== "CLASSICO" && obj.art !== CONVERTED && isMascotArt(obj.art)
+    ? obj.art : "";
+  return { color, motion, customName, bio, art };
 }
 
 function readFromStorage(): CustomizationMap {
@@ -195,6 +205,7 @@ export function isDefaultCustomization(c: AgentVisualCustomization): boolean {
     c.color === DEFAULT_AGENT_CUSTOMIZATION.color &&
     c.motion === DEFAULT_AGENT_CUSTOMIZATION.motion &&
     c.customName.trim() === "" &&
+    c.bio.trim() === "" &&
     !c.art
   );
 }
@@ -302,7 +313,7 @@ export function getAgentColorPreset(color: AgentColorId): AgentColorPreset {
   return CUSTOM_HEX.test(color) ? preset({ id: color, label: `Cor própria ${color}`, hex: color }) : COLOR_MAP.auto!;
 }
 
-/** Cor do corpo no 3D; null deixa a do material: prata no metal, azul da marca no vinil. */
-export function mascotTint(spec: MascotSpec, color: AgentColorId): string | null {
-  return color === "auto" && spec.body !== "cor" ? null : getAgentColorPreset(color).hex;
+/** Cor do corpo no 3D; null deixa a do material: prata no acabamento normal, azul da marca no vinil. */
+export function mascotTint(color: AgentColorId): string | null {
+  return color === "auto" ? null : getAgentColorPreset(color).hex;
 }

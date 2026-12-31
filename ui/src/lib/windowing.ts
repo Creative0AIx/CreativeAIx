@@ -1,4 +1,4 @@
-// Ligacao entre as duas janelas (principal e mini chat).
+// Ligacao entre as duas janelas (principal e mascote companheiro).
 //
 // A principal e a fonte da verdade da conversa: manda o estado da tarefa para o mini chat e recebe dele
 // os pedidos digitados la.
@@ -21,6 +21,11 @@ export function restoreMain(): void {
 
 export function closeMini(): void {
   if (inQt) void core().call("closeMini");
+}
+
+/** Abre o painel do mascote companheiro, ou recolhe para só o mascote. O tamanho da janela é do app. */
+export function setMiniExpanded(expanded: boolean): void {
+  if (inQt) void core().call("setMiniExpanded", expanded);
 }
 
 /** Estado da tarefa -> mini chat (no maximo ~20 vezes por segundo). */

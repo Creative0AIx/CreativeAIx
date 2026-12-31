@@ -206,6 +206,12 @@ export function getAgentDisplayName(name: string): string {
   return custom || info.name;
 }
 
+/** A linha que apresenta o agente: a bio escrita pela pessoa ou a função dele. */
+export function getAgentBio(name: string): string {
+  const info = getAgentPresentation(name);
+  return getAgentCustomization(info.id).bio.trim() || info.role;
+}
+
 /** Resolve o agente exibido na autoria do chat: conversa direta ou coordenador vazio apresenta o Maestro. */
 export function resolveAuthorAgentId(name?: string | null): string {
   const key = normalizeAgentId(name || "");

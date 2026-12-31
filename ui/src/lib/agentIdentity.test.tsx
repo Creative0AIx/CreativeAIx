@@ -5,7 +5,7 @@ import {
   AGENT_REGISTRY,
   agentLabel,
   COMPANION_AGENT_IDS,
-  getAgentDisplayName,
+  getAgentBio, getAgentDisplayName,
   getAgentPresentation,
   resolveAuthorAgentId,
 } from "./agents";
@@ -20,7 +20,6 @@ import {
   resetAllAgentCustomizations,
   updateAgentCustomization,
 } from "./agentCustomization";
-import { PLAIN_MASCOT } from "./mascot";
 import { deriveAgentExecution, deriveTurnAgent } from "./agentExecution";
 import { wirePageVisibility } from "./appearance";
 import { initialTaskState, taskReducer, type TaskAction, type TaskState } from "./taskStore";
@@ -119,6 +118,7 @@ describe("identidade visual e personalização", () => {
       color: "emerald",
       motion: "playful",
       customName: "DevBot",
+      bio: "",
       art: "",
     });
     expect(getAgentDisplayName("CODE")).toBe("DevBot");
@@ -126,17 +126,12 @@ describe("identidade visual e personalização", () => {
 
     const studioHtml = renderToStaticMarkup(<AgentCustomizerStudio agent="CODE" />);
     expect(studioHtml).toContain("DevBot");
-    // a cor fica num lugar só: a aba Corpo da montagem
-    expect(studioHtml).not.toContain('aria-label="Cor do agente"');
+    // duas abas, abrindo na montagem; a cor fica num lugar só (Agente › Corpo)
+    expect(studioHtml).toContain(">Agente<");
+    expect(studioHtml).toContain(">Interação<");
+    expect(studioHtml).not.toMatch(/Originais|Movimento<|Detetive/);
+    expect(studioHtml.match(/aria-label="Cor do agente"/g)).toHaveLength(1);
     expect(studioHtml).not.toContain('aria-label="Modo de animação do agente"');
-    updateAgentCustomization("CODE", { art: PLAIN_MASCOT });
-    expect(renderToStaticMarkup(<AgentCustomizerStudio agent="CODE" />).match(/aria-label="Cor do agente"/g)).toHaveLength(1);
-    updateAgentCustomization("CODE", { art: "" });
-    expect(studioHtml).not.toContain("Esfera");
-    expect(studioHtml).not.toContain("Grok Bot");
-    // A mesma escolha oferecida ao criar um agente, com os originais na frente
-    expect(studioHtml).toContain('aria-label="Mascote 3D do agente"');
-    expect(studioHtml).toContain("Detetive");
     updateAgentCustomization("MAESTRO", { art: "DATA" });
     const other = renderToStaticMarkup(<AgentAvatar agent="MAESTRO" size={72} />);
     expect(other).toContain('data-agent="MAESTRO"');
@@ -155,17 +150,35 @@ describe("identidade visual e personalização", () => {
     expect(getAgentCustomization("CODE").art).toBe("");
   });
 
-  it("quem usava a esfera ou uma silhueta antiga fica com o mascote mais simples, na mesma cor", () => {
+  it("quem usava a esfera ou uma silhueta antiga volta ao personagem do agente, na mesma cor", () => {
     for (const form of ["orb", "capsule"]) {
       // como ficou salvo antes: a forma valia mais que o mascote guardado ao lado
       const saved = { color: "teal", form, motion: "surf", customName: "Lia", art: "WEB" } as unknown as AgentVisualCustomization;
       updateAgentCustomization("WEB", saved);
-      expect(getAgentCustomization("WEB")).toEqual({ color: "teal", motion: "surf", customName: "Lia", art: PLAIN_MASCOT });
+      expect(getAgentCustomization("WEB")).toEqual({ color: "teal", motion: "surf", customName: "Lia", bio: "", art: "" });
     }
     updateAgentCustomization("WEB", { art: "DATA" });                        // e escolher outro depois funciona
     expect(getAgentCustomization("WEB").art).toBe("DATA");
     updateAgentCustomization("CODE", { form: "companion", art: "DATA" } as unknown as AgentVisualCustomization);
     expect(getAgentCustomization("CODE").art).toBe("DATA");
+  });
+
+  it("o mascote liso gravado por uma conversão antiga não conta como escolha", () => {
+    updateAgentCustomization("DATA", {
+      color: "amber",
+      art: "mod:vinil.pilula.nenhum.preto.nenhum.marrom.nenhuma.nenhuma.nenhum.nenhum.clara.nenhum.nenhum.seixo",
+    });
+    expect(getAgentCustomization("DATA")).toMatchObject({ color: "amber", art: "" });
+  });
+
+  it("a bio e o apelido aceitam espaços enquanto se digita", () => {
+    updateAgentCustomization("DATA", { customName: "Meu ", bio: "Cuida das " });
+    expect(getAgentCustomization("DATA")).toMatchObject({ customName: "Meu ", bio: "Cuida das " });
+    expect(getAgentDisplayName("DATA")).toBe("Meu");
+    expect(getAgentBio("DATA")).toBe("Cuida das");
+    updateAgentCustomization("DATA", { bio: "   " });
+    expect(getAgentBio("DATA")).toBe("Analisa e interpreta dados");
+    resetAgentCustomization("DATA");
   });
 
   it("quem usava a escultura clássica volta ao mascote do próprio agente", () => {

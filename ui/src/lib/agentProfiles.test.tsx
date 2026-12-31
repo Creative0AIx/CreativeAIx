@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SETS } from "../components/agents/MascotBuilder";
+import { sample, SETS } from "../components/agents/MascotBuilder";
 import { MascotPicker } from "../components/agents/MascotPicker";
 import { ModularMascot } from "../components/agents/ModularMascot";
 import { ProfileAvatar } from "../components/agents/ProfileAvatar";
@@ -59,28 +59,44 @@ describe("agentes criados pela pessoa", () => {
     expect(new Set(looks.map((l) => serializeMascot(l.spec))).size).toBeGreaterThan(190);
   });
 
-  it("a escolha tem só os originais e a montagem, e abre onde o mascote atual está", () => {
-    const open = (art: string) => renderToStaticMarkup(<MascotPicker art={art} color="auto" label="Mascote" onChange={() => {}} onColor={() => {}} />);
-    const original = open("WEB");
-    expect(original.match(/class="cx-mascot-tile"/g)).toHaveLength(ART_AGENTS.length);
-    expect(original).toMatch(/aria-checked="true"[^>]*class="cx-mascot-tile"/);
-    expect(original).not.toMatch(/Turma|Temas/);
+  it("a escolha é a montagem, com as mesmas opções para qualquer mascote", () => {
+    const open = (art: string) => renderToStaticMarkup(<MascotPicker art={art} color="auto" onChange={() => {}} onColor={() => {}} />);
     const own = open(PLAIN_MASCOT);
     expect(own).toContain('aria-label="Formato"');
-    for (const spec of [own, open("mod:ouro.azul.redondo.preto.nenhum.marrom.retas.sorriso.nenhum.nenhum")]) {
+    expect(own).not.toContain("Interação");                  // sem o que ajustar ali (agente novo), não há abas
+    for (const spec of [own, open("WEB"), open("mod:ouro.azul.redondo.preto.nenhum.marrom.retas.sorriso.nenhum.nenhum")]) {
       // as mesmas opções para qualquer mascote: a grade não muda de tamanho com a escolha
       const [, shapes, finishes] = spec.match(/aria-label="Formato"(.*?)aria-label="Cor do agente".*?aria-label="Acabamento"(.*)$/s)!;
       expect(shapes!.match(/cx-mascot-tile__label/g)).toHaveLength(3);
-      expect(finishes!.match(/cx-mascot-tile__label/g)).toHaveLength(9);
-      expect(finishes).not.toContain(">Cor do agente<");
+      expect(finishes!.match(/cx-mascot-tile__label/g)).toHaveLength(2);
+      expect(finishes).toContain(">Normal<");
+      expect(finishes).toContain(">Vinil<");
     }
+  });
+
+  it("um acabamento que saiu da escolha vira o mais parecido que ficou", () => {
+    const body = (saved: string) => parseMascot(serializeMascot({ ...DEFAULT_MASCOT, body: saved })).body;
+    for (const saved of ["cor", "ouro", "holografico", "galaxia", "fosco"]) expect(body(saved), saved).toBe("prata");
+    for (const saved of ["listras", "xadrez", "tiedye", "vinil"]) expect(body(saved), saved).toBe("vinil");
+  });
+
+  it("trocar o olhar, a boca ou a sobrancelha não muda as miniaturas das outras peças", () => {
+    const chosen = { ...DEFAULT_MASCOT, look: "serio", mouth: "rindo", brows: "franzidas" };
+    for (const part of MASCOT_PARTS) {
+      for (const [id] of part.options) {
+        const plain = { ...DEFAULT_MASCOT };
+        const expected = sample(plain, part.key, id);
+        // a própria fileira é a única que mostra a peça dela
+        expect(sample(chosen, part.key, id), `${part.key}=${id}`).toEqual(expected);
+      }
+    }
+    expect(sample(chosen, "look", "atento").look).toBe("atento");
   });
 
   it("toda opção de uma lista agrupada está em exatamente um grupo", () => {
     for (const [key, sets] of Object.entries(SETS)) {
       const options: string[] = MASCOT_PARTS.find((p) => p.key === key)!.options.map(([id]) => id);
-      // "cor" é o metal na cor da marca de perfis antigos: aparece como Metal, não como opção
-      expect(sets.flatMap(([, ids]) => ids).sort(), key).toEqual(options.filter((id) => id !== "cor").sort());
+      expect(sets.flatMap(([, ids]) => ids).sort(), key).toEqual(options.sort());
       for (const [label, ids] of sets) expect(ids.length, `${key}: ${label}`).toBeLessThanOrEqual(7);
     }
   });

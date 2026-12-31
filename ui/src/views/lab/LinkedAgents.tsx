@@ -1,11 +1,11 @@
 import { AgentAvatar, AgentCharacterCard, useCharacterMood } from "../../components/agents";
-import { getAgentDisplayName, getAgentPresentation } from "../../lib/agents";
+import { getAgentBio, getAgentDisplayName } from "../../lib/agents";
 import { useAllAgentCustomizations, type AgentColorId } from "../../lib/agentCustomization";
 
 function Linked({ id, color, onOpen }: { id: string; color: AgentColorId; onOpen: () => void }) {
   const mood = useCharacterMood(id);
   return (
-    <AgentCharacterCard compact name={getAgentDisplayName(id)} role={getAgentPresentation(id).role} color={color} mood={mood}
+    <AgentCharacterCard compact name={getAgentDisplayName(id)} role={getAgentBio(id)} color={color} mood={mood}
       onOpen={onOpen} character={<AgentAvatar agent={id} size={184} decorative frameless celebrate={mood.celebrating} />} />
   );
 }

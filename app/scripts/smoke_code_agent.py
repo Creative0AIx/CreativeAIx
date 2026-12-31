@@ -2476,6 +2476,9 @@ def test_window_mode():
         def raise_(self): self.calls.append("raise")
         def requestActivate(self): self.calls.append("activate")
         def setPosition(self, x, y): self.calls.append("pos")
+        def resize(self, width, height): self.size = (width, height)
+        def setNoFocus(self, on): self.no_focus = on
+        def setClickThrough(self, on): self.through = on
 
     main, mini = FakeWindow(), FakeWindow()
     mode = wm.WindowMode(main, mini, enabled=True)
@@ -2519,8 +2522,62 @@ def test_window_mode():
 
     ui = Path(wm.__file__).resolve().parents[2] / "ui" / "src"
     host = (Path(wm.__file__).parent / "web_host.py").read_text(encoding="utf-8")
-    check("durante a tarefa o mini chat nao recebe cliques nem foco",
-          "WindowTransparentForInput" in host and "WindowDoesNotAcceptFocus" in host and "_set_mini_passive" in host)
+    check("a janela do companheiro nasce do tamanho do mascote", "mini.resize(*BUBBLE_SIZE)" in host)
+    bubble = FakeWindow()
+    mode = wm.WindowMode(FakeWindow(), bubble, enabled=True)
+    mode.set_running(True)
+    mode.enter()
+    check("tarefa rodando: aparece so o mascote, sem tirar o foco no clique",
+          bubble.size == wm.BUBBLE_SIZE and bubble.no_focus and not mode.expanded)
+    check("e passa a obedecer so ao mouse de verdade", (mode._guard is not None) == (sys.platform == "win32"))
+    mode.set_expanded(True)
+    check("clicar abre o painel, que aceita digitar", bubble.size == wm.PANEL_SIZE and not bubble.no_focus)
+    mode.set_expanded(False)
+    check("recolher volta ao mascote", bubble.size == wm.BUBBLE_SIZE and bubble.no_focus)
+    mode.restore()
+    check("voltar ao app durante a tarefa: o mascote reaparece se o agente sair de novo",
+          mode._timer.isActive() and mode._guard is None and not bubble.no_focus)
+    mode.enter()
+    mode.set_running(False)
+    check("tarefa terminada: a janela volta a ser uma janela comum", mode._guard is None and not bubble.no_focus)
+    if sys.platform == "win32":
+        from ctypes import addressof, wintypes
+        aside = []
+        guard = wm.HumanOnly(7, aside.append)
+        guard._root = lambda hwnd, _flag: hwnd
+        real = wm.injected_input
+
+        def sent(message, hwnd, by_program):
+            msg = wintypes.MSG()
+            msg.message, msg.hWnd = message, hwnd
+            wm.injected_input = lambda: by_program
+            return guard.nativeEventFilter(b"windows_generic_MSG", addressof(msg))[0]
+        try:
+            check("o agente nao digita no companheiro", sent(0x0100, 7, True) and not aside)
+            check("o ponteiro do agente passando por cima faz a janela sair da frente",
+                  sent(0x0200, 7, True) and aside == [None])
+            check("o clique dele tambem e descartado, com o ponto para ser refeito embaixo",
+                  sent(0x0201, 7, True) and aside == [None, (0, 0)])
+            check("a pessoa e as outras janelas nao sao filtradas",
+                  not sent(0x0201, 7, False) and not sent(0x0201, 9, True) and not sent(0x000F, 7, True))
+        finally:
+            wm.injected_input = real
+        import time
+        clicks = []
+        real_replay, wm.replay_click = wm.replay_click, lambda x, y: clicks.append((x, y))
+        try:
+            mode = wm.WindowMode(FakeWindow(), bubble, enabled=True)
+            mode._step_aside((5, 6))
+            mode._step_aside((5, 6))
+            until = time.monotonic() + 0.5
+            while time.monotonic() < until:
+                _app.processEvents()
+                time.sleep(0.01)
+            check("o clique engolido e refeito uma vez so, com a janela fora da frente", clicks == [(5, 6)] and bubble.through)
+            mode._come_back()
+            check("depois a janela volta a receber a pessoa", not bubble.through and not mode._replayed)
+        finally:
+            wm.replay_click = real_replay
     comp = (ui / "views" / "task" / "Composer.tsx").read_text(encoding="utf-8")
     check("composer compacto esconde Simular/Relatorio", "const full = !compact" in comp and "{full && (" in comp)
     splash = (ui / "components" / "Splash.tsx").read_text(encoding="utf-8")
@@ -3232,6 +3289,9 @@ def test_round9_brain_speed_app(_scratch):
         def requestActivate(self): self.calls.append("activate")
         def visibility(self): return 0
         def setPosition(self, *a): pass
+        def resize(self, *size): self.size = size
+        def setNoFocus(self, on): pass
+        def setClickThrough(self, on): pass
     mode = wm.WindowMode(W(), (mini := W()), enabled=True)
     mode.quick_entry()
     opened = mini.vis and "activate" in mini.calls

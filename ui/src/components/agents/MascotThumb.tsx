@@ -9,34 +9,62 @@ import { ModularMascot } from "./ModularMascot";
 const KEPT = 200;
 const SLICE = 7;
 const ready = new Map<string, HTMLCanvasElement>();
-const queue = new Set<() => void>();
+const queue = new Set<() => void>();   // o que está na tela
+const later = new Set<() => void>();   // adiantado: só anda com a fila da tela vazia, e mais espaçado
 let timer = 0;
 
 function work(): void {
   timer = 0;
+  const jobs = queue.size ? queue : later;
   const until = performance.now() + SLICE;
-  for (const job of queue) {
-    queue.delete(job);
+  for (const job of jobs) {
+    jobs.delete(job);
     job();
     if (performance.now() >= until) break;
   }
-  if (queue.size) timer = window.setTimeout(work, 9);
+  if (queue.size || later.size) timer = window.setTimeout(work, queue.size ? 9 : 30);
 }
 
-function enqueue(job: () => void): () => void {
-  queue.add(job);
+function enqueue(job: () => void, jobs = queue): () => void {
+  jobs.add(job);
   // depois da pintura: o mascote grande responde ao clique antes das miniaturas
   if (!timer) timer = window.setTimeout(work, 24);
-  return () => void queue.delete(job);
+  return () => void jobs.delete(job);
 }
 
-/** Mascote parado, para as grades de escolha. `still` é a imagem pronta, quando existe, para máquinas sem 3D. */
-export function MascotThumb({ spec, tint, px, focus, still }: { spec: MascotSpec; tint: string | null; px: number; focus?: Focus; still?: string }) {
+export interface Thumb { spec: MascotSpec; tint: string | null; px: number; focus?: Focus }
+
+function keyOf({ spec, tint, px, focus }: Thumb): { key: string; size: number } {
+  const size = Math.round(px * (typeof window === "undefined" ? 1 : Math.min(2, window.devicePixelRatio || 1)));
+  return { key: `${serializeMascot(spec)}|${tint ?? ""}|${size}|${focus ?? ""}`, size };
+}
+
+/** O desenho pronto, guardado ou feito agora; nada se o aparelho não conseguir desenhar. */
+function artOf(thumb: Thumb): HTMLCanvasElement | undefined {
+  const { key, size } = keyOf(thumb);
+  const kept = ready.get(key);
+  if (kept) return kept;
+  const art = Object.assign(document.createElement("canvas"), { width: size, height: size });
+  if (!drawMascotThumb(art, thumb.spec, thumb.tint, thumb.focus)) return undefined;
+  ready.set(key, art);
+  if (ready.size > KEPT) ready.delete(ready.keys().next().value!);
+  return art;
+}
+
+/** Desenha antes da hora o que ainda não apareceu (as outras abas). Devolve como desistir. */
+export function warmMascotThumbs(thumbs: readonly Thumb[]): () => void {
+  if (!mascotSupported()) return () => {};
+  const cancel = thumbs.map((thumb) => enqueue(() => void artOf(thumb), later));
+  return () => cancel.forEach((stop) => stop());
+}
+
+/** Mascote parado, para as grades de escolha. */
+export function MascotThumb({ spec, tint, px, focus }: { spec: MascotSpec; tint: string | null; px: number; focus?: Focus }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [supported] = useState(() => typeof document === "undefined" || mascotSupported());
   const [shown, setShown] = useState(false);
-  const size = Math.round(px * (typeof window === "undefined" ? 1 : Math.min(2, window.devicePixelRatio || 1)));
-  const key = `${serializeMascot(spec)}|${tint ?? ""}|${size}|${focus ?? ""}`;
+  const thumb = { spec, tint, px, focus };
+  const { key, size } = keyOf(thumb);
 
   useLayoutEffect(() => {
     const canvas = ref.current;
@@ -50,17 +78,11 @@ export function MascotThumb({ spec, tint, px, focus, still }: { spec: MascotSpec
     const kept = ready.get(key);
     if (kept) return show(kept);
     return enqueue(() => {
-      const art = ready.get(key) ?? Object.assign(document.createElement("canvas"), { width: size, height: size });
-      if (!ready.has(key)) {
-        if (!drawMascotThumb(art, spec, tint, focus)) return;
-        ready.set(key, art);
-        if (ready.size > KEPT) ready.delete(ready.keys().next().value!);
-      }
-      show(art);
+      const art = artOf(thumb);
+      if (art) show(art);
     });
   }, [key, supported]);
 
-  if (!supported && still) return <img src={still} alt="" draggable={false} className="cx-mascot-thumb" data-shown />;
   if (!supported) return <ModularMascot spec={spec} hex={tint ?? "#2455d6"} uid={`t${key.replace(/\W/g, "")}`} detailed={false} />;
   return <canvas ref={ref} width={size} height={size} aria-hidden="true" className="cx-mascot-thumb" data-shown={shown || undefined} />;
 }

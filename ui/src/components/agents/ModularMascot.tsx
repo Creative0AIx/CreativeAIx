@@ -8,7 +8,6 @@ import type { MascotSpec } from "../../lib/mascot";
 
 // peças novas com um parente próximo no desenho antigo; as demais só existem em 3D
 const ALIKE: Record<string, string> = { virado: "bone", touca: "gorro", bucket: "fedora", retro: "quadrado", oval: "redondo" };
-const TOYS = ["vinil", "listras", "xadrez", "tiedye", "fosco"];
 const IRIS: Record<string, string> = { azul: "#2f74d0", verde: "#2f9a5f", castanho: "#8a5a2b", cinza: "#6d7480" };
 
 /** Mistura duas cores #rrggbb; t = 0 devolve a primeira. */
@@ -281,12 +280,10 @@ export interface ModularMascotProps {
 }
 
 export const ModularMascot = memo(function ModularMascot({ spec, hex, uid, detailed = true }: ModularMascotProps) {
-  const toy = TOYS.includes(spec.body);
+  const toy = spec.body === "vinil";
   const second = `#${partner(rgb(hex)).map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`;
   const outline = silhouette(spec.shape) || "M30 112 a70 70 0 1 0 140 0 a70 70 0 1 0 -140 0 Z";
   const base = toy ? [mix(hex, "#ffffff", 0.5), mix(hex, "#ffffff", 0.14), hex, mix(hex, second, 0.7), second]
-    : spec.body === "cor"
-    ? [mix(hex, "#ffffff", 0.82), mix(hex, "#ffffff", 0.42), hex, mix(hex, "#000000", 0.3), mix(hex, "#000000", 0.55)]
     : ["#ffffff", "#e6e8ee", "#b1b5bf", "#7d818c", "#53565f"];
   const lid = base[2]!;
   const hat = CLOTH[spec.hatColor] ?? CLOTH.marrom!;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AppDialog, Button, EmptyState, GlassPanel, Segmented, Skeleton } from "../../components/ui";
 import { AgentAvatar, AgentCustomizerDialog } from "../../components/agents";
-import { getAgentDisplayName, getAgentPresentation } from "../../lib/agents";
+import { getAgentBio, getAgentDisplayName, getAgentPresentation } from "../../lib/agents";
 import { useAllAgentCustomizations } from "../../lib/agentCustomization";
 import { cn } from "../../lib/cn";
 import { core } from "../../lib/host";
@@ -73,7 +73,7 @@ export function LabView({ onOpenSource, onConversation, onNewConversation }: {
   const [memView, setMemView] = useState<"mapa" | "lista">("mapa");
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const [from, setFrom] = useState("");            // agente criado de onde se abriu um especialista
-  useAllAgentCustomizations();
+  const custom = useAllAgentCustomizations();
   const { knowledge, error: knowledgeError, reload: reloadKnowledge } = useAgentKnowledge();
   const tabsRef = useRef<HTMLDivElement>(null);
 
@@ -145,7 +145,7 @@ export function LabView({ onOpenSource, onConversation, onNewConversation }: {
                   <AgentAvatar agent={agent} size={44} decorative />
                   <div className="min-w-0">
                     <h2 className="text-lg font-semibold text-fg">{getAgentDisplayName(agent)}</h2>
-                    <p className="text-xs text-fg-muted">{getAgentPresentation(agent).role}</p>
+                    <p className="text-xs text-fg-muted">{getAgentBio(agent)}</p>
                   </div>
                   {agent !== "MAESTRO" && <Button size="compact" icon="arrow-left" onClick={() => go({ agent: "MAESTRO" })}>Maestro</Button>}
                   <Segmented label="Parte da memória" value={memTab} onValueChange={(v) => !dirty ? setMemTab(v as typeof memTab) : undefined}
@@ -172,7 +172,7 @@ export function LabView({ onOpenSource, onConversation, onNewConversation }: {
               <AgentAvatar agent={agent} size={48} decorative />
               <div className="min-w-0 flex-1">
                 <h2 className="truncate text-lg font-semibold text-fg">{getAgentDisplayName(agent)}</h2>
-                <p className="truncate text-xs text-fg-muted">{spec?.role || getAgentPresentation(agent).role}</p>
+                <p className="truncate text-xs text-fg-muted">{custom[agent]?.bio.trim() || spec?.role || getAgentPresentation(agent).role}</p>
               </div>
               <Button size="compact" icon="palette" onClick={() => setCustomizerOpen(true)}>
                 Personalizar visual

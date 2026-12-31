@@ -14,6 +14,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Mascotes: um só jeito de montar e um companheiro durante as tarefas
+
+- A janela de personalizar tem duas abas, Agente (montar) e Interação (como ele reage). A galeria de originais saiu; quem usava um continua com o personagem do próprio agente.
+- Dá para escrever a bio do agente. O palco da pré-visualização é liso, e os acabamentos são Normal e Vinil (quem usava outro vai para o mais próximo).
+- O agente de Dados voltou a ter o mascote dele: um mascote neutro gravado por uma conversão antiga não conta mais como escolha.
+- Durante uma tarefa em outro app aparece só o mascote no canto, com três pontinhos de "digitando". Um clique abre o andamento, a conversa, as confirmações, o "Parar" e a volta ao app.
+- O mouse e o teclado usados pelo agente são ignorados por essa janela, que sai da frente quando o ponteiro dele passa por cima: ele não consegue confirmar nem parar a si mesmo.
+- O mascote ao lado das respostas ficou maior, em 3D e em todas elas.
+- Ao montar, trocar o olhar, a boca ou a sobrancelha muda só a própria fileira. As miniaturas das outras abas são desenhadas antes, e trocar de aba não mostra mais quadrados vazios.
+- A janela de personalizar não pisca mais. Atrás de uma janela aberta, o mascote da tela inicial e a barra lateral deixam de ter camada própria na placa de vídeo, o que fazia o motor do app pular o desenho da janela por um instante.
+- Os modos Imersivo e Flutuante animam em passos curtos: na medição no motor do app, a tela inicial caiu de cerca de 39% para 16% de um núcleo.
+
 ### Mascotes: originais do app ou montados peça por peça
 
 - Os originais foram redesenhados em 3D a partir das artes de referência: metal acetinado, olhos maiores, óculos largos com rebites, sobrancelhas em relevo e a marca na bochecha.

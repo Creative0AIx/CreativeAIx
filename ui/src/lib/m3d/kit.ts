@@ -10,8 +10,8 @@ export interface Material {
   rough?: number;
   opacity?: number;                // < 1 desenha depois, com mistura
   kind?: "skin" | "lens" | "felt" | "shadow" | "map" | "hair" | "screen" | "acrylic" | "glass" | "knit" | "water";
-  finish?: "holo" | "galaxy" | "vinyl" | "stripes" | "checker" | "tiedye";      // acabamento especial do corpo
-  second?: Vec3;                   // cor que faz par com a principal nos acabamentos de vinil
+  vinyl?: boolean;                 // brinquedo de vinil: cor viva com a segunda cor por dentro
+  second?: Vec3;                   // a cor que faz par com a principal no vinil
   map?: TextureName;
   glow?: number;
 }

@@ -58,14 +58,6 @@ const TRAITS: Record<string, number> = { bochechas: 1, sardas: 2, cilios: 3, zin
 const LOOKS: Record<string, { open: number; tilt?: number; smile?: number }> = {
   atento: { open: 0.95 }, relaxado: { open: 0.34 }, feliz: { open: 0.74, smile: 0.85 }, serio: { open: 0.5, tilt: 0.62 },
 };
-/** Acabamentos com cor própria: a cor do agente não passa por cima. */
-const FINISHES: Record<string, Material> = {
-  ouro: { color: hex("#e0ae48"), metal: 1, rough: 0.3 },
-  holografico: { color: hex("#cfd6e4"), metal: 0.85, rough: 0.3, finish: "holo" },
-  galaxia: { color: hex("#2a1a5e"), metal: 0.35, rough: 0.34, finish: "galaxy" },
-};
-/** Acabamentos de brinquedo de vinil: duas cores tiradas da cor do agente. */
-const TOYS: Record<string, NonNullable<Material["finish"]>> = { vinil: "vinyl", listras: "stripes", xadrez: "checker", tiedye: "tiedye" };
 const BRAND = "#2455d6";
 export const CLOTH: Record<string, string> = { marrom: "#5b3a28", preto: "#232226", azul: "#1f45a0", verde: "#23a04a",
   vermelho: "#b23230", roxo: "#66399f", creme: "#e9dfc4", laranja: "#e2692c", rosa: "#e8508c", ceu: "#4aa6dc", lima: "#b4e019" };
@@ -122,16 +114,14 @@ export function buildScene(spec: MascotSpec, tint: string | null, badge = true):
     };
   };
 
-  const own = FINISHES[spec.body];
-  const toy = TOYS[spec.body];
+  const vinyl = spec.body === "vinil";
   const main = hex(tint ?? BRAND);
-  const body: Material = own ? { ...own, kind: "skin" }
-    : toy ? { color: main, second: partner(main), metal: 0, rough: 0.24, kind: "skin", finish: toy }
-    : spec.body === "fosco" ? { color: hex(tint ?? "#d3d6dd"), metal: 0, rough: 0.78, kind: "skin" }
-      : tint ? { color: hex(tint), metal: 0.72, rough: 0.45, kind: "skin" }
-        : { color: hex(SILVER), metal: 0.76, rough: 0.45, kind: "skin" };
+  // o vinil é cor viva com uma segunda cor por dentro; o normal é o metal acetinado dos personagens
+  const body: Material = vinyl ? { color: main, second: partner(main), metal: 0, rough: 0.24, kind: "skin", vinyl }
+    : tint ? { color: hex(tint), metal: 0.72, rough: 0.45, kind: "skin" }
+      : { color: hex(SILVER), metal: 0.76, rough: 0.45, kind: "skin" };
   // o vinil deixa passar um pouco da própria cor para o chão
-  const floor: Material = { color: toy ? body.second!.map((c) => c * 0.55) as unknown as Vec3 : [0, 0, 0], opacity: toy ? 0.5 : 0.36, kind: "shadow" };
+  const floor: Material = { color: vinyl ? body.second!.map((c) => c * 0.55) as unknown as Vec3 : [0, 0, 0], opacity: vinyl ? 0.5 : 0.36, kind: "shadow" };
 
   const { shape: s, hat: h, accessory: a } = spec;
   const skinned = piece(`corpo ${s}`, (put) => put("corpo", shape.mesh, body));

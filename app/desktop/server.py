@@ -65,7 +65,7 @@ RPC_METHODS = frozenset({
     "rsiHistory", "rsiDecide", "harnessPanorama", "replayExecution", "replayFidelity",
     "libraryCatalog", "librarySearch", "libraryTopic", "loadConversations", "loadHistory", "mainActivated", "newSession",
     "openBrainFolder", "openConversation", "providerCustomRemove", "providerCustomSave", "providerKeyRemove", "providerKeySave", "providerModels", "providerStatus", "renameConversation", "restoreMain",
-    "saveSettings", "setIntroSeen", "setLiveConversation", "setTitleBarColor", "studioAgent", "studioSave", "studioSource", "suggestionApprove",
+    "saveSettings", "setIntroSeen", "setLiveConversation", "setMiniExpanded", "setTitleBarColor", "studioAgent", "studioSave", "studioSource", "suggestionApprove",
     "suggestionDismiss", "suggestionsList", "uiSettings", "voiceDictateToggle", "voiceRecordCancel", "voiceRecordToggle",
     "wallpaperImport", "wallpaperInfo", "warmModel", "wallpaperRemove", "wallpapersList", "youProfile", "youSave",
 })

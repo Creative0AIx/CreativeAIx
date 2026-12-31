@@ -108,6 +108,9 @@ class BridgeCore(IntegrationBridge):
     def mainActivated(self) -> None:
         """Sem Qt nao ha mini chat para fechar."""
 
+    def setMiniExpanded(self, expanded: bool) -> None:
+        """Sem Qt nao ha mini chat para abrir."""
+
     def setTitleBarColor(self, color: str) -> None:
         """Sem Qt nao ha barra de titulo nativa."""
 

@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { cn } from "../../lib/cn";
-import { getAgentPresentation } from "../../lib/agents";
+import { getAgentBio, getAgentPresentation } from "../../lib/agents";
 import { useAgentCustomization } from "../../lib/agentCustomization";
 import type { AgentStatusState } from "../../lib/agentExecution";
 import { Icon } from "../ui";
@@ -73,8 +73,8 @@ export const AgentCard = memo(function AgentCard({
             </span>
           )}
         </span>
-        <span className="cx-agent-card__role" title={subtitle ?? info.role}>
-          {subtitle ?? info.role}
+        <span className="cx-agent-card__role" title={subtitle ?? getAgentBio(info.id)}>
+          {subtitle ?? getAgentBio(info.id)}
         </span>
         {effectiveState && (
           <AgentStatus state={effectiveState} label={effectiveLabel} animate={statusAnimate} className="mt-0.5" />

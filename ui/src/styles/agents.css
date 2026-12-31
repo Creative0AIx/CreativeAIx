@@ -189,6 +189,12 @@
   animation: cx-agent-float-sway 3.2s ease-in-out infinite;
 }
 
+/* A mesma curva ease-in-out em 24 degraus: o avatar só é redesenhado quando muda de fato. Contínua, a respiração
+   recompunha a janela a 60 quadros por segundo por um movimento de poucos pixels. */
+.cx-agent-avatar:is([data-motion-mode="immersive"], [data-motion-mode="float"]) :is(.cx-agent-avatar__rig, .cx-agent-avatar__img) {
+  animation-timing-function: linear(0 0%, 0.001 0% 4.17%, 0.008 4.17% 8.33%, 0.021 8.33% 12.5%, 0.043 12.5% 16.67%, 0.072 16.67% 20.83%, 0.108 20.83% 25%, 0.152 25% 29.17%, 0.204 29.17% 33.33%, 0.262 33.33% 37.5%, 0.325 37.5% 41.67%, 0.393 41.67% 45.83%, 0.464 45.83% 50%, 0.536 50% 54.17%, 0.607 54.17% 58.33%, 0.675 58.33% 62.5%, 0.738 62.5% 66.67%, 0.796 66.67% 70.83%, 0.848 70.83% 75%, 0.892 75% 79.17%, 0.928 79.17% 83.33%, 0.957 83.33% 87.5%, 0.979 87.5% 91.67%, 0.992 91.67% 95.83%, 0.999 95.83% 100%, 1 100%);
+}
+
 .cx-agent-avatar[data-motion-mode="playful"] .cx-agent-avatar__rig,
 .cx-agent-avatar[data-motion-mode="playful"] .cx-agent-avatar__img {
   animation: cx-agent-playful-bob 2.5s cubic-bezier(0.36, 0, 0.24, 1) infinite;
@@ -555,10 +561,9 @@
   opacity: 0.38;
 }
 
-/* Palco: o mascote na frente de um pôr do sol de listras, como camiseta de surfe antiga, na cor do agente */
+/* Palco: fundo liso, um tom da cor do agente */
 .cx-grok-stage {
   position: relative;
-  isolation: isolate;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -569,28 +574,6 @@
   border-radius: calc(20px * var(--r-scale, 1));
   background: color-mix(in srgb, var(--cx-studio-hex, #2455d6) 9%, var(--bg-surface));
   user-select: none;
-}
-
-.cx-grok-stage::before {
-  --sun: var(--cx-studio-hex, #2455d6);
-  --dusk: color-mix(in oklab, var(--sun) 52%, #ff8a4c);
-  --foam: color-mix(in oklab, var(--sun) 30%, #f6ead2);
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 auto;
-  height: 158px;
-  background: radial-gradient(
-    circle at 50% 100%,
-    transparent 79px,
-    var(--sun) 80px 90px,
-    transparent 91px 94px,
-    var(--dusk) 95px 105px,
-    transparent 106px 109px,
-    var(--foam) 110px 120px,
-    transparent 121px
-  );
-  opacity: 0.42;
 }
 
 .cx-grok-stage .cx-agent-avatar--frameless {
@@ -681,11 +664,6 @@
   }
 }
 
-.cx-mascot-grid--big {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
 .cx-mascot-tile {
   display: grid;
   justify-items: center;
@@ -699,7 +677,7 @@
   transition: background-color 150ms ease, box-shadow 150ms ease, color 150ms ease;
 }
 
-:is(.cx-mascot-grid--big, .cx-mascot-grid--shapes) .cx-mascot-tile {
+.cx-mascot-grid--shapes .cx-mascot-tile {
   background-color: color-mix(in srgb, var(--cx-studio-hex, #2455d6) 8%, transparent);
 }
 
@@ -726,10 +704,6 @@
 
 .cx-mascot-grid--shapes .cx-mascot-tile__art {
   max-width: 88px;
-}
-
-.cx-mascot-grid--big .cx-mascot-tile__art {
-  max-width: 120px;
 }
 
 .cx-mascot-tile:hover .cx-mascot-tile__art {
@@ -823,9 +797,20 @@
   outline-offset: 2px;
 }
 
+/* Atrás de uma janela aberta, nada precisa de camada própria na placa de vídeo: com um mascote ou a barra lateral em camada
+   separada, a janela de cima também vira camada, e o motor do app a deixava de desenhar por um quadro (piscava) */
+[data-aria-hidden="true"] :is(.cx-mascot-float, .cx-agent-avatar__rig, .cx-agent-avatar__img) {
+  animation: none !important;          /* os modos de movimento têm regra mais específica */
+  will-change: auto;
+  transform-style: flat;
+}
+
+[data-aria-hidden="true"] .sidebar-panel {
+  transform: none;
+}
+
 /* Pausa total quando a janela está oculta; sem foco ou atrás de um diálogo, param os enfeites (cada quadro redesenha a
    janela inteira, com o desfoque) */
-[data-aria-hidden="true"] :is(.cx-mascot-float, .cx-agent-avatar__rig, .cx-agent-avatar__img),
 :root[data-window-focus="false"] .cx-mascot-float,
 :root[data-window-focus="false"] .cx-agent-avatar__rig,
 :root[data-window-focus="false"] .cx-agent-avatar__img,
@@ -988,5 +973,80 @@
   .cx-char-card {
     transform: none !important;
     transition: none;
+  }
+}
+
+/* Mascote companheiro recolhido: a janela inteira é o botão, sem fundo nem texto */
+.cx-companion {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.cx-companion:focus-visible {
+  outline: 2px solid var(--cx-agent-focus-ring);
+  outline-offset: -8px;
+  border-radius: 28px;
+}
+
+.cx-companion__typing {
+  position: absolute;
+  right: 6px;
+  bottom: 8px;
+  display: flex;
+  gap: 4px;
+  padding: 7px 8px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.cx-companion__typing i {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--text-primary);
+  opacity: 0.35;
+}
+
+.cx-companion__typing i[data-on] {
+  opacity: 1;
+  translate: 0 -2px;
+}
+
+.cx-companion__notice {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  color: #fff;
+  background: #1f7a4a;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+}
+
+.cx-companion__notice[data-kind="ask"] {
+  background: #9a6200;
+}
+
+.cx-companion__notice[data-kind="fail"] {
+  background: #b3261e;
+}
+
+[data-motion="off"] .cx-companion__typing i {
+  opacity: 1;
+  translate: 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cx-companion__typing i {
+    opacity: 1;
+    translate: 0 0;
   }
 }
