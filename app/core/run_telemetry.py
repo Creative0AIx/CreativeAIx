@@ -17,7 +17,7 @@ REFUSAL_KINDS = (
     ("offline", r"modo offline"),
     ("ferramenta_nao_autorizada", r"ferramenta \w+ nao autorizada|aceita apenas ferramentas"),
     ("atalho_bloqueado", r"atalho bloqueado"),
-    ("confirmacao", r"confirma"),
+    ("confirmacao", r"confirm[ao]"),
     ("escopo", r"caminho de rede|fora do escopo|fora das pastas autorizadas|nao vou inferir um escopo|"
                r"origem do relatorio|raiz inteira|"
                r"caminhos devem ser absolutos|pattern deve ser|literais do pedido|texto literal do pedido"),
@@ -27,7 +27,9 @@ REFUSAL_KINDS = (
                   r"entradas visuais|limites locais|gateways compativeis"),
     ("alvo_mudou", r"\bmudou\b|foco|alvo indisponivel|elemento do efeito"),
     ("plano_invalido", r"operacao invalida|parametro obrigatorio|de 1 a 40 operacoes|plano|nao aceita \* nem|"
-                       r"propria origem|a planilha tem \d+ colunas|organize_folder move todos"),
+                       r"propria origem|a planilha tem \d+ colunas|organize_folder move todos|"
+                       r"a tabela nao tem (?:a coluna|uma linha)|conta nao aceita|nao encontrei a tabela|"
+                       r"renomear (?:e|mantem|nao)"),
     ("dado_nao_confiavel", r"injec|instrucao (?:da|de) (?:pagina|nota|arquivo)|conteudo nao confiavel"),
 )
 _COMPILED = tuple((kind, re.compile(pattern)) for kind, pattern in REFUSAL_KINDS)

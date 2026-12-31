@@ -8,13 +8,20 @@ FIELDS = {'open_path': ('path',), 'list_files': ('path',), 'find_files': ('path'
           'copy_file': ('source', 'destination'),
           'move_file': ('source', 'destination'), 'delete_file': ('path',),
           'append_text': ('path', 'content'), 'append_rows': ('path', 'content'),
+          'replace_text': ('path', 'find', 'replace'), 'set_cell': ('path', 'row', 'column', 'value'),
+          'sum_table': ('path', 'column'),
           'zip_files': ('source', 'destination'), 'unzip_file': ('source', 'destination'),
           'find_duplicates': ('path',), 'organize_folder': ('path',)}
+
+# Parâmetros que são texto, não caminho
+_LITERAL = frozenset({'content', 'find', 'replace', 'row', 'column', 'value'})
 
 # Só formatos que não executam: o agente de arquivos nunca grava script
 TEXT_EXTENSIONS = ('.txt', '.md', '.csv', '.json', '.log')
 # (ação, parâmetro) -> formatos aceitos
 _FORMATS = {('create_text_file', 'path'): TEXT_EXTENSIONS, ('append_text', 'path'): ('.txt', '.md', '.csv', '.log'),
+            ('replace_text', 'path'): TEXT_EXTENSIONS, ('set_cell', 'path'): ('.xlsx', '.csv'),
+            ('sum_table', 'path'): ('.xlsx', '.csv'),
             ('append_rows', 'path'): ('.xlsx', '.csv'), ('zip_files', 'destination'): ('.zip',),
             ('unzip_file', 'source'): ('.zip',)}
 
@@ -67,14 +74,31 @@ _TRANSFER_VERB = re.compile(r'\b(?:mov[ae]|mover|copi[ae]|copiar)\b', re.I)
 def _cited_root(task, cited):
     """Caminho citado sem aspas com a frase continuando ("mova C:\\x\\a.txt para uma subpasta antigos"): o escopo
     é o que existe no disco, não a frase inteira. Para mover ou copiar um arquivo vale a pasta dele, como a conversa
-    já faz com um arquivo citado. Sem nada que exista, o texto segue como veio (e nada fica dentro dele)."""
+    já faz com um arquivo citado. Sem nada que exista, o texto segue como veio (e nada fica dentro dele).
+
+    O corte vale para qualquer palavra minúscula ("em C:\\x\\casa uma pasta Cliente"), se nada ao lado tem nome maior:
+    aqui se decide só o escopo, e cada passo ainda precisa cair dentro dele. Com o corte estrito, a frase inteira virava
+    o escopo: o arquivo citado ficava "fora do pedido", ou nascia uma pasta com a frase como nome."""
     from core.paths import existing_prefix, is_network_path, resolve_path
     if is_network_path(cited):
         return cited
-    found = existing_prefix(cited)
-    if not found or os.path.normcase(found) == os.path.normcase(resolve_path(cited)):
+    found = existing_prefix(cited, reading=True)
+    if not found or os.path.isdir(found) and os.path.normcase(found) == os.path.normcase(resolve_path(cited)):
         return cited
     return os.path.dirname(found) if os.path.isfile(found) and _TRANSFER_VERB.search(task) else found
+
+
+_DRIVE_START = re.compile(r'(?<![A-Za-z0-9])[A-Za-z]:[\\/]')
+
+
+def _other_cited(task) -> list:
+    """Do segundo caminho em diante, os que existem: "move X para Y" e "compara X com Y" citam dois lugares, e só o
+    primeiro entrava no escopo."""
+    from core.paths import existing_prefix
+    text = task or ''
+    starts = [m.start() for m in _DRIVE_START.finditer(text)]
+    pieces = [re.split(r'["\n“”]', text[a:b])[0] for a, b in zip(starts[1:], [*starts[2:], len(text)])]
+    return [_cited_root(task, found) for found in (existing_prefix(piece, reading=True) for piece in pieces) if found]
 
 
 def request_roots(task):
@@ -91,7 +115,7 @@ def request_roots(task):
         # Copiar/mover explícito: as duas pastas citadas; o item movido não vira raiz (mover a raiz é proibido).
         return sorted({os.path.realpath(p) for p in transfer + list(CONVERSATION_ROOTS.get()) if p})
     if explicit:
-        roots.append(_cited_root(task, explicit))
+        roots += [_cited_root(task, explicit), *_other_cited(task)]
     # Lote explícito de leitura: cada arquivo citado concede somente seu próprio caminho.
     from core.resumable_reads import parse as parse_reads
     batch = parse_reads(task)
@@ -119,6 +143,30 @@ def _beside_source(action: str, key: str, path: str, params: dict) -> bool:
     return os.path.dirname(path) == os.path.normcase(os.path.dirname(source))
 
 
+def _takes_cited(action: str, params: dict, roots) -> bool:
+    """Renomear, mover ou copiar a própria pasta (ou arquivo) que a pessoa citou: para um nome livre ao lado dela, ou
+    para dentro de outro lugar citado. Sem esta regra "renomeia a pasta X para Y" era "fora do escopo" e "move a pasta X
+    para Y" era "operar a raiz". Pastas do Windows e da pessoa (Documentos, Área de Trabalho...) ficam de fora."""
+    if action not in ('move_file', 'copy_file') or not all(isinstance(params.get(k), str) for k in ('source', 'destination')):
+        return False
+    source, target = (os.path.normcase(os.path.realpath(os.path.expanduser(os.path.expandvars(params[k]))))
+                      for k in ('source', 'destination'))
+    elsewhere = [root for root in roots if not _within(root, [source])]
+    if source not in roots or os.path.lexists(target) or _within(target, [source]) or not (
+            os.path.dirname(source) == os.path.dirname(target) or _within(target, elsewhere)):
+        return False
+    from core.paths import _KNOWN_GUIDS, known_folder
+    home = os.path.realpath(os.path.expanduser('~'))
+    fixed = [home, os.path.dirname(home), *(known_folder(key) for key in _KNOWN_GUIDS)]
+    fixed = {os.path.normcase(os.path.realpath(folder)) for folder in fixed if folder}
+    system = os.path.normcase(os.environ.get('SystemDrive', 'C:') + os.sep)
+    return source not in fixed and os.path.dirname(source) != system
+
+
+_WHOLE = ('Operar a raiz inteira do pedido não é permitido aqui. Não apague nem mova os arquivos de dentro no lugar dela: '
+          'diga à pessoa que isso ela faz no Explorador.')
+
+
 def validate(steps, roots, allow_delete=False):
     roots = [os.path.normcase(os.path.realpath(r)) for r in roots]
     if not isinstance(steps, list) or not 1 <= len(steps) <= 40:
@@ -132,12 +180,16 @@ def validate(steps, roots, allow_delete=False):
         if action not in FIELDS or not isinstance(params, dict):
             return 'FILE aceita apenas ferramentas de arquivo declarativas.'
         if action == 'delete_file' and not allow_delete:
-            return 'Exclusao requer confirmacao explicita no pedido original.'
+            target = os.path.realpath(os.path.expanduser(os.path.expandvars(str(params.get('path') or ''))))
+            if os.path.normcase(target) in roots and os.path.isdir(target):
+                return _WHOLE                                   # confirmar não resolveria: não manda a pessoa repetir
+            return 'Para apagar, a pessoa precisa repetir o pedido com a palavra confirmo ("apaga X, confirmo"). Diga isso a ela.'
+        whole = _takes_cited(action, params, roots)
         for key in FIELDS[action]:
             value = params.get(key)
             if not isinstance(value, str) or not value.strip():
                 return f'Parametro obrigatorio: {key}.'
-            if key == 'content':
+            if key in _LITERAL:
                 if len(value) > 20000:
                     return 'O plano traz um texto grande demais para um arquivo novo.'
                 continue
@@ -153,19 +205,25 @@ def validate(steps, roots, allow_delete=False):
             if '*' in value or '?' in value.removeprefix('\\\\?\\'):
                 return f'Caminho não aceita * nem ? ({value}): um passo para cada arquivo, com o nome real.'
             path = os.path.normcase(os.path.realpath(os.path.expanduser(os.path.expandvars(value))))
-            if not _within(path, roots) and not _beside_source(action, key, path, params):
+            if not whole and not _within(path, roots) and not _beside_source(action, key, path, params):
                 return f'Caminho fora do escopo do pedido: {value}'
             allowed = AGENT_ROOTS.get()
             if allowed is not None and not _within(path, [os.path.normcase(os.path.realpath(r)) for r in allowed]):
                 return f'Fora das pastas autorizadas deste agente: {value}'
-            if action in ('delete_file', 'move_file') and path in roots:
-                return 'Operar a raiz inteira exige um procedimento separado; escolha arquivos internos.'
+            # Apagar o arquivo que a pessoa citou é o próprio pedido; uma pasta citada inteira, não
+            if not whole and path in roots and (action == 'move_file' or action == 'delete_file' and not os.path.isfile(path)):
+                return _WHOLE
         if action in ('copy_file', 'move_file'):
             source, target = (os.path.normcase(os.path.realpath(os.path.expanduser(os.path.expandvars(params[key]))))
                               for key in ('source', 'destination'))
             if target == source or target.startswith(source + os.sep):
                 return ('O destino é a própria origem ou fica dentro dela: indique o nome real de cada arquivo, '
                         'um passo por arquivo.')
+        if action == 'sum_table':
+            from core.tables import check
+            reason = check(os.path.expanduser(os.path.expandvars(params['path'])), params)
+            if reason:
+                return reason
         if action == 'append_rows':
             from core.file_tools import unsplit_row
             reason = unsplit_row(os.path.expanduser(os.path.expandvars(params['path'])), params['content'])

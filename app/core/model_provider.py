@@ -162,6 +162,8 @@ class OllamaProvider:
     # Sem num_ctx o Ollama usa 4.096 e corta o prompt dos agentes em silêncio (planos inválidos)
     CONTEXT_TOKENS = 16384
     MAX_OUTPUT = 8000         # nenhuma resposta local útil passa disso; sem teto, uma já levou 3 a 5 minutos
+    # Pensando sem chegar a lugar nenhum: o Qwen de 4B às vezes entra em volta e gastava 2 minutos até o teto de saída
+    MAX_THOUGHT = 6000        # caracteres (~30 s); as respostas boas pensam bem menos que isso
     capabilities = ModelCapabilities()
     url = "http://127.0.0.1:11434/api/chat"
 
@@ -204,7 +206,7 @@ class OllamaProvider:
                 "name": tool["name"], "description": tool.get("description", ""),
                 "parameters": tool["input_schema"]}} for tool in tools]
             names = {tool["name"] for tool in tools}
-        text, calls, size, checked = [], {}, 0, 0
+        text, calls, size, checked, thought = [], {}, 0, 0, 0
         if cancelled():
             return None
         # o limite é o da chamada inteira: com 60 s, carga fria, fila ou placa ocupada viravam tarefa falha
@@ -221,6 +223,9 @@ class OllamaProvider:
                     if chunk.get("error"):
                         raise ProviderError("O modelo local recusou a chamada.")
                     message = chunk.get("message", {})
+                    thought += len(message.get("thinking") or "")
+                    if thought > self.MAX_THOUGHT and not text and not calls:
+                        return ModelResponse(model, [], ModelUsage(0, thought // 4), "max_tokens")
                     piece = message.get("content", "")
                     if piece:
                         text.append(piece)

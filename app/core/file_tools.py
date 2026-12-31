@@ -1,8 +1,9 @@
-"""Ferramentas de arquivo além de criar, copiar e mover: acrescentar texto ou linhas, compactar, descompactar, achar
-repetidos e organizar uma pasta por tipo.
+"""Ferramentas de arquivo além de criar, copiar e mover: acrescentar texto ou linhas, trocar um texto, mudar uma
+célula, somar uma tabela, compactar, descompactar, achar repetidos e organizar uma pasta por tipo.
 
 Cada ação devolve como se desfaz (core/undo_files) e `check` a confere no disco, sem confiar no que ela disse.
-Nada é sobrescrito: planilha com linhas novas, .zip e pasta extraída são sempre arquivos novos. O caminho já passou
+Planilha com linhas novas, .zip e pasta extraída são sempre arquivos novos; trocar texto e mudar célula alteram o
+próprio arquivo, com uma cópia de antes guardada para o "desfaz". O caminho já passou
 pelo escopo do pedido (core/file_contracts) antes de chegar aqui.
 """
 from __future__ import annotations
@@ -20,7 +21,8 @@ from pathlib import Path
 
 from core import undo_files
 
-ACTIONS = ("append_text", "append_rows", "zip_files", "unzip_file", "find_duplicates", "organize_folder")
+ACTIONS = ("append_text", "append_rows", "zip_files", "unzip_file", "find_duplicates", "organize_folder",
+           "replace_text", "set_cell", "sum_table")
 APPENDABLE = (".txt", ".md", ".csv", ".log")
 MAX_BYTES = 1024 ** 3
 MAX_FILES = 5000
@@ -123,13 +125,8 @@ def _cell(text: str):
     return text
 
 
-def _next_name(path: str) -> str | None:
-    stem, suffix = os.path.splitext(path)
-    stem = re.sub(r" \(\d{1,2}\)$", "", stem)
-    return next((f"{stem} ({n}){suffix}" for n in range(2, 100) if not os.path.lexists(f"{stem} ({n}){suffix}")), None)
-
-
-def _append_csv(path: str, target: str, rows: list) -> list | str:
+def _csv_text(path: str) -> tuple | None:
+    """-> (texto, codificação para regravar, separador, fim de linha). None = codificação desconhecida."""
     data = Path(path).read_bytes()
     for encoding in ("utf-8-sig", "cp1252"):
         try:
@@ -138,14 +135,30 @@ def _append_csv(path: str, target: str, rows: list) -> list | str:
         except UnicodeDecodeError:
             continue
     else:
-        return "Não reconheci a codificação do CSV."
+        return None
     if encoding == "utf-8-sig" and not data.startswith(b"\xef\xbb\xbf"):
         encoding = "utf-8"
     head = text.splitlines()[0] if text.strip() else ""
-    delimiter = max((";", ",", "\t"), key=head.count)
-    eol = "\r\n" if "\r\n" in text else "\n"
-    # Célula que começa com = + - @ e não é número abriria como fórmula no Excel
-    safe = [["'" + c if c[:1] in "=+-@" and isinstance(_cell(c), str) else c for c in row] for row in rows]
+    return text, encoding, max((";", ",", "\t"), key=head.count), "\r\n" if "\r\n" in text else "\n"
+
+
+def _safe_cell(text: str) -> str:
+    """Célula que começa com = + - @ e não é número abriria como fórmula no Excel."""
+    return "'" + text if text[:1] in tuple("=+-@") and isinstance(_cell(text), str) else text
+
+
+def _next_name(path: str) -> str | None:
+    stem, suffix = os.path.splitext(path)
+    stem = re.sub(r" \(\d{1,2}\)$", "", stem)
+    return next((f"{stem} ({n}){suffix}" for n in range(2, 100) if not os.path.lexists(f"{stem} ({n}){suffix}")), None)
+
+
+def _append_csv(path: str, target: str, rows: list) -> list | str:
+    opened = _csv_text(path)
+    if opened is None:
+        return "Não reconheci a codificação do CSV."
+    text, encoding, delimiter, eol = opened
+    safe = [[_safe_cell(c) for c in row] for row in rows]
     buffer = io.StringIO()
     csv.writer(buffer, delimiter=delimiter, lineterminator=eol).writerows(safe)
     if text and not text.endswith(("\n", "\r")):
@@ -265,6 +278,129 @@ def append_rows(path: str, content: str) -> dict:
                  "estava." + note,
                  written=written, start=start, undo=undo_files.trash([target]),
                  artifacts={"folder": os.path.dirname(target), "files": [target]})
+
+
+# ── mudar o que já está escrito ──────────────────────────────────────────────────────────────
+
+def replace_text(path: str, find: str, replace: str) -> dict:
+    """Troca todas as ocorrências de um texto. Palavra inteira: trocar "Ana" não mexe em "banana"."""
+    name = os.path.basename(path)
+    if not os.path.isfile(path) or not path.lower().endswith((*APPENDABLE, ".json")):
+        return _fail(f"Não encontrei o arquivo de texto {name}.")
+    if os.path.getsize(path) > MAX_TEXT_FILE:
+        return _fail(f"{name} é grande demais para eu alterar.")
+    try:
+        text = Path(path).read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return _fail(f"{name} não está em UTF-8; não mexi para não estragar os acentos.")
+    pattern = (r"\b" if re.match(r"\w", find) else "") + re.escape(find) + (r"\b" if re.search(r"\w$", find) else "")
+    changed, count = re.subn(pattern, lambda _: replace, text)
+    if not count or changed == text:
+        return _fail(f'Não encontrei "{find[:80]}" em {name}; nada foi alterado.')
+    undo = undo_files.rewrite(path, changed.encode("utf-8"))
+    return _done(f'Troquei "{find[:80]}" por "{replace[:80]}" em {name}: {count} '
+                 + ("ocorrência." if count == 1 else "ocorrências."), sha256=hashlib.sha256(changed.encode("utf-8")).hexdigest(), undo=undo)
+
+
+def write_file(path: str, data: bytes) -> dict:
+    """Cria ou regrava um arquivo inteiro. O que havia antes fica guardado para o "desfaz"."""
+    name, new = os.path.basename(path), not os.path.lexists(path)
+    if _BAD_NAME.search(name) or not new and (not os.path.isfile(path) or _is_link(path)):
+        return _fail(f"{name} não é um arquivo que eu possa gravar.")
+    if len(data) > MAX_TEXT_FILE * 4:
+        return _fail(f"{name} ficaria grande demais.")
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if new:
+            with open(path, "xb") as stream:
+                stream.write(data)
+            undo = undo_files.trash([path])
+        else:
+            undo = undo_files.rewrite(path, data)
+    except OSError as error:
+        return _fail(f"Não consegui gravar {name} ({error.strerror or type(error).__name__}).")
+    digest = hashlib.sha256(data).hexdigest()
+    if _digest(path) != digest:
+        return _fail(f"{name} não ficou como deveria no disco.")
+    return _done(f"Gravei {name}.", sha256=digest, undo=undo)
+
+
+def _find_cell(rows: list, row: str, column: str) -> tuple | str:
+    """-> (índice da linha, índice da coluna) ou o motivo, com as colunas que existem."""
+    from core.tables import _key, column as column_of
+    try:
+        at = column_of([str(v if v is not None else "").strip() for v in rows[0]] if rows else [], column)
+    except ValueError as error:
+        return str(error)
+    found = [i for i, line in enumerate(rows) if i and any(_key(v) == _key(row) for v in line if v not in (None, ""))]
+    if len(found) == 1:
+        return found[0], at
+    return (f"A tabela não tem uma linha com {row}." if not found
+            else f"A tabela tem {len(found)} linhas com {row}; diga qual delas.")
+
+
+def set_cell(path: str, row: str, column: str, value: str) -> dict:
+    """Muda uma célula: a linha que contém `row`, na coluna de nome `column`."""
+    name = os.path.basename(path)
+    if not os.path.isfile(path) or not path.lower().endswith((".xlsx", ".csv")):
+        return _fail(f"Não encontrei a planilha {name}.")
+    if os.path.getsize(path) > MAX_TEXT_FILE * 4:
+        return _fail(f"{name} é grande demais para eu alterar.")
+    try:
+        if path.lower().endswith(".csv"):
+            opened = _csv_text(path)
+            if opened is None:
+                return _fail("Não reconheci a codificação do CSV.")
+            text, encoding, delimiter, eol = opened
+            rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+            place = _find_cell(rows, row, column)
+            if isinstance(place, str):
+                return _fail(place)
+            line = rows[place[0]]
+            line += [""] * (place[1] + 1 - len(line))
+            before, line[place[1]] = line[place[1]], _safe_cell(value.strip())
+            buffer = io.StringIO()
+            csv.writer(buffer, delimiter=delimiter, lineterminator=eol).writerows(rows)
+            written, data = line[place[1]], buffer.getvalue().encode(encoding)
+        else:
+            from openpyxl import load_workbook
+            with zipfile.ZipFile(path) as package:
+                if any(n.startswith(("xl/charts/", "xl/drawings/", "xl/pivotTables/", "xl/media/"))
+                       for n in package.namelist()):
+                    return _fail(f"{name} tem gráfico ou imagem, que eu perderia ao regravar; mude essa célula no Excel.")
+            book = load_workbook(path)
+            try:
+                sheet = book.active
+                place = _find_cell([[c.value for c in line] for line in sheet.iter_rows()], row, column)
+                if isinstance(place, str):
+                    return _fail(place)
+                cell = sheet.cell(place[0] + 1, place[1] + 1)
+                before, written = cell.value, _cell(value.strip())
+                if isinstance(before, str) and before.startswith("="):
+                    return _fail(f"Essa célula de {name} é uma fórmula ({before[:60]}); não troquei por um valor fixo.")
+                cell.value = written
+                if isinstance(written, str) and written.startswith("="):
+                    cell.data_type = "s"
+                buffer = io.BytesIO()
+                book.save(buffer)
+                data = buffer.getvalue()
+            finally:
+                book.close()
+        undo = undo_files.rewrite(path, data)
+    except (OSError, ValueError, KeyError, csv.Error, zipfile.BadZipFile):
+        return _fail(f"Não consegui alterar {name}; se ele estiver aberto no Excel, feche e peça de novo.")
+    return _done(f"Mudei {column} de {row} em {name}: de {before if before not in (None, '') else 'vazio'} para {written}.",
+                 place=list(place), written=written, undo=undo)
+
+
+def sum_table(path: str, column: str, by: str = "", how: str = "") -> dict:
+    from core import tables
+    try:
+        how = tables.how_of(how)
+        found = tables.summarize(path, column, by, how)
+    except ValueError as error:
+        return _fail(str(error))
+    return _done(tables.describe(path, found, how))
 
 
 # ── compactar e descompactar ─────────────────────────────────────────────────────────────────
@@ -466,6 +602,30 @@ def check(action: str, params: dict, result: dict, expand) -> tuple:
             finally:
                 book.close()
         return files[0], "new_rows_reread", ok, "linhas novas conferidas" if ok else "linhas divergentes"
+    if action == "replace_text":
+        path = expand(params.get("path", ""))
+        ok = _digest(path) == result["sha256"]
+        return path, "replaced_text_reread", ok, "texto trocado conferido" if ok else "texto divergente"
+    if action == "set_cell":
+        path = expand(params.get("path", ""))
+        line, at = result["place"]
+        if path.lower().endswith(".csv"):
+            text, _encoding, delimiter, _eol = _csv_text(path)
+            value = list(csv.reader(io.StringIO(text), delimiter=delimiter))[line][at]
+        else:
+            from openpyxl import load_workbook
+            book = load_workbook(path)
+            try:
+                value = book.active.cell(line + 1, at + 1).value
+            finally:
+                book.close()
+        return path, "cell_reread", value == result["written"], \
+            "célula conferida" if value == result["written"] else "célula divergente"
+    if action == "sum_table":
+        path = expand(params.get("path", ""))
+        again = sum_table(path, str(params.get("column", "")), str(params.get("by") or ""), str(params.get("how") or ""))
+        ok = again.get("success") is True and again["result"] == result["result"]
+        return path, "table_recalculated", ok, "conta refeita" if ok else "a tabela mudou"
     if action == "zip_files":
         with zipfile.ZipFile(files[0]) as package:
             ok = package.testzip() is None and len(package.namelist()) == result["count"]

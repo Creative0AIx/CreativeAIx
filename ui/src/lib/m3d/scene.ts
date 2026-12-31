@@ -1,24 +1,16 @@
-// Monta o mascote 3D a partir das peças escolhidas. Unidades: o corpo é uma esfera de raio 1 na origem.
+// Monta o mascote 3D a partir das peças escolhidas. Unidades: a cabeça redonda tem raio 1 na origem, e as peças são
+// desenhadas para ela; shape.ts leva cada uma para a silhueta escolhida.
 // O rosto (olhos, pálpebras, sobrancelhas e boca) é desenhado pelo shader na própria pele; aqui ficam
 // o corpo, os óculos, o que vai na cabeça, a roupa, o acessório e a assinatura.
 import type { MascotSpec } from "../mascot";
 import { circle, ellipsoid, lathe, merge, plate, roundedBox, roundedRect, sphere, surface, tube, type Mesh } from "./geometry";
 import { add, compose, cross, mul, multiply, normalize, type Mat4, type Transform, type Vec3 } from "./math";
+import { CURSOR, hex, solid, type Group, type Material, type Put, type TextureName } from "./kit";
+import { shapeOf, type Shape } from "./shape";
+import { beachHat, beachWear, streetProp } from "./surfwear";
 
-export type Group = "head" | "prop" | "floor";
-
-export interface Material {
-  color: Vec3;                     // sRGB 0..1
-  metal?: number;
-  rough?: number;
-  opacity?: number;                // < 1 desenha depois, com mistura
-  kind?: "skin" | "lens" | "felt" | "shadow" | "map" | "hair" | "screen" | "acrylic" | "glass";
-  finish?: "holo" | "galaxy";      // acabamento especial do corpo
-  map?: TextureName;
-  glow?: number;
-}
-
-export type TextureName = "code" | "surf" | "screen";
+export { hex };
+export type { Group, Material, TextureName };
 
 export interface Part {
   mesh: Mesh;
@@ -33,7 +25,10 @@ export interface Face {
   iris: Vec3;                      // sRGB
   brows: number;                   // 0 sem, 1 retas, 2 arqueadas, 3 franzidas, 4 levantadas
   mouth: number;                   // 0 sem, 1 sorriso, 2 de canto, 3 séria, 4 rindo, 5 surpresa
-  trait: number;                   // 0 sem, 1 bochechas, 2 sardas, 3 cílios
+  trait: number;                   // 0 sem, 1 bochechas, 2 sardas, 3 cílios, 4 zinco, 5 curativo
+  eyes: number;                    // 0 realistas, 1 pílula, 2 ponto, 3 risonho, 4 maresia, 5 bravo
+  ink: Vec3;                       // sRGB dos olhos simples e do traço da boca
+  eyeX: number;                    // distância de cada olho ao centro
 }
 
 export interface Scene {
@@ -48,24 +43,31 @@ export interface Scene {
   lidTilt: number;
 }
 
-export const hex = (value: string): Vec3 => [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16) / 255) as unknown as Vec3;
-
 const SILVER = "#a2a8b3";
 /** Valor escolhido ou o padrão da peça: um nome desconhecido nunca quebra o desenho. */
 const pick = <V,>(table: { readonly [key: string]: V }, key: string, fallback: V): V => table[key] ?? fallback;
 const IRIS: Record<string, string> = { azul: "#1f72d8", verde: "#3f8a2e", castanho: "#7a4a1e", cinza: "#515a68" };
 const BROWS: Record<string, number> = { nenhuma: 0, retas: 1, arqueadas: 2, franzidas: 3, levantadas: 4 };
-const MOUTHS: Record<string, number> = { sorriso: 1, canto: 2, neutra: 3, aberta: 4, surpresa: 5 };
-const TRAITS: Record<string, number> = { bochechas: 1, sardas: 2, cilios: 3 };
+const MOUTHS: Record<string, number> = { nenhuma: 0, sorriso: 1, canto: 2, neutra: 3, aberta: 4, surpresa: 5 };
+const TRAITS: Record<string, number> = { bochechas: 1, sardas: 2, cilios: 3, zinco: 4, curativo: 5 };
+/** Olhos simples: leem bem até no ícone de 24 px e viram "^ ^" quando o mascote comemora. */
+const SIMPLE_EYES: Record<string, number> = { pilula: 1, ponto: 2, risonho: 3, maresia: 4, bravo: 5 };
 /** Acabamentos com cor própria: a cor do agente não passa por cima. */
 const FINISHES: Record<string, Material> = {
   ouro: { color: hex("#e0ae48"), metal: 1, rough: 0.3 },
   holografico: { color: hex("#cfd6e4"), metal: 0.85, rough: 0.3, finish: "holo" },
   galaxia: { color: hex("#2a1a5e"), metal: 0.35, rough: 0.34, finish: "galaxy" },
 };
-const FRAME: Record<string, string> = { preto: "#101115", ouro: "#d8ab4e", vermelho: "#c4292b", azul: "#1f3f8c", branco: "#eae4d6" };
-const CLOTH: Record<string, string> = { marrom: "#5b3a28", preto: "#232226", azul: "#1f45a0", verde: "#23a04a",
-  vermelho: "#b23230", roxo: "#66399f" };
+/** Acabamentos de brinquedo de vinil: duas cores tiradas da cor do agente. */
+const TOYS: Record<string, NonNullable<Material["finish"]>> = { vinil: "vinyl", listras: "stripes", xadrez: "checker", tiedye: "tiedye" };
+const BRAND = "#2455d6";
+export const FRAME: Record<string, string> = { preto: "#101115", ouro: "#d8ab4e", vermelho: "#c4292b", azul: "#1f3f8c", branco: "#eae4d6",
+  tartaruga: "#6e3b17", lima: "#b4e019" };
+export const CLOTH: Record<string, string> = { marrom: "#5b3a28", preto: "#232226", azul: "#1f45a0", verde: "#23a04a",
+  vermelho: "#b23230", roxo: "#66399f", creme: "#e9dfc4", laranja: "#e2692c", rosa: "#e8508c", ceu: "#4aa6dc", lima: "#b4e019" };
+/** Raio e altura da boca de cada chapéu; os que faltam sentam como o boné. */
+const SEAT: Record<string, readonly [number, number]> = { fedora: [0.8, 0.5], cowboy: [0.78, 0.62], mago: [0.8, 0.62], coroa: [0.56, 0.86],
+  boina: [0.72, 0.72], flores: [0.74, 0.62], viseira: [0.84, 0.58], topete: [0.8, 0.62], bucket: [0.86, 0.5] };
 const LENS: Record<string, Material> = {
   clara: { color: hex("#dfeaf5"), opacity: 0.05, kind: "lens" },
   fume: { color: hex("#26313f"), opacity: 0.22, kind: "lens" },
@@ -75,9 +77,8 @@ const LENS: Record<string, Material> = {
 };
 
 const BODY_Y = 0.97;
-/** Ponto da superfície do corpo à frente, em (x, y), a uma distância `r` do centro. */
+/** Ponto da superfície da cabeça redonda à frente, em (x, y), a uma distância `r` do centro. */
 const skin = (x: number, y: number, r = 1): Vec3 => [x, y, Math.sqrt(Math.max(0.02, r * r - x * x - (y / BODY_Y) ** 2))];
-const solid = (color: string, rough = 0.45, metal = 0): Material => ({ color: hex(color), rough, metal });
 const smooth = (a: number, b: number, x: number): number => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -88,25 +89,46 @@ export function buildScene(spec: MascotSpec, tint: string | null): Scene {
   const put: Put = (name, mesh, mat, at = {}, group = "head") =>
     parts.push({ name, mesh, mat, group, matrix: at instanceof Float32Array ? at : compose(at) });
 
+  const shape = shapeOf(spec.shape, spec.hat !== "nenhum");
+  // peça que senta no alto, peça que se apoia na ponta e peça que veste o corpo: na cabeça redonda ficam onde estão
+  const under = (base: Transform): Put => (name, mesh, mat, at = {}, group) =>
+    put(name, mesh, mat, multiply(compose(base), at instanceof Float32Array ? at : compose(at)), group);
+  const sit = shape.round ? put : under({ ...shape.hat(...pick(SEAT, spec.hat, [0.84, 0.52] as const)), rot: [-0.05, 0, -0.1] });
+  const tip = shape.round ? put : under({ at: [0, shape.top - 0.95 * 0.8, 0], scale: 0.8 });
+  const wear: Put = shape.round ? put : (name, mesh, mat, at = {}, group) =>
+    put(name, shape.drape(mesh, at instanceof Float32Array ? at : compose(at)), mat, {}, group);
+
   const own = FINISHES[spec.body];
+  const toy = TOYS[spec.body];
+  const main = hex(tint ?? BRAND);
   const body: Material = own ? { ...own, kind: "skin" }
+    : toy ? { color: main, second: partner(main), metal: 0, rough: 0.24, kind: "skin", finish: toy }
     : spec.body === "fosco" ? { color: hex(tint ?? "#d3d6dd"), metal: 0, rough: 0.78, kind: "skin" }
       : tint ? { color: hex(tint), metal: 0.72, rough: 0.45, kind: "skin" }
         : { color: hex(SILVER), metal: 0.76, rough: 0.45, kind: "skin" };
-  put("corpo", ellipsoid(1, BODY_Y, 1, { cols: 96, rows: 72 }), body);
+  put("corpo", shape.mesh, body);
 
-  glasses(spec, put);
-  hat(spec, put);
-  outfit(spec.outfit, put);
+  const cloth = hex(pick(CLOTH, spec.hatColor, "#5b3a28"));
+  glasses(spec, put, shape);
+  hat(spec, spec.hat === "antena" ? tip : spec.hat === "fones" ? wear
+    : spec.hat === "astronauta" && !shape.round ? under({ scale: shape.hug }) : sit);
+  beachHat(spec.hat, cloth, { sit, tip, wear, put, shape });
+  outfit(spec.outfit, wear);
+  beachWear(spec.outfit, wear);
   accessory(spec.accessory, put);
-  if (spec.face === "bigode") mustache(put);
+  streetProp(spec.accessory, put);
+  if (spec.face === "bigode") mustache(wear);
   pet(spec.pet, put);
-  signature(spec, put, body);
+  signature(spec, wear, body, shape.round);
 
-  put("sombra", plate(circle(1.05, 40), 0), { color: [0, 0, 0], opacity: 0.36, kind: "shadow" },
+  // o vinil deixa passar um pouco da própria cor para o chão
+  const floor = toy ? body.second!.map((c) => c * 0.55) as unknown as Vec3 : [0, 0, 0] as const;
+  put("sombra", plate(circle(1.05, 40), 0), { color: floor, opacity: toy ? 0.5 : 0.36, kind: "shadow" },
     { at: [0.02, -1.1, 0.05], rot: [-Math.PI / 2, 0, 0], scale: [1.08, 0.72, 1] }, "floor");
 
   const bounds = measure(parts);
+  const simple = pick(SIMPLE_EYES, spec.eyes, 0);
+  const dark = own ? spec.body === "galaxia" : luminance(body.color) <= 0.62;
   return {
     parts, ...bounds,
     face: {
@@ -114,22 +136,45 @@ export function buildScene(spec: MascotSpec, tint: string | null): Scene {
       brows: pick(BROWS, spec.brows, 0),
       mouth: pick(MOUTHS, spec.mouth, 1),
       trait: pick(TRAITS, spec.face, 0),
+      eyes: simple,
+      ink: dark ? [1, 1, 1] : [0.075, 0.09, 0.13],
+      eyeX: !simple ? 0.362 : spec.glasses === "nenhum" ? 0.235 : 0.372,
     },
     // pálpebra a meio: é o olhar confiante das referências
-    restOpen: spec.mouth === "surpresa" || spec.brows === "levantadas" ? 0.92
+    restOpen: simple ? 1 : spec.mouth === "surpresa" || spec.brows === "levantadas" ? 0.92
       : spec.mouth === "canto" || spec.brows === "franzidas" ? 0.50 : 0.62,
     restGaze: spec.accessory === "livro" ? [0, -0.25] : [0, 0],
     lidTilt: spec.brows === "franzidas" ? 0.2 : 0,
   };
 }
 
-const CURSOR: [number, number][] = [[0, 0.02], [0, -0.15], [0.037, -0.116], [0.066, -0.178], [0.098, -0.162],
-  [0.068, -0.102], [0.118, -0.098]];
+export const luminance = ([r, g, b]: Vec3) => 0.299 * r + 0.587 * g + 0.114 * b;
 
-type Put = (name: string, mesh: Mesh, mat: Material, at?: Transform | Mat4, group?: Group) => void;
+/** A segunda cor do vinil: a vizinha mais viva no círculo cromático (vermelho puxa laranja, azul puxa roxo). */
+export function partner(color: Vec3): Vec3 {
+  const high = Math.max(...color), low = Math.min(...color), span = high - low;
+  if (span < 0.13) return high > 0.6 ? hex("#e8c98f") : hex("#4a78ff");       // neutro: areia no claro, cobalto no escuro
+  const [r, g, b] = color;
+  const hue = 60 * (high === r ? ((g - b) / span + 6) % 6 : high === g ? (b - r) / span + 2 : (r - g) / span + 4);
+  const turn = hue < 32 ? 26 : hue < 75 ? -24 : hue < 200 ? -44 : hue < 290 ? 44 : 34;
+  const value = Math.max(high, 0.95), chroma = Math.max(span / high, 0.72) * value;
+  const channel = (n: number) => {
+    const k = (n + (hue + turn + 360) / 60) % 6;
+    return value - chroma * Math.max(0, Math.min(k, 4 - k, 1));
+  };
+  return [channel(5), channel(3), channel(1)];
+}
 
 /** Assinatura do Creative AIx: duas janelas em relevo e o cursor verde, grudados na superfície. */
-function signature(spec: MascotSpec, put: Put, body: Material): void {
+function signature(spec: MascotSpec, put: Put, body: Material, round: boolean): void {
+  if (!round) {                                        // nas silhuetas, só o cursor: um broche pequeno onde houver pele livre
+    if (spec.outfit === "corrente") return;            // já é o pingente
+    const spot = spec.hat === "nenhum" ? skin(-0.56, 0.52) : spec.accessory === "nenhum" ? skin(0.66, -0.36) : skin(-0.68, -0.34);
+    const out = normalize(spot), side = normalize(cross([0, 1, 0], out)), up = cross(out, side);
+    put("cursor", plate(CURSOR, 0.045), { color: hex("#9be01f"), rough: 0.22, metal: 0.1, glow: 0.2 },
+      multiply(new Float32Array([...side, 0, ...up, 0, ...out, 0, ...add(spot, mul(out, 0.03)), 1]), compose({ at: [-0.05, 0.08, 0], scale: 1 })));
+    return;
+  }
   const spot = spec.hat === "viseira" ? skin(0.6, 0.6, 1)
     : spec.accessory === "lapis" ? skin(-0.6, 0.5, 1)
       : spec.hat !== "nenhum" ? skin(0.64, -0.25, 1) : skin(-0.54, 0.6, 1);
@@ -151,7 +196,7 @@ function signature(spec: MascotSpec, put: Put, body: Material): void {
     multiply(tangent, compose({ at: [0.028, -0.03, 0.05], scale: 0.86 })));
 }
 
-function glasses(spec: MascotSpec, put: Put): void {
+function glasses(spec: MascotSpec, put: Put, shape: Shape): void {
   if (spec.glasses === "nenhum") return;
   const gold = spec.frame === "ouro";
   const frame: Material = { color: hex(pick(FRAME, spec.frame, "#101115")), rough: gold ? 0.2 : 0.14, metal: gold ? 1 : 0.1 };
@@ -159,7 +204,9 @@ function glasses(spec: MascotSpec, put: Put): void {
   const lens = pick<Material>(LENS, spec.lens, { color: hex("#dfeaf5"), opacity: 0.08, kind: "lens" });
   const R = 1.092;
   const BIG = 1.12;
-  const wrap = (x: number, y: number) => Math.sqrt(Math.max(0.05, R * R - x * x - 0.75 * y * y));
+  // nos corpos novos a armação é quase plana, com a curva suave de óculos de verdade
+  const wrap = shape.round ? (x: number, y: number) => Math.sqrt(Math.max(0.05, R * R - x * x - 0.75 * y * y))
+    : (x: number, y: number) => shape.front(0, y * 0.5, 1.075) - 0.24 * x * x;
   const on = ([x, y]: [number, number]): Vec3 => [x, y, wrap(x, y)];
   const Y = 0.082;
   const eye = (side: number, outline: [number, number][], radius: number, glass: Material = lens) => {
@@ -170,8 +217,10 @@ function glasses(spec: MascotSpec, put: Put): void {
   };
   const temples = (reach: number, thick = 0.024) => {
     for (const side of [-1, 1]) {
-      put("haste", tube([on([side * reach * 1.09, Y + 0.09]), [side * 0.92, Y + 0.095, 0.53], [side * 1.035, Y + 0.075, 0.14],
-        [side * 1.015, Y + 0.01, -0.3]], thick), frame);
+      put("haste", tube([on([side * reach * 1.09, Y + 0.09]), ...(shape.round
+        ? [[side * 0.92, Y + 0.095, 0.53], [side * 1.035, Y + 0.075, 0.14], [side * 1.015, Y + 0.01, -0.3]] as Vec3[]
+        : [shape.around(side * 1.15, Y + 0.095, 0.04), shape.around(side * 1.6, Y + 0.075, 0.035),
+          shape.around(side * 1.95, Y + 0.01, 0.02)])], thick), frame);
     }
   };
   const studs = (x: number, y: number) => {
@@ -207,6 +256,18 @@ function glasses(spec: MascotSpec, put: Put): void {
     put("barra", tube(([[-0.7, 0.25], [-0.37, 0.275], [0, 0.19], [0.37, 0.275], [0.7, 0.25]] as [number, number][]).map(
       ([x, y]) => on([x, y])), 0.047, { seg: 80, flat: 0.75 }), frame);
     temples(0.69, 0.042);
+  } else if (spec.glasses === "retro") {               // acetato grosso dos anos 50, mais largo em cima
+    for (const side of [-1, 1]) {
+      eye(side, [[-0.225, 0.13], [0.0, 0.152], [0.25, 0.165], [0.3, 0.11], [0.255, -0.055], [0.15, -0.145], [-0.09, -0.15],
+        [-0.2, -0.075]], 0.047);
+    }
+    bridge(0.1, 0.075, 0.036);
+    temples(0.62, 0.04);
+    studs(0.655, 0.13);
+  } else if (spec.glasses === "oval") {                // oval estreito dos anos 90
+    for (const side of [-1, 1]) eye(side, circle(1, 56).map(([x, y]) => [x * 0.265, y * 0.142]), 0.024);
+    bridge(0.085, 0.02, 0.018);
+    temples(0.6, 0.02);
   } else if (spec.glasses === "estrela" || spec.glasses === "coracao") {
     const shape: [number, number][] = spec.glasses === "estrela" ? star(0.285, 0.15) : heart(0.245);
     for (const side of [-1, 1]) eye(side, shape, 0.03);
@@ -278,7 +339,7 @@ function hat(spec: MascotSpec, put: Put): void {
     put("aba", lathe([[0.86, 0.555], [1.08, 0.515], [1.3, 0.455], [1.4, 0.41]], 48, { phi: [-0.82, 0.82] }), cloth);
     ringAt(0.535, 0.925, 0.03, cloth, "faixa");          // fecha a emenda entre a copa e a aba
     put("botao", sphere(0.07, 20, 14), cloth, { at: [0, 1.085, -0.02] });
-  } else if (spec.hat === "gorro") {
+  } else if (spec.hat === "gorro" || spec.hat === "touca") {
     put("gorro", ellipsoid(0.94, 0.76, 0.94, { theta: [0, 1.52] }), felt, { at: [0, 0.45, -0.03] });
     ringAt(0.53, 0.885, 0.1, felt, "dobra");
     // tricô: nervuras na touca e na dobra, numa malha só de cada
@@ -290,7 +351,8 @@ function hat(spec: MascotSpec, put: Put): void {
       const r = k === 1 ? 0.987 : 0.964;
       return [r * Math.sin(rib(i, 46)), y, r * Math.cos(rib(i, 46))] as Vec3;
     }), 0.026, { seg: 8, sides: 6 }))), felt);
-    put("pompom", sphere(0.17, 28, 20), { ...felt, rough: 1 }, { at: [0, 1.27, -0.03] });
+    if (spec.hat === "gorro") put("pompom", sphere(0.17, 28, 20), { ...felt, rough: 1 }, { at: [0, 1.27, -0.03] });
+    else put("etiqueta", roundedBox(0.2, 0.13, 0.03, 0.012, 6), { color: hex("#c7f52b"), rough: 0.7 }, { at: [0.3, 0.52, 0.96], rot: [0, 0.3, 0] });
   } else if (spec.hat === "fones") {
     const shell: Material = { color: hex(color), rough: 0.24, metal: 0.2 };
     const cream = solid("#e9e2d2", 0.45);

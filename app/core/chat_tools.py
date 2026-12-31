@@ -258,7 +258,9 @@ def read_image(scope: ReadScope, path: str) -> list:
 
 
 def read_text(scope: ReadScope, path: str, start: int = 1, max_lines: int = 400, *,
-              page_start=None, max_pages=None, slide_start=None, max_slides=None) -> str:
+              page_start=None, max_pages=None, slide_start=None, max_slides=None,
+              numbered: bool = True, max_chars: int = 0) -> str:
+    """numbered=False: o texto como está no arquivo, para quem vai copiar um trecho dele."""
     target = scope.check(path, want="file")
     size = target.stat().st_size
     if size > MAX_FILE_BYTES:
@@ -327,8 +329,8 @@ def read_text(scope: ReadScope, path: str, start: int = 1, max_lines: int = 400,
     source_lines = text.splitlines()
     out, chars, total = [], 0, len(source_lines)
     for n, line in enumerate(source_lines[start - 1:start - 1 + max_lines], start):
-        rendered = f"{n:>5}  {line[:2000]}"
-        if chars + len(rendered) + 1 > MAX_READ_CHARS:
+        rendered = f"{n:>5}  {line[:2000]}" if numbered else line[:2000]
+        if chars + len(rendered) + 1 > (max_chars or MAX_READ_CHARS):
             break
         out.append(rendered)
         chars += len(rendered) + 1

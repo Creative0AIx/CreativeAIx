@@ -25,6 +25,11 @@ HEADLESS_ACTIONS = frozenset({
 })
 
 
+def _planner(agent):
+    """Aqui o plano é mostrado e gravado antes: arquivo e código usam a lista fechada, não o laço passo a passo."""
+    return agent.plan_ahead if hasattr(type(agent), 'plan_ahead') else agent.plan
+
+
 def produced_outputs(action, params, result):
     """Caminho, pasta e arquivo que o passo verificado produziu; ambíguo vira None."""
     artifacts = result.get('artifacts') or {}
@@ -605,7 +610,7 @@ def compile_goal(goal, session, *, budget, allow_models=False, conversation='', 
                 raise ValueError('O pedido exige agente fora das capacidades headless offline.')
             # Só caminho/pasta/arquivo de nó anterior é materializável sem inventar saída; texto lido recusa aqui.
             output_references(sub)
-            plan = agents[sub['agent']].plan({**sub, 'original_task': goal}, context=conversation)
+            plan = _planner(agents[sub['agent']])({**sub, 'original_task': goal}, context=conversation)
             steps = plan.get('steps')
             checked = validate_steps(sub['agent'], sub, steps, goal)
             if not checked.approved:
@@ -669,7 +674,7 @@ def model_patch(goal, state, *, budget, session):
             agent = raw.get('agent')
             if agent not in agents or agent not in allowed:
                 raise ValueError('Replanejamento propôs domínio fora do escopo inicial.')
-            planned = agents[agent].plan({**raw, 'original_task': goal}, context='')
+            planned = _planner(agents[agent])({**raw, 'original_task': goal}, context='')
             steps = planned.get('steps')
             checked = validate_steps(agent, raw, steps, goal)
             if not checked.approved or len(steps) != 1:

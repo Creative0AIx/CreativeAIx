@@ -29,18 +29,19 @@ AGENTS_DIR = state_path("memory/agents", Path(__file__).resolve().parents[1] / "
 TOOLS = ("FILE", "DATA", "CODE", "WEB", "DESKTOP", "BRAIN")          # BRAIN: consultar as notas da pessoa
 TOOL_LABELS = {"FILE": "Arquivos", "DATA": "Dados", "CODE": "Código", "WEB": "Web", "DESKTOP": "Desktop",
                "BRAIN": "Cérebro", "EXTCODE": "Claude / Codex"}
-# Visual: os mascotes 3D do app ou a esfera (as mesmas de ui/src/lib/agentCustomization.ts).
+# Visual: os mascotes 3D do app (os mesmos de ui/src/lib/agentCustomization.ts) ou um montado peça por peça.
 # CLASSICO é a escultura anterior; PROGRAMADOR, SURFISTA e LEITOR seguem válidos em perfis já salvos.
 ICONS = tuple(f"art:{a}" for a in ("MAESTRO", "FILE", "CODE", "DATA", "DESKTOP", "WEB", "DETETIVE", "CLASSICO",
-                                   "PROGRAMADOR", "SURFISTA", "LEITOR")) + ("form:orb",)
-# Silhuetas que existiam antes: quem tinha uma fica com a esfera (o resto do perfil não muda)
-_OLD_ICONS = tuple(f"form:{f}" for f in ("blob", "squircle", "capsule", "prism", "hex", "drop"))
-# Mascote montável: peças em palavras curtas (o mesmo formato de ui/src/lib/mascot.ts; 10 no antigo, 11 hoje)
-_MODULAR = re.compile(r"mod:[a-z]{2,12}(\.[a-z]{2,12}){9,12}")
+                                   "PROGRAMADOR", "SURFISTA", "LEITOR"))
+# A esfera e as silhuetas que existiam antes: quem tinha uma fica com o mascote mais simples (o resto do perfil não muda)
+_OLD_ICONS = tuple(f"form:{f}" for f in ("orb", "blob", "squircle", "capsule", "prism", "hex", "drop"))
+PLAIN = "mod:vinil.pilula.nenhum.preto.nenhum.marrom.nenhuma.nenhuma.nenhum.nenhum.clara.nenhum.nenhum.seixo"
+# Mascote montável: peças em palavras curtas (o mesmo formato de ui/src/lib/mascot.ts; de 10 no antigo a 14 hoje)
+_MODULAR = re.compile(r"mod:[a-z]{2,12}(\.[a-z]{2,12}){9,13}")
 
 
 def _icon(icon):
-    return "form:orb" if icon in _OLD_ICONS else icon
+    return PLAIN if icon in _OLD_ICONS else icon
 
 
 def _valid_icon(icon) -> bool:
@@ -345,8 +346,7 @@ def from_draft(store, rel: str) -> dict:
     title = re.search(r"^#\s+(.+)$", note, re.MULTILINE)
     instructions = section(note, "Instruções")
     base, form = header.get("base", ""), header.get("forma", "")
-    shape = _icon(f"form:{form}")
-    icon = shape if shape in ICONS else f"art:{base}" if f"art:{base}" in ICONS else "form:orb"
+    icon = PLAIN if f"form:{form}" in _OLD_ICONS or f"art:{base}" not in ICONS else f"art:{base}"
     icon = _icon(header["icone"]) if _valid_icon(_icon(header.get("icone"))) else icon
     return save({"name": (title.group(1) if title else rel.rsplit("/", 1)[-1][:-3]).strip()[:40],
                  "goal": " ".join(section(note, "Papel").split())[:200],

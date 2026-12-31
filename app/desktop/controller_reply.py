@@ -64,6 +64,16 @@ def _file_reply(action, result, params) -> str:
         return f"Criei o arquivo {name} em {os.path.dirname(path)}."
     if action == "create_folder":
         return f"Pasta {name} pronta em {os.path.dirname(path)}."
+    if action == "delete_file" and result.get("verified"):
+        return f"Mandei {name} para a Lixeira."
+    if action in ("move_file", "copy_file") and result.get("verified"):
+        source, target = str(params.get("source") or ""), str(params.get("destination") or "")
+        old, new = os.path.basename(source), os.path.basename(target.rstrip("\\/"))
+        same = os.path.normcase(os.path.dirname(os.path.normpath(source))) == \
+            os.path.normcase(os.path.dirname(os.path.normpath(target)))
+        if action == "move_file" and same:
+            return f"Renomeei {old} para {new}."
+        return f"{'Movi' if action == 'move_file' else 'Copiei'} {old} para {target}."
     from core import file_tools
     if action in file_tools.ACTIONS:                     # a própria ação já diz o que aconteceu
         return text[:1500]
@@ -72,6 +82,18 @@ def _file_reply(action, result, params) -> str:
     if action == "list_files":
         return f"A pasta {name} está vazia." if text == "Vazio" else f"Em {name}:\n{text[:1500]}"
     return ""
+
+
+def _all_deeds(turn, action, said) -> str:
+    """Vários arquivos no mesmo pedido: a resposta conta todos, não só o último passo. Leitura não entra na lista."""
+    from core.conventional_resume import READ_ONLY
+    if action in READ_ONLY:
+        return said
+    deeds = turn.setdefault("_deeds", [])
+    deeds.append(said)
+    if len(deeds) == 1:
+        return said
+    return "\n".join(f"- {deed}" for deed in deeds[:12]) + (f"\n- e mais {len(deeds) - 12}" if len(deeds) > 12 else "")
 
 
 def step_reply(turn, result, pilot_text):
@@ -94,7 +116,7 @@ def step_reply(turn, result, pilot_text):
     name = params.get("name") or params.get("app_name")
     said_file = _file_reply(action, result, params) if result.get("success") else ""
     if said_file:
-        turn["say"] = said_file
+        turn["say"] = _all_deeds(turn, action, said_file)
     elif action in ("app_search", "open_app") and name and str(result.get("result")).startswith("✅"):
         turn["say"] = f"Pronto, {name} está aberto."
     elif action in ("app_search", "open_app") and name:

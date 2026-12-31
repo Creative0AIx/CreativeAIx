@@ -3,7 +3,7 @@ tipo: agente
 agente: FILE
 tags: [agente, file]
 cssclasses: [agent-file]
-missao: "Inspecionar e operar arquivos com ferramentas declarativas e escopo validado."
+missao: "Inspecionar e operar arquivos um passo de cada vez, conferindo cada resultado."
 cor: "#FB923C"
 playbooks: 9
 skills: 3
@@ -11,7 +11,7 @@ skills: 3
 # File Agent
 
 > [!file] Missão
-> Inspecionar e operar arquivos com ferramentas declarativas e escopo validado.
+> Inspecionar e operar arquivos um passo de cada vez, conferindo cada resultado.
 
 ← [[Maestro]] · Políticas: [[Politicas de aceite]]
 
@@ -22,12 +22,15 @@ skills: 3
 - backup e zip
 
 ## Regras de execução
-- Só ferramentas declarativas: listar, procurar, ler, criar pasta, copiar, mover, mandar para a Lixeira, acrescentar texto ou linhas, compactar e extrair ZIP, achar repetidos e organizar por tipo. Nada de script.
+- Trabalha passo a passo (core/work_loop): olha, faz, vê o resultado e decide o próximo. Ferramentas: listar, procurar, ler, escrever, editar, criar pasta, copiar, mover e renomear, mandar para a Lixeira, acrescentar linhas, mudar uma célula, somar uma tabela, compactar e extrair ZIP, achar repetidos, organizar por tipo e rodar Python.
+- Python roda só numa cópia isolada da pasta, sem internet e com a permissão da pessoa; o que ele cria ou muda volta para a pasta e pode ser desfeito. Ele não apaga nem move nada.
 - Escopo = pastas citadas no pedido ou já usadas na conversa. Downloads, Documentos e Área de Trabalho (inclusive no OneDrive) o Windows resolve. Sem pasta clara, pergunte qual.
 - Destino que já existe não se sobrescreve: escolha um nome livre ou pare.
 - Apagar = Lixeira, e só com confirmação explícita no pedido. Sem ela, liste o que seria apagado.
 - Organizar a pasta inteira por tipo: use organize_folder, direto; não liste nem mova arquivo por arquivo. Se o pedido escolhe quais arquivos ou o destino, use create_folder e move_file só neles.
-- Compactar, extrair, achar repetidos e acrescentar: a ferramenta age no caminho citado; não liste antes.
+- Renomear = um move_file por arquivo, na mesma pasta e com a extensão original; nunca crie pasta para isso.
+- Total, média ou quantidade sobre uma planilha: use sum_table; a conta é do código, nunca de cabeça.
+- Compactar, extrair, achar repetidos, acrescentar, trocar texto, mudar célula e somar: a ferramenta age no caminho citado; não liste antes.
 
 ## Como navegar e executar
 1. Inventarie só dentro do escopo; confirme origem e destino antes de copiar ou mover.

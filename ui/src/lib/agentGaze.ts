@@ -141,8 +141,8 @@ function tick(now: number): void {
     const cx = rect.left + rect.width * 0.5;
     const cy = rect.top + rect.height * 0.5;
 
-    const tracksEyes = sub.motion === "immersive" || sub.motion === "eyes" || sub.motion === "playful";
-    const tiltsBody = sub.motion === "immersive" || sub.motion === "float" || sub.motion === "playful";
+    const tracksEyes = sub.motion === "immersive" || sub.motion === "eyes" || sub.motion === "playful" || sub.motion === "jelly";
+    const tiltsBody = sub.motion === "immersive" || sub.motion === "float" || sub.motion === "playful" || sub.motion === "jelly";
 
     let targetX = 0;
     let targetY = 0;

@@ -206,6 +206,8 @@ def validate_steps(agent: str, subtask: dict, steps: list, task: str) -> Validat
             v.add('POL-008', 'Pós-condição local inválida para a ferramenta.')
     if not v.approved:
         return v
+    if agent in ('CODE', 'FILE') and [step.get('action') for step in steps] == ['work_task']:
+        return v                            # o laço decide os passos vendo os resultados; o motor autoriza cada um
     if agent in ('CODE', 'DATA'):
         allowed = {'create_project', 'create_document', 'create_source_report', 'edit_project', 'revert_project'} if agent == 'CODE' else {'create_workbook', 'create_document'}
         if any(step.get('action') not in allowed for step in steps):

@@ -170,7 +170,7 @@ export function TaskView({ dev }: { dev?: DevMode } = {}) {
                   type="button"
                   onClick={() => setCustomizerOpen(true)}
                   className="ink-chip inline-flex items-center gap-1.5 rounded-full border border-hairline bg-glass px-2.5 py-0.5 text-xs text-fg-muted transition-colors hover:border-edge hover:bg-glass-hi hover:text-fg"
-                  title="Alterar cor, corpo, mascote e animação do Maestro"
+                  title="Alterar mascote, cor e movimento do Maestro"
                 >
                   <Icon name="palette" size={12} />
                   <span>Personalizar</span>

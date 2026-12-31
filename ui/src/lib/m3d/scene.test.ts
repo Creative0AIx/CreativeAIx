@@ -1,32 +1,65 @@
 import { describe, expect, it } from "vitest";
-import { CHARACTERS, characterFor, DEFAULT_MASCOT, MASCOT_PARTS, serializeMascot, type MascotSpec } from "../mascot";
+import {
+  CHARACTERS, characterFor, DEFAULT_MASCOT, MASCOT_PARTS, parseMascot, PLAIN_MASCOT, serializeMascot, type MascotSpec,
+} from "../mascot";
 import { transformPoint } from "./math";
 import { faceState, poseMatrices, project, REST_POSE } from "./renderer";
 import { buildScene, hex } from "./scene";
+import { shapeOf, silhouette } from "./shape";
 
 const names = (spec: MascotSpec) => new Set(buildScene(spec, null).parts.map((p) => p.name));
+
+/** Malha finita, índices dentro dos limites e nada cortado fora do quadro. */
+function expectSound(spec: MascotSpec, label: string): void {
+  const scene = buildScene(spec, null);
+  for (const { mesh, name } of scene.parts) {
+    const vertices = mesh.positions.length / 3;
+    expect(mesh.positions.every(Number.isFinite), `${label} ${name}`).toBe(true);
+    expect(mesh.normals.every(Number.isFinite), `${label} ${name}`).toBe(true);
+    expect(mesh.indices.every((i) => i < vertices), `${label} ${name}`).toBe(true);
+  }
+  for (const x of [scene.min[0], scene.max[0]]) {
+    for (const y of [scene.min[1], scene.max[1]]) {
+      const [px, py] = project(scene, [x, y, 0]);
+      expect(Math.max(Math.abs(px), Math.abs(py)), label).toBeLessThan(1.08);
+    }
+  }
+}
+
+const PLAIN = parseMascot(PLAIN_MASCOT);
+const SHAPES = MASCOT_PARTS.find((p) => p.key === "shape")!.options.map(([id]) => id).filter((id) => id !== "classico");
 
 describe("mascotes 3D gerados por código", () => {
   it("cada opção do editor gera malha finita, com índices dentro dos limites e enquadrada", () => {
     for (const part of MASCOT_PARTS) {
-      for (const [id] of part.options) {
-        const scene = buildScene({ ...DEFAULT_MASCOT, [part.key]: id }, null);
-        for (const item of scene.parts) {
-          const vertices = item.mesh.positions.length / 3;
-          expect(item.mesh.positions.every(Number.isFinite), `${part.key}=${id} ${item.name}`).toBe(true);
-          expect(item.mesh.normals.every(Number.isFinite), `${part.key}=${id} ${item.name}`).toBe(true);
-          expect(item.mesh.indices.every((i) => i < vertices)).toBe(true);
-        }
-        // nada cortado fora do quadro
-        for (const x of [scene.min[0], scene.max[0]]) {
-          for (const y of [scene.min[1], scene.max[1]]) {
-            const [px, py] = project(scene, [x, y, 0]);
-            expect(Math.max(Math.abs(px), Math.abs(py)), `${part.key}=${id}`).toBeLessThan(1.08);
-          }
-        }
-      }
+      for (const [id] of part.options) expectSound({ ...DEFAULT_MASCOT, [part.key]: id }, `${part.key}=${id}`);
     }
   }, 30_000);      // gera todas as opções: 6 s na máquina do CI, acima do limite padrão de 5 s
+
+  it("toda peça que veste o corpo serve em alguma silhueta nova", () => {
+    let turn = 0;
+    for (const key of ["hat", "glasses", "outfit", "face"] as const) {
+      for (const [id] of MASCOT_PARTS.find((p) => p.key === key)!.options) {
+        const shape = SHAPES[turn++ % SHAPES.length]!;
+        expectSound({ ...PLAIN, shape, [key]: id }, `${shape} ${key}=${id}`);
+      }
+    }
+  }, 30_000);
+
+  it("chapéu e óculos ficam do lado de fora do corpo em toda silhueta", () => {
+    for (const shape of SHAPES) {
+      const body = shapeOf(shape, true);
+      const scene = buildScene({ ...PLAIN, shape, hat: "virado", glasses: "retro" }, null);
+      const top = (name: string) => Math.max(...scene.parts.filter((p) => p.name === name).flatMap((p) => {
+        const { positions } = p.mesh, ys: number[] = [];
+        for (let i = 0; i < positions.length; i += 3) ys.push(transformPoint(p.matrix, [positions[i]!, positions[i + 1]!, positions[i + 2]!])[1]);
+        return ys;
+      }));
+      expect(top("copa"), shape).toBeGreaterThan(body.top);
+      expect(body.front(0, 0), shape).toBeGreaterThan(0.6);
+      expect(silhouette(shape), shape).toMatch(/^M[\d. L]+Z$/);
+    }
+  });
 
   it("os personagens das referências têm os objetos de cada um", () => {
     expect([...names(CHARACTERS.MAESTRO)]).toEqual(expect.arrayContaining(["aba", "copa", "lente", "aro", "cursor", "assinatura"]));

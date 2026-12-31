@@ -188,5 +188,30 @@ class CommonNouns(unittest.TestCase):
             self.assertEqual([meaning for meaning, _ in apps(said)], [name], said)
 
 
+class ChoosingWithTheConversation(unittest.TestCase):
+    def test_the_last_requests_reach_the_choice_and_split_the_cache(self):
+        seen = []
+
+        def decide(model, system, said, schema, max_tokens):
+            seen.append(system)
+            return {"quem": "FILE"} if schema is local_helper._ROUTE_SCHEMA else {"fazer": True}
+
+        said = "mudei de ideia, volta o nome dela para Fotos"
+        session = Session()
+        request = "Renomeia a pasta C:/x/Fotos para Imagens"
+        session.add_turn(request, request, "new", agents=["FILE"])
+        with patch.object(local_helper, "_decide", decide), patch("core.recall.neighbors", return_value=[]):
+            local_helper.local_agent(said, "ollama:teste")
+            token = local_helper.talking.set(session.route_turns())
+            try:
+                self.assertEqual(local_helper.local_agent(said, "ollama:teste"), "FILE")
+            finally:
+                local_helper.talking.reset(token)
+        routes = [system for system in seen if system.startswith(local_helper._ROUTE[:40])]
+        self.assertEqual(len(routes), 2, "a mesma frase noutra conversa é outra escolha")
+        self.assertNotIn("Fotos para Imagens", routes[0])
+        self.assertIn('"Renomeia a pasta C:/x/Fotos para Imagens" -> FILE', routes[1])
+
+
 if __name__ == "__main__":
     unittest.main()

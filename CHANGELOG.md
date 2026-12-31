@@ -14,6 +14,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Mascotes: originais do app ou montados peça por peça
+
+- Para montar: sete silhuetas, acabamentos de vinil (liso, listras, xadrez, tie-dye), olhos simples que viram "^ ^" ao comemorar, chapéus, colares e objetos com um toque de surfe antigo e de rua.
+- A janela de personalizar e a de criar agente usam a mesma escolha: os originais ou a montagem, com a peça desenhada em cada opção, além de um botão para sortear. Os modelos prontos por tema saíram.
+- Movimento "Gelatina"; o mascote pula e sorri quando troca de visual.
+- A esfera saiu. Quem a usava fica com um mascote simples da mesma cor, mantendo nome e movimento. Os mascotes já salvos não mudam.
+
 ### Agentes: ferramentas novas e aprendizado mais honesto
 
 - Arquivos: acrescenta texto ou linhas, compacta, extrai, acha repetidos e organiza por tipo, com conferência e desfazer.

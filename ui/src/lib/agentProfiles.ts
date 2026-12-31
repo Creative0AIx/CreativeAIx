@@ -1,8 +1,7 @@
 // Agentes persistentes criados no AI Research Lab (app/core/agent_profiles.py).
 
-import { AGENT_FORM_PRESETS, ART_AGENTS, type AgentColorId } from "./agentCustomization";
-import { isModular } from "./mascot";
-import { getAgentPresentation } from "./agents";
+import type { AgentColorId } from "./agentCustomization";
+import { isModular, PLAIN_MASCOT } from "./mascot";
 import { core } from "./host";
 
 export type AgentTool = "FILE" | "DATA" | "CODE" | "WEB" | "DESKTOP" | "BRAIN";
@@ -39,20 +38,13 @@ export interface AgentProfile {
 export type AgentProfileDraft = Pick<AgentProfile,
   "name" | "goal" | "instructions" | "icon" | "color" | "tools" | "model" | "folders" | "shares"> & { id?: string };
 
-export const mascotLabel = (id: string) =>
-  id === "CLASSICO" ? "Clássico" : `3D ${id === "DETETIVE" ? "Detetive" : getAgentPresentation(id).name}`;
-
-/** Todos os ícones disponíveis: os mascotes 3D dos agentes e as formas simples. */
-export const AGENT_ICONS: ReadonlyArray<{ id: string; label: string }> = [
-  ...ART_AGENTS.map((a) => ({ id: `art:${a}`, label: mascotLabel(a) })),
-  ...AGENT_FORM_PRESETS.filter((f) => f.id !== "companion").map((f) => ({ id: `form:${f.id}`, label: f.label })),
-];
-
-export function iconParts(icon: string): { art: string } | { form: "orb" } {
-  if (isModular(icon)) return { art: icon };
-  const [kind, value = ""] = icon.split(":");
-  return kind === "art" ? { art: value } : { form: "orb" };     // a única forma simples; as antigas caem nela
+/** O ícone do perfil ("art:WEB" ou "mod:...") como o mascote o entende. As formas simples de antes viram o mais simples. */
+export function iconArt(icon: string): string {
+  if (isModular(icon)) return icon;
+  return icon.startsWith("art:") ? icon.slice(4) : PLAIN_MASCOT;
 }
+
+export const artIcon = (art: string): string => (isModular(art) ? art : `art:${art}`);
 
 export function toolsLabel(tools: readonly AgentTool[]): string {
   const names = AGENT_TOOLS.filter((t) => tools.includes(t.id)).map((t) => t.label);

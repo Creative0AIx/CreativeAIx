@@ -20,6 +20,10 @@ class KnowledgeContextTests(unittest.TestCase):
         (self.root / 'base/Conhecimento').mkdir(parents=True)
         self.brain = Brain(str(self.root / 'base'), str(self.root / 'personal'))
         self.addCleanup(self.brain.store.close)
+        # O dicionário é montado uma vez por processo: com o Cérebro falso daqui, os testes seguintes perdiam apelidos
+        lexicon = patch('core.lexicon._instance', None)
+        lexicon.start()
+        self.addCleanup(lexicon.stop)
 
     def note(self, name, body, **metadata):
         front = '\n'.join(f'{key}: {value}' for key, value in metadata.items())

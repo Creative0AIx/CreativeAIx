@@ -206,7 +206,7 @@ def require_permission(model):
         grant(session, path, model, approved=True)
 
 
-def require_external(label, model):
+def require_external(label, model, what='ferramenta MCP'):
     """Resultado de ferramenta externa (servidor MCP aprovado) antes de ir ao provedor do modelo.
 
     O servidor pode ler arquivos dentro das raízes que a pessoa aprovou PARA ELE; isso não autoriza mandar o
@@ -222,8 +222,9 @@ def require_external(label, model):
     with _lock:
         if _grants.get(key, 0) > monotonic():
             return
-    question = (f'Permitir enviar o resultado da ferramenta MCP "{label}" para {provider.label} nesta conversa? '
-                'Autorização por até uma hora. Aprovar o servidor no app não autoriza esse envio.')
+    question = (f'Permitir enviar o resultado da {what} "{label}" para {provider.label} nesta conversa? '
+                'Autorização por até uma hora.'
+                + (' Aprovar o servidor no app não autoriza esse envio.' if what == 'ferramenta MCP' else ''))
     if not callable(confirmer) or confirmer(question) is not True:
         raise EgressDenied('Envio do resultado MCP não autorizado para este provedor.')
     with _lock:

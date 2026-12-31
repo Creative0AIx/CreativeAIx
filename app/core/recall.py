@@ -242,6 +242,16 @@ def _load() -> dict:
         return {"entries": {}}
 
 
+def _fell_short(said: str, path: str) -> bool:
+    """O caminho só abriu o programa e o pedido queria mais. Um "feito" errado assim ficava decorado e era repetido
+    sem modelo, mesmo depois de o agente aprender a fazer o resto."""
+    actions = {step.split(" ", 1)[0] for step in path.split(" ; ")}
+    if not actions <= {"open_app", "app_search", "focus_window", "wait"}:
+        return False
+    from agents.desktop_agent import asks_more_than_open
+    return asks_more_than_open(said)
+
+
 def _past_index() -> Index:
     """Índice das experiências (chamar com _lock)."""
     global _loaded
@@ -249,7 +259,8 @@ def _past_index() -> Index:
     if data is _loaded[1] and _loaded[2] is not None:
         return _loaded[2]
     index = Index([{"said": e["said"], "path": e["path"], "agent": e["agent"], "kind": "experiencia",
-                    "worked": e.get("ok", 0) >= e.get("fail", 0)} for e in data["entries"].values() if e.get("said")])
+                    "worked": e.get("ok", 0) >= e.get("fail", 0)} for e in data["entries"].values()
+                   if e.get("said") and not _fell_short(e["said"], e["path"])])
     if data is _loaded[1]:
         _loaded = (_loaded[0], data, index)
     return index
@@ -294,6 +305,8 @@ def record(said: str, subtasks: list, success: bool, *, source: str = "platform"
     plain = [[agent, steps] for agent, steps in subtasks]
     safe = prompt_value(plain) == plain and prompt_value(said) == said
     path = " ; ".join(_describe(s["action"], s["params"]) for _, steps in subtasks for s in steps)
+    if success and _fell_short(said, path):
+        return False
     with _lock:
         data = _load()
         key = _key(said)
@@ -333,7 +346,8 @@ def replay(said: str):
     """Plano pronto de um pedido idêntico que já deu certo, ou None."""
     with _lock:
         entry = _load()["entries"].get(_key(said)) if tokens(said) else None
-    if not entry or not entry.get("ok") or entry.get("fail") or not entry.get("plan"):
+    if not entry or not entry.get("ok") or entry.get("fail") or not entry.get("plan") \
+            or _fell_short(said, entry.get("path", "")):
         return None
     actions = {step["action"] for sub in entry["plan"] for step in sub["steps"]}
     allowed = _SIMPLE | (_CONTENT if entry.get("source") != "platform" else set())

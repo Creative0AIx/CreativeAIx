@@ -31,14 +31,17 @@ KINDS = {"new", "continue", "question", "clarify", "undo", "cancel", "look", "ch
 _CANCEL = re.compile(r"^(?:para|pare|parar|cancela|cancelar|chega|esquece|stop)\b[\s.!]*$")
 _UNDO = re.compile(r"\b(?:desfa(?:z|ca|zer)|desfaz\w*|reverte\w*|volta(?:r)?\s+(?:como|ao\s+que)\s+(?:estava|era))\b")
 
-# Marcas de que a fala depende do que veio antes
-_FOLLOW = re.compile(
-    r"\b(?:agora|entao|esse|essa|esses|essas|isso|isto|aquele|aquela|aqueles|aquelas|aquilo|"
+# Palavras que apontam para algo de antes
+_POINTS = (
+    r"esse|essa|esses|essas|isso|isto|aquele|aquela|aqueles|aquelas|aquilo|"
     r"ele|ela|eles|elas|nele|nela|dele|dela|neles|nelas|la|ali|ai|mesmo|mesma|tambem|"
     r"naquele|naquela|naqueles|naquelas|naquilo|daquele|daquela|daquilo|"
     r"nesse|nessa|nesses|nessas|nisso|desse|dessa|disso|"
     r"(?:neste|nesta)(?!\s+(?:computador|pc|notebook|maquina|momento|semana|mes|ano))|"
-    r"de novo|outra vez|continu\w*|segue|seguir|"
+    r"de novo|outra vez|continu\w*|segue|seguir|")
+# Marcas de que a fala depende do que veio antes
+_FOLLOW = re.compile(
+    r"\b(?:agora|entao|" + _POINTS +
     r"troque|troca|trocar|mude|muda|mudar|altere|altera|alterar|ajuste|ajusta|melhore|melhora|"
     r"corrij\w*|corrige|adicione|adiciona|coloque|coloca|tire|tira|remova|remove|aumente|aumenta|"
     r"diminua|diminui|deixe|deixa|"
@@ -288,6 +291,17 @@ def from_hint(said: str, session: Session, hint: Optional[dict]) -> Optional[dic
     return {"kind": kind, "task": said, "target": target, "answer": "", "question": "", "via": "voz"}
 
 
+def _own_place(said: str, n: str, session: Session) -> bool:
+    """A pessoa escreveu o caminho completo do que quer mexer e não aponta para nada de antes: o pedido está
+    completo. Juntar a pasta anterior da conversa mandava o agente para o lugar errado."""
+    from core.paths import extract_path, split_cited
+    if not re.search(r"\b[a-z]:[\\/]", said, re.I) or re.search(rf"\b(?:{_POINTS.rstrip('|')})\b", n):
+        return False
+    path = split_cited(extract_path(said) or "")[0]
+    project = str((session.code or {}).get("folder") or "")
+    return bool(path) and not (project and _norm(path).startswith(_norm(os.path.realpath(project))))
+
+
 _PLACE = re.compile(r"[A-Za-z]:[\\/][^\s\"'<>|,;]*|https?://[^\s\"'<>]+|www\.[^\s\"'<>]+")
 
 
@@ -449,6 +463,10 @@ def resolve(said: str, session: Session,
     if session.empty and obvious:
         return base
 
+    own_place = not session.pending and _own_place(said, n, session)
+    if own_place and not set(session.targets()) - {"code", "folder"}:
+        return {**base, "via": "caminho"}
+
     revised = "" if session.pending else _revision(said, n, session)
     if revised:
         return {**base, "task": revised, "via": "revisao"}
@@ -516,9 +534,9 @@ def resolve(said: str, session: Session,
     target = str(d.get("target") or "").strip() or None
     if target in ("none", "null"):
         target = None
-    if target and session.target(target) is None:
+    if target and (session.target(target) is None or own_place and target in ("code", "folder")):
         target = None                      # alvo inventado: nao continua em nada
-    task = str(d.get("task") or "").strip() or said
+    task = said if own_place else str(d.get("task") or "").strip() or said
     if _invented_places(task, said, user):
         # Caminho ou endereço que não está na fala nem no contexto vira restrição real no executor ("criar em
         # C:\\Projetos\\site" sem a pessoa dizer). O pedido segue com a fala dela (chat real de 15/12/2026, C9).

@@ -138,6 +138,15 @@ def _clean_tail(text: str) -> str:
     return t
 
 
+def split_cited(cited: str) -> tuple:
+    """(caminho que existe, palavras da frase que vieram grudadas depois dele)."""
+    found, words = existing_prefix(cited, reading=True), (cited or "").split(" ")
+    for i in range(len(words), 0, -1):
+        if found and resolve_path(_clean_tail(" ".join(words[:i]))) == found:
+            return found, words[i:]
+    return None, []
+
+
 def existing_prefix(cited: str, *, reading: bool = False) -> Optional[str]:
     """O caminho citado que existe no disco. O texto citado pode seguir a frase depois do caminho; so palavras de
     continuacao sao cortadas do fim. None = o caminho citado nao existe (quem chama pergunta, nunca troca de
@@ -190,9 +199,10 @@ _AFTER_FOLDER = frozenset({"", "e", "no", "na", "do", "da", "de", "em", "com", "
 _FOLDER_VERB = re.compile(r"(?:abr|mostr|acess|entr)\w*|ir|vai|va|ver|veja")
 
 
-def names_known_folder(n: str) -> bool:
-    """O texto (já normalizado) usa uma pasta conhecida como pasta?"""
-    for alias in sorted(_ALIASES, key=len, reverse=True):
+def names_known_folder(n: str, only: str = "") -> bool:
+    """O texto usa uma pasta conhecida como pasta? `only`: só esse nome."""
+    n = _norm(n)
+    for alias in [_norm(only)] if only else sorted(_ALIASES, key=len, reverse=True):
         for found in re.finditer(rf"\b{re.escape(alias)}\b", n):
             before, after = n[:found.start()].split(), n[found.end():].split()
             previous = before[-1] if before else ""
@@ -208,6 +218,13 @@ def names_known_folder(n: str) -> bool:
     return False
 
 
+# Entre "abra" e o caminho escrito só cabem estas palavras; qualquer outra é o que a pessoa quer saber ou fazer
+_JUST_OPEN = _BEFORE_FOLDER | frozenset(
+    "abra abre abrir abri mostra mostre mostrar acesse acessa acessar entre entra entrar va vai ir me mim pode voce por "
+    "favor agora esse essa este esta pasta diretorio caminho explorador arquivo arquivos conteudo documento projeto "
+    "planilha foto fotos imagem video site pagina windows que esta fica quero queria preciso eu la dela nela".split())
+
+
 def is_open_folder_request(task: str) -> bool:
     """'abra a pasta downloads', 'abrir C:\\projetos', 'mostre meus documentos'."""
     n = _norm(task)
@@ -218,5 +235,10 @@ def is_open_folder_request(task: str) -> bool:
         return False
     if re.search(r"https?://|www\.|\b(site|google|gmail|youtube|navegador|pesquis|baix)", n):
         return False
+    written = _WIN_PATH.search(task)
+    if written and set(re.findall(r"\w+", _norm(task[:written.start()]))[1:]) - _JUST_OPEN:
+        return False                  # "me mostra o total por vendedor do C:\\x\\vendas.csv" não é abrir o arquivo
+    if written and set(re.findall(r"\w+", _norm(" ".join(split_cited(written.group(1))[1])))) - _JUST_OPEN - _CONTINUATION:
+        return False                  # "abre o arquivo C:\\x\\a.py, acha o erro e corrige" também não
     return bool(extract_path(task)) and bool(re.search(r"\b(pasta|diretorio|caminho|explorador|[a-z]:[\\/])", n)
                                               or names_known_folder(n))

@@ -1,8 +1,8 @@
-# Identidade Visual Imersiva dos Agentes (PNGs Transparentes, Estilo Grok Bot e Olhos Vivos)
+# Identidade Visual dos Agentes (mascotes 3D, PNGs de reserva e olhos vivos)
 
-Este documento descreve a arquitetura visual, as camadas de PNG transparente, o sistema de personalização inspirado no Grok Bot (cores, formas e apelido) e o motor de animação de olhos e corpo dos agentes no frontend do Creative AIx (`ui/`).
+Este documento descreve a arquitetura visual, as camadas de PNG transparente, a personalização (mascote, cor, movimento e apelido) e o motor de animação de olhos e corpo dos agentes no frontend do Creative AIx (`ui/`).
 
-Os personagens (forma `companion`) são mascotes 3D desenhados em WebGL2 (`ui/src/lib/m3d/`, `Mascot3D.tsx`), com peças
+Os personagens são mascotes 3D desenhados em WebGL2 (`ui/src/lib/m3d/`, `Mascot3D.tsx`), com peças
 definidas em `ui/src/lib/mascot.ts`. As imagens PNG descritas abaixo valem onde não há personagem 3D ou WebGL2.
 
 ## 1. Entrada do AI Research Lab (`LabHub`)
@@ -25,13 +25,28 @@ Os identificadores internos do núcleo (`MAESTRO`, `FILE`, `CODE`, `DATA`, `DESK
 | `DESKTOP` | Desktop | Atua nos aplicativos do computador | `CreativeAIx_Agente_Desktop.png` | `@sm.png` | `_base.png`, `_props.png`, `_eyes.png` | `60.3%`, `41.2%` |
 | `WEB` | Web | Pesquisa e atua no navegador | `CreativeAIx_Agente_Web.png` | `@sm.png` | `_base.png`, `_props.png`, `_eyes.png` | `58.9%`, `37.1%` |
 
-## 3. Estúdio de Personalização Estilo Grok Bot (`agentCustomization.ts` + `AgentCustomizerDialog.tsx`)
+## 3. Personalização (`agentCustomization.ts`, `AgentCustomizerDialog.tsx`, `MascotPicker.tsx`)
 
-Cada agente pode ser personalizado pelo usuário com persistência imediata em `localStorage` (`creative-aix.agent-visuals.v1`) e sincronização automática entre a janela principal e o `MiniChat`:
-- **10 Cores Seletivas (`AGENT_COLOR_PRESETS`):** `Terra`, `Vermelho`, `Laranja`, `Âmbar`, `Verde`, `Turquesa`, `Azul` (padrão `#2455d6`), `Roxo`, `Rosa` e `Grafite`. A matriz SVG `<feColorMatrix>` recolore apenas `_base.png` (preservando volume 3D, reflexos especulares e sombra preta), enquanto `_props.png` e `_eyes.png` mantêm olhos, livros, órbitas, barras, símbolos `</>` e cursores verde-lima intactos.
-- **8 Estilos e Formas (`AGENT_FORM_PRESETS`):** `3D Original` (escultura em PNG transparente) + 7 silhuetas geométricas expressivas inspiradas no Grok Bot (`Esfera`, `Orgânico`, `Cubo`, `Cápsula`, `Prisma`, `Hexa`, `Gota`) com olhos móveis em pílula.
-- **5 Modos de Movimento (`AGENT_MOTION_PRESETS`):** `Imersivo` (olhos seguem o cursor e piscam + corpo flutua e inclina em 3D), `Só olhos`, `Flutuante`, `Brincalhão` (reação elástica e salto ao clicar) e `Estático`.
-- **Nome de Exibição / Apelido:** permite batizar visualmente cada agente sem alterar seus IDs de roteamento ou políticas de execução, com restauração de 1 clique (`Restaurar padrão`).
+A escolha vale na hora, fica em `localStorage` (`creative-aix.agent-visuals.v3`) e é a mesma na janela principal e no `MiniChat`. A janela de criar agente (`AgentFormDialog`) usa o mesmo `MascotPicker`; ali o mascote vai no campo `icon` do perfil (`art:WEB` ou `mod:...`), validado também em `app/core/agent_profiles.py`.
+
+- **Mascote:** duas abas.
+  - *Originais* (`ART_AGENTS`): os personagens do app, na cor atual. `CLASSICO` é a escultura em PNG.
+  - *Montar* (`MascotBuilder`): peça por peça, um grupo de cada vez. O dado sorteia um mascote e a cor dele.
+- **Cor:** 30 cores prontas ou um HEX próprio. No 3D ela vai direto no material; nos PNGs, `<feColorMatrix>` recolore só `_base.png`.
+- **Movimento (`AGENT_MOTION_PRESETS`):** Imersivo, Só olhos, Flutuante, Brincalhão, Surfe, Pulinho, Gelatina e Estático.
+- **Nome de exibição:** não altera o ID interno. `Restaurar padrão` desfaz tudo.
+
+### Como um mascote é guardado e desenhado
+
+- O texto é `mod:` seguido das peças na ordem de `MASCOT_PARTS`. **A leitura é por posição: peça nova entra sempre no fim.** Textos de 10, 11 e 13 peças continuam valendo e ficam com a cabeça redonda (`shape = classico`), que só é oferecida a quem já a usa.
+- `m3d/shape.ts` guarda cada silhueta como um contorno 2D inflado. A mesma fórmula dá a malha, a frente do rosto, a volta do pescoço e o assento do chapéu; `drape` veste nela as peças desenhadas para a cabeça redonda.
+- `m3d/scene.ts` monta a cena, `m3d/surfwear.ts` tem os chapéus, colares e objetos de surfe e de rua, e `m3d/kit.ts` o que todos usam.
+- `MascotThumb` desenha as miniaturas uma por vez e guarda o resultado: montar um mascote leva dezenas de milissegundos.
+- Sem WebGL2, `ModularMascot` desenha um SVG com a mesma silhueta, cor e olhos; parte dos enfeites novos só existe em 3D.
+
+### Esfera e formas antigas
+
+A esfera e as silhuetas anteriores (cubo, cápsula, prisma...) não existem mais. O que estava salvo com elas vira `PLAIN_MASCOT`, o mascote mais simples, com a mesma cor, nome e movimento. A troca acontece na leitura, na interface e no núcleo.
 
 ## 4. Motor de Olhar, Piscada e Acessibilidade (`agentGaze.ts` + `agentExecution.ts`)
 

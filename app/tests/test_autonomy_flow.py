@@ -104,5 +104,5 @@ class Autonomy(unittest.TestCase):
         with patch.object(reader, "_server_search", side_effect=ValueError("private")), \
                 patch.object(reader, "_check"), patch.object(reader, "read", return_value={}) as read:
             self.assertEqual(reader.search("tema"), [])
-            self.assertEqual(read.call_count, 2)
+            self.assertEqual(read.call_count, 3)                 # Bing, DuckDuckGo e Wikipédia
             self.assertNotIn("private", repr(reader.search_attempts))

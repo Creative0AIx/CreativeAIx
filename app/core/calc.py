@@ -1,4 +1,5 @@
-"""Conta direta respondida pelo código: o modelo pequeno erra aritmética, e para isto nenhum modelo é preciso."""
+"""Conta feita pelo código: o modelo pequeno erra aritmética. A conta direta nem passa por modelo; na que vem dentro
+de um problema ("juros de 2% ao mês por 1 ano"), ele só escreve a expressão (ferramenta calcular da conversa)."""
 from __future__ import annotations
 
 import ast
@@ -25,12 +26,30 @@ def _value(node, source: str) -> Decimal:
     if isinstance(node, ast.BinOp) and isinstance(node.op, _ALLOWED):
         left, right = _value(node.left, source), _value(node.right, source)
         if isinstance(node.op, ast.Pow):
-            if right != right.to_integral_value() or abs(right) > 6 or abs(left) > 10 ** 6:
+            if abs(right) > 1200 or abs(left) > 10 ** 6 or abs(right) > 12 and abs(left) > 100:
                 raise ValueError("potência grande demais")
-            return left ** int(right)
+            return left ** (int(right) if right == right.to_integral_value() else right)
         return {ast.Add: lambda: left + right, ast.Sub: lambda: left - right, ast.Mult: lambda: left * right,
                 ast.Div: lambda: left / right}[type(node.op)]()
     raise ValueError("fora da conta")
+
+
+def compute(expression: str) -> str:
+    """Resultado de uma expressão com + - * / ** e parênteses. ValueError com o que corrigir."""
+    text = " ".join(str(expression or "").split()).replace("^", "**")
+    if not re.fullmatch(r"[\d\s.+\-*/()]{1,300}", text):
+        raise ValueError("use só números com ponto decimal, + - * / ** e parênteses")
+    try:
+        with localcontext() as context:
+            context.prec = 28
+            value = _value(ast.parse(text, mode="eval").body, text)
+            if not value.is_finite() or abs(value) > Decimal(10) ** 30:
+                raise ValueError("resultado grande demais")
+            return f"{value.quantize(Decimal('0.000001')).normalize():f}".replace(".", ",")
+    except (DivisionByZero, ZeroDivisionError):
+        raise ValueError("não dá para dividir por zero") from None
+    except (SyntaxError, InvalidOperation, TypeError, RecursionError):
+        raise ValueError("a expressão não está completa") from None
 
 
 def answer(said: str) -> str:

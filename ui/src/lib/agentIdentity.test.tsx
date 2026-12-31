@@ -11,9 +11,8 @@ import {
 } from "./agents";
 import {
   AGENT_COLOR_PRESETS,
-  AGENT_FORM_PRESETS,
   type AgentColorId,
-  type AgentFormId,
+  type AgentVisualCustomization,
   AGENT_MOTION_PRESETS,
   applyPresetAcrossAgents,
   getAgentCustomization,
@@ -21,6 +20,7 @@ import {
   resetAllAgentCustomizations,
   updateAgentCustomization,
 } from "./agentCustomization";
+import { PLAIN_MASCOT } from "./mascot";
 import { deriveAgentExecution, deriveTurnAgent } from "./agentExecution";
 import { wirePageVisibility } from "./appearance";
 import { initialTaskState, taskReducer, type TaskAction, type TaskState } from "./taskStore";
@@ -78,7 +78,7 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
     expect(AGENT_REGISTRY.CODE?.fallback).toBe("</>");
   });
 
-  it("renderiza AgentAvatar compacto, em camadas animadas 3D, formas Grok Bot e fallback resiliente", () => {
+  it("renderiza AgentAvatar compacto, em camadas animadas 3D e fallback resiliente", () => {
     // O padrão é o personagem 3D, desenhado no canvas e com nome acessível
     const live = renderToStaticMarkup(<AgentAvatar agent="WEB" size={44} />);
     expect(live).toContain('data-character="WEB"');
@@ -115,12 +115,6 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
     expect(tinted3d).not.toContain("feColorMatrix");
     expect(tinted3d).toContain('data-color="violet"');
 
-    // Silhuetas estilo Grok Bot renderizam SVG vetorial com olhos móveis em pílula
-    const grokOrb = renderToStaticMarkup(<AgentAvatar agent="WEB" size={72} formOverride="orb" colorOverride="teal" />);
-    expect(grokOrb).toContain("cx-agent-grok-svg");
-    expect(grokOrb).toContain("cx-agent-grok-eyes");
-    expect(grokOrb).toContain('data-form="orb"');
-
     const fallback = renderToStaticMarkup(<AgentAvatar agent="CODE" size={64} srcOverride={null} />);
     expect(fallback).toContain("cx-agent-avatar__fallback");
     expect(fallback).toContain("&lt;/&gt;");
@@ -128,22 +122,19 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
     expect(fallback).toContain('aria-label="Agente Código"');
   });
 
-  it("permite personalizar cor, forma estilo Grok Bot, modo de movimento e apelido com restauração limpa", () => {
+  it("permite personalizar cor, mascote, modo de movimento e apelido com restauração limpa", () => {
     expect(AGENT_COLOR_PRESETS.length).toBeGreaterThanOrEqual(25);          // 24 cores além do original
     expect(AGENT_COLOR_PRESETS[0]?.id).toBe("auto");
     expect(new Set(AGENT_COLOR_PRESETS.map((c) => c.id)).size).toBe(AGENT_COLOR_PRESETS.length);
-    expect(AGENT_FORM_PRESETS.map((f) => f.id)).toEqual(["companion", "orb"]);
-    expect(AGENT_MOTION_PRESETS).toHaveLength(7);
+    expect(AGENT_MOTION_PRESETS).toHaveLength(8);
 
     updateAgentCustomization("CODE", {
       color: "emerald",
-      form: "orb",
       motion: "playful",
       customName: "DevBot",
     });
     expect(getAgentCustomization("CODE")).toEqual({
       color: "emerald",
-      form: "orb",
       motion: "playful",
       customName: "DevBot",
       art: "",
@@ -154,13 +145,14 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
     const studioHtml = renderToStaticMarkup(<AgentCustomizerStudio agent="CODE" />);
     expect(studioHtml).toContain("DevBot");
     expect(studioHtml).toContain('aria-label="Cor do agente"');
-    expect(studioHtml).toContain('aria-label="Corpo do agente"');
+    expect(studioHtml).not.toContain("Esfera");
     expect(studioHtml).toContain('aria-label="Cor própria em HEX"');
     expect(studioHtml).not.toContain("Grok Bot");
     expect(studioHtml).toContain('aria-label="Modo de animação do agente"');
-    // Os mesmos mascotes 3D oferecidos ao criar um agente
+    // A mesma escolha oferecida ao criar um agente, com os originais na frente
     expect(studioHtml).toContain('aria-label="Mascote 3D do agente"');
-    updateAgentCustomization("MAESTRO", { art: "DATA", form: "companion" });
+    expect(studioHtml).toContain("Detetive");
+    updateAgentCustomization("MAESTRO", { art: "DATA" });
     const other = renderToStaticMarkup(<AgentAvatar agent="MAESTRO" size={72} />);
     expect(other).toContain('data-agent="MAESTRO"');
     expect(other).toContain('data-character="DATA"');
@@ -175,19 +167,30 @@ describe("identidade visual, personalização estilo Grok Bot e camadas animadas
 
     resetAgentCustomization("CODE");
     expect(getAgentDisplayName("CODE")).toBe("Código");
-    expect(getAgentCustomization("CODE").form).toBe("companion");
+    expect(getAgentCustomization("CODE").art).toBe("");
   });
 
-  it("aceita cor própria em HEX e transforma as silhuetas antigas em esfera", () => {
-    updateAgentCustomization("DATA", { color: "#1F7A4A" as AgentColorId, form: "capsule" as AgentFormId });
-    expect(getAgentCustomization("DATA")).toMatchObject({ color: "#1f7a4a", form: "orb" });
+  it("quem usava a esfera ou uma silhueta antiga fica com o mascote mais simples, na mesma cor", () => {
+    for (const form of ["orb", "capsule"]) {
+      // como ficou salvo antes: a forma valia mais que o mascote guardado ao lado
+      const saved = { color: "teal", form, motion: "surf", customName: "Lia", art: "WEB" } as unknown as AgentVisualCustomization;
+      updateAgentCustomization("WEB", saved);
+      expect(getAgentCustomization("WEB")).toEqual({ color: "teal", motion: "surf", customName: "Lia", art: PLAIN_MASCOT });
+    }
+    updateAgentCustomization("WEB", { art: "DATA" });                        // e escolher outro depois funciona
+    expect(getAgentCustomization("WEB").art).toBe("DATA");
+    updateAgentCustomization("CODE", { form: "companion", art: "DATA" } as unknown as AgentVisualCustomization);
+    expect(getAgentCustomization("CODE").art).toBe("DATA");
+  });
+
+  it("aceita cor própria em HEX", () => {
+    updateAgentCustomization("DATA", { color: "#1F7A4A" as AgentColorId });
+    expect(getAgentCustomization("DATA").color).toBe("#1f7a4a");
     updateAgentCustomization("DATA", { color: "verde-limão" as AgentColorId });
     expect(getAgentCustomization("DATA").color).toBe("auto");               // texto que não é cor não fica salvo
     const tinted = renderToStaticMarkup(
-      <AgentAvatar agent="DATA" size={72} colorOverride="#1f7a4a" formOverride="companion" artOverride="CLASSICO" />);
+      <AgentAvatar agent="DATA" size={72} colorOverride="#1f7a4a" artOverride="CLASSICO" />);
     expect(tinted).toContain("url(#cx-agent-tint-x1f7a4a)");                // "#" não pode entrar no url()
-    const sphere = renderToStaticMarkup(<AgentAvatar agent="DATA" size={72} colorOverride="pearl" formOverride="orb" />);
-    expect(sphere).toContain('fill="#1b2337"');                             // cara clara ganha olhos escuros
   });
 
   it("renderiza AgentCard com semântica acessível, seleção não dependente apenas de cor e estado indisponível", () => {

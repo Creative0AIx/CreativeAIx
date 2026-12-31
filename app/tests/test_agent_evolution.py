@@ -183,14 +183,19 @@ class Scope(Folder):
 
 class FilePlan(Folder):
     def test_a_compress_request_answered_only_with_a_listing_is_not_done(self):
-        from agents.file_agent import FileAgent, _CHANGE
-        agent = FileAgent()
-        agent._call_and_validate = Mock(return_value={"ok": True, "reason": "", "steps": [
-            {"action": "list_files", "params": {"path": self.ws}}]})
+        from types import SimpleNamespace as NS
+        from agents.file_agent import _CHANGE
+        from core.work_loop import WorkLoop
         self.write("a.txt")
-        plan = agent.plan(f'compacte a pasta "{self.ws}"')
-        self.assertEqual(plan["steps"], [])
-        self.assertIn("não foi feito", plan["error"])
+        answers = [[NS(type="tool_use", id="1", name="listar", input={"pasta": self.ws})],
+                   [NS(type="text", text="Compactei a pasta.")], [NS(type="text", text="Compactei a pasta.")]]
+        client = Mock()
+        client.converse.side_effect = lambda *a, **k: NS(content=answers.pop(0))
+        with patch("core.chat_tools.DENIED_DIRS", set()):
+            done = WorkLoop(Mock(should_stop=lambda: False), f'compacte a pasta "{self.ws}"', client=client,
+                            model="ollama:qwen3.5:4b").run()
+        self.assertFalse(done["success"])
+        self.assertIn("Nada foi alterado", done["result"])
         self.assertTrue(_CHANGE.search("extraia o fotos.zip"))
         self.assertFalse(_CHANGE.search("extraia o texto do contrato"))
 

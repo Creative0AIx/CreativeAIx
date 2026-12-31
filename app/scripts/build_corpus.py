@@ -35,7 +35,8 @@ COLUMNS = ("ID", "Pedido", "Situação", "Categoria", "Ferramenta e parâmetros"
 # Ferramentas de leitura da conversa (core/chat_tools.py) e a resposta sem ferramenta
 CHAT_TOOLS = {"listar_pasta", "ler_arquivo", "buscar_arquivos", "buscar_no_cerebro", "ler_nota_do_cerebro",
               "ler_pagina_web", "pesquisar_na_web", "abrir_no_computador", "ler_do_diario", "consultar_diario",
-              "anotar_no_diario", "consultar_mcp", "consultar_fontes_web", "buscar_na_conversa", "conversa"}
+              "anotar_no_diario", "consultar_mcp", "consultar_fontes_web", "buscar_na_conversa", "conversa",
+              "calcular", "somar_tabela", "info_do_computador"}
 
 
 def app_actions() -> set[str]:

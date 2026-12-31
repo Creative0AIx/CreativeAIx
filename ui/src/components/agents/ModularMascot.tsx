@@ -1,11 +1,14 @@
 import { memo, type ReactNode } from "react";
+import { CLOTH, FRAME, hex as rgb, luminance, partner } from "../../lib/m3d/scene";
+import { silhouette } from "../../lib/m3d/shape";
 import type { MascotSpec } from "../../lib/mascot";
 
 // Mascote montável: camadas SVG com sombreado, na ordem em que são desenhadas
 // (sombra, fundo, corpo, roupa, rosto, óculos, cabeça, acessório da frente).
 
-const FRAME: Record<string, string> = { preto: "#17181d", ouro: "#c99b35", vermelho: "#c8313c", azul: "#2456b8", branco: "#f1f2f5" };
-const HAT: Record<string, string> = { marrom: "#6b4a35", preto: "#26272e", azul: "#2456b8", verde: "#1f8a4c", vermelho: "#c8313c", roxo: "#6d3fc0" };
+// peças novas com um parente próximo no desenho antigo; as demais só existem em 3D
+const ALIKE: Record<string, string> = { virado: "bone", touca: "gorro", bucket: "fedora", retro: "quadrado", oval: "redondo" };
+const TOYS = ["vinil", "listras", "xadrez", "tiedye", "fosco"];
 const IRIS: Record<string, string> = { azul: "#2f74d0", verde: "#2f9a5f", castanho: "#8a5a2b", cinza: "#6d7480" };
 
 /** Mistura duas cores #rrggbb; t = 0 devolve a primeira. */
@@ -264,6 +267,16 @@ function FrontAccessory({ kind }: { kind: string }) {
   return null;
 }
 
+/** Olhos chapados das silhuetas novas: pílula, ponto, risonho, maresia e bravo. */
+function simpleEye(kind: string, cx: number, inner: number): string | null {
+  if (kind === "pilula") return `M${cx - 5} 94 a5 5 0 0 1 10 0 v14 a5 5 0 0 1 -10 0 Z`;
+  if (kind === "ponto") return `M${cx - 6} 102 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0 Z`;
+  if (kind === "risonho") return `M${cx - 11} 107 Q${cx} 89 ${cx + 11} 107 L${cx + 7} 109 Q${cx} 98 ${cx - 7} 109 Z`;
+  if (kind === "maresia") return `M${cx - 11} 98 H${cx + 11} Q${cx + 9} 110 ${cx} 110 Q${cx - 9} 110 ${cx - 11} 98 Z`;
+  if (kind === "bravo") return `M${cx - 8 * inner} 92 L${cx + 7 * inner} 100 Q${cx + 6 * inner} 112 ${cx} 112 Q${cx - 8 * inner} 111 ${cx - 8 * inner} 92 Z`;
+  return null;
+}
+
 export interface ModularMascotProps {
   spec: MascotSpec;
   /** Cor do agente, usada quando o corpo é "cor". */
@@ -275,12 +288,16 @@ export interface ModularMascotProps {
 }
 
 export const ModularMascot = memo(function ModularMascot({ spec, hex, uid, detailed = true }: ModularMascotProps) {
-  const tinted = spec.body === "cor";
-  const base = tinted
+  const toy = TOYS.includes(spec.body);
+  const second = `#${partner(rgb(hex)).map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`;
+  const outline = silhouette(spec.shape) || "M30 112 a70 70 0 1 0 140 0 a70 70 0 1 0 -140 0 Z";
+  const ink = toy && luminance(rgb(hex)) <= 0.62 ? "#ffffff" : "#13171f";
+  const base = toy ? [mix(hex, "#ffffff", 0.5), mix(hex, "#ffffff", 0.14), hex, mix(hex, second, 0.7), second]
+    : spec.body === "cor"
     ? [mix(hex, "#ffffff", 0.82), mix(hex, "#ffffff", 0.42), hex, mix(hex, "#000000", 0.3), mix(hex, "#000000", 0.55)]
     : ["#ffffff", "#e6e8ee", "#b1b5bf", "#7d818c", "#53565f"];
   const lid = base[2]!;
-  const hat = HAT[spec.hatColor] ?? HAT.marrom!;
+  const hat = CLOTH[spec.hatColor] ?? CLOTH.marrom!;
   const iris = IRIS[spec.eyes] ?? IRIS.azul!;
   const frame = FRAME[spec.frame] ?? FRAME.preto!;
   const angry = spec.brows === "franzidas";
@@ -314,15 +331,15 @@ export const ModularMascot = memo(function ModularMascot({ spec, hex, uid, detai
         <linearGradient id={`${uid}-board`} x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="#fdf6e3" /><stop offset="1" stopColor="#e9dcb8" />
         </linearGradient>
-        <clipPath id={`${uid}-clip`}><circle cx="100" cy="112" r="70" /></clipPath>
+        <clipPath id={`${uid}-clip`}><path d={outline} /></clipPath>
       </defs>
       <ellipse cx="100" cy="185" rx="62" ry="10" fill={`url(#${uid}-shadow)`} />
       <g className="cx-agent-grok-body">
         <BackAccessory kind={spec.accessory} uid={uid} />
-        <circle cx="100" cy="112" r="70" fill={`url(#${uid}-body)`} />
+        <path d={outline} fill={`url(#${uid}-body)`} />
         <g clipPath={`url(#${uid}-clip)`}><Outfit kind={spec.outfit} /></g>
         <ellipse cx="70" cy="72" rx="24" ry="14" transform="rotate(-34 70 72)" fill={`url(#${uid}-shine)`} />
-        <path d="M48 154 Q72 178 100 180" stroke="#ffffff" strokeOpacity="0.22" strokeWidth="4" fill="none" strokeLinecap="round" />
+        <path clipPath={`url(#${uid}-clip)`} d="M48 154 Q72 178 100 180" stroke="#ffffff" strokeOpacity="0.22" strokeWidth="4" fill="none" strokeLinecap="round" />
         {detailed && (
           <g transform="translate(146 122)" opacity="0.95">
             <rect x="5" y="-5" width="14" height="12" rx="2" fill="none" stroke="#ffffff" strokeWidth="1.8" />
@@ -332,7 +349,9 @@ export const ModularMascot = memo(function ModularMascot({ spec, hex, uid, detai
         )}
       </g>
       <g className="cx-agent-grok-eyes">
-        {([[78, 1], [122, -1]] as const).map(([cx, inner]) => (
+        {([[78, 1], [122, -1]] as const).map(([cx, inner]) => simpleEye(spec.eyes, cx, inner) ? (
+          <path key={cx} d={simpleEye(spec.eyes, cx, inner)!} fill={ink} />
+        ) : (
           <g key={cx}>
             <ellipse cx={cx} cy="102" rx="14.5" ry="12" fill="#f7f8fb" />
             <circle cx={cx} cy="103" r="7.6" fill={iris} />
@@ -360,8 +379,8 @@ export const ModularMascot = memo(function ModularMascot({ spec, hex, uid, detai
         </>
       )}
       {spec.mouth === "surpresa" && <ellipse cx="100" cy="141" rx="7" ry="9" fill="#2a1a22" />}
-      <Glasses kind={spec.glasses} color={frame} uid={uid} />
-      <Hat kind={spec.hat} color={hat} uid={uid} />
+      <Glasses kind={ALIKE[spec.glasses] ?? spec.glasses} color={frame} uid={uid} />
+      <Hat kind={ALIKE[spec.hat] ?? spec.hat} color={hat} uid={uid} />
       <FrontAccessory kind={spec.accessory} />
     </svg>
   );

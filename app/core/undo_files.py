@@ -8,6 +8,11 @@ from __future__ import annotations
 
 import os
 import shutil
+import tempfile
+import time
+
+
+KEEP_DAYS = 14
 
 
 def mark(path: str) -> list | None:
@@ -35,6 +40,32 @@ def appended(path: str, size: int, was: list | None) -> list:
     return [{"op": "truncate", "path": path, "size": size, "was": was, "mark": mark(path)}]
 
 
+def send_to_trash(path: str) -> None:
+    """O Windows recusa caminho com "/" na Lixeira ("Parâmetro incorreto"), e o app escreve os caminhos assim."""
+    from send2trash import send2trash
+    send2trash(os.path.normpath(path))
+
+
+def rewrite(path: str, data: bytes) -> list:
+    """Regrava um arquivo guardando antes uma cópia dele, que o "desfaz" devolve."""
+    folder = os.path.join(tempfile.gettempdir(), "creative-aix-desfazer")
+    os.makedirs(folder, exist_ok=True)
+    for old in os.scandir(folder):                   # cópias que nenhuma conversa recente vai pedir de volta
+        if old.is_file() and time.time() - old.stat().st_mtime > KEEP_DAYS * 86400:
+            os.remove(old.path)
+    handle, backup = tempfile.mkstemp(dir=folder, suffix=os.path.splitext(path)[1])
+    os.close(handle)
+    shutil.copyfile(path, backup)                    # data nova: a limpeza conta a partir da cópia
+    try:
+        with open(path, "wb") as stream:
+            stream.write(data)
+    except OSError:
+        if (mark(path) or [None])[0] != os.path.getsize(backup):
+            shutil.copyfile(backup, path)
+        raise
+    return [{"op": "restore", "path": path, "backup": backup, "mark": mark(path)}]
+
+
 def created(result):
     """Planilha e documento novos: desfazer é mandar para a Lixeira os arquivos que a ação gravou."""
     if isinstance(result, dict) and result.get("success"):
@@ -43,8 +74,8 @@ def created(result):
 
 
 def collect(records: list) -> list:
-    """Os passos reversíveis de um pedido, na ordem em que aconteceram."""
-    return [op for record in records if record.get("success") for op in record.get("undo") or []]
+    """Os passos reversíveis de um pedido, na ordem em que aconteceram, inclusive de um pedido que parou no meio."""
+    return [op for record in records for op in record.get("undo") or []]
 
 
 def apply(ops: list) -> tuple[list, list]:
@@ -77,9 +108,11 @@ def apply(ops: list) -> tuple[list, list]:
                 if op.get("was"):                    # o acréscimo anterior do mesmo pedido ainda se reconhece
                     os.utime(path, ns=(int(op["was"][1]), int(op["was"][1])))
                 done.append(f"tirei o que acrescentei em {name}")
+            elif op.get("op") == "restore":
+                shutil.copyfile(str(op["backup"]), path)
+                done.append(f"devolvi {name} como estava")
             elif op.get("op") == "trash":
-                from send2trash import send2trash
-                send2trash(path)
+                send_to_trash(path)
                 done.append(f"mandei {name} para a Lixeira")
         except OSError as error:
             kept.append(f"{name}: o Windows não deixou ({type(error).__name__})")

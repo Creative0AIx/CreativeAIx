@@ -97,6 +97,39 @@ NOT_A_CODE_CHANGE = ("Não criei nem alterei nada: o agente de código só cria 
                      "peça para abrir o site no navegador ou a pasta do projeto.")
 
 
+def _cited_code(said: str) -> str:
+    """Arquivo de código que a pessoa escreveu com o caminho e que existe ("" = nenhum)."""
+    import os
+    from core.paths import existing_prefix, extract_path, is_network_path
+    from core.project_versions import TEXT_EXT
+    path = extract_path(said)
+    found = existing_prefix(path, reading=True) if path and not is_network_path(path) else None
+    code = set(TEXT_EXT) - {".txt", ".md", ".csv", ".json"}        # texto e dados são do agente de arquivos
+    return found if found and os.path.isfile(found) and os.path.splitext(found)[1].lower() in code else ""
+
+
+def _works_in_place(said: str, project: str = "") -> bool:
+    """O pedido é sobre código de uma pasta citada ou da conversa? Site continua no editor de projeto, que mostra a
+    página e guarda as versões; programa novo sem pasta continua em create_project."""
+    import os
+    from core.file_contracts import request_roots
+    from core.project_versions import TEXT_EXT
+    if _cited_code(said):
+        return True
+    if project and not os.path.isdir(project):
+        return False
+    roots = [project] if project else request_roots(said)
+    names = [name.lower() for root in roots if os.path.isdir(root) for name in os.listdir(root)]
+    if not roots or "index.html" in names:
+        return False
+    code = set(TEXT_EXT) - {".txt", ".md", ".csv", ".json", ".html", ".css", ".js", ".svg"}
+    cited = (word.strip("\"'.,;:()").lower() for word in said.split())
+    if project or any(os.path.splitext(name)[1] in code for name in [*names, *cited]):
+        return True                                        # a pasta tem programa, ou o pedido diz o nome de um
+    from agents.code_skills import analyze
+    return not analyze(said)["project_type"].endswith(("_site", "_web", "web_app"))
+
+
 def _asks_to(pattern: str, text: str) -> bool:
     from core.lexicon import norm
     return bool(re.search(pattern, norm(text or "")))
@@ -123,6 +156,10 @@ class CodeAgent(BaseAgent):
         # Este agente so tem duas ferramentas: criar e alterar projeto. Sem pedido de criar ou mudar,
         # usar qualquer uma delas para "verificar" ou "abrir" cria projeto novo ou mexe no existente.
         said = f"{self._extract_original_task(task) or ''} {self._extract_task_text(task)}"
+        if _works_in_place(said, target["folder"] if editing else ""):
+            # Mexer no que existe, rodar, testar e consertar: um passo de cada vez, vendo o resultado (core/work_loop)
+            from core.work_loop import step
+            return {"steps": [step(self._extract_task_text(task))], "agent": "CODE"}
         if not _asks_to(_CHANGE if editing else _CREATE, said):
             return {"steps": [], "agent": "CODE", "error": NOT_A_CODE_CHANGE}
         if editing:
@@ -139,12 +176,23 @@ class CodeAgent(BaseAgent):
 
     # ──────────────────────────────────────────────────────────────────
 
-    def plan_edit(self, folder: str, task_text: str) -> dict:
+    def plan_ahead(self, task, context=None):
+        """A alteração pronta antes de executar, para quem a mostra ou grava primeiro (core/headless)."""
+        import os
+        plan = self.plan(task, context)
+        if [step.get("action") for step in plan["steps"]] != ["work_task"]:
+            return plan
+        cited = _cited_code(f"{self._extract_original_task(task) or ''} {self._extract_task_text(task)}")
+        return self.plan_edit(os.path.dirname(cited), self._extract_task_text(task), only=os.path.basename(cited)) \
+            if cited else {"steps": [], "agent": "CODE", "error": NOT_A_CODE_CHANGE}
+
+    def plan_edit(self, folder: str, task_text: str, only: str = "") -> dict:
         """Le o projeto, pede so os arquivos alterados (conteudo completo) e
-        devolve UM passo edit_project. A versao anterior e guardada na execucao."""
+        devolve UM passo edit_project. A versao anterior e guardada na execucao.
+        only: a pessoa citou um arquivo; os outros da pasta nem sao lidos nem mudam."""
         from core.project_versions import read_project, validate_edit
         from agents.subagents import Architect, Reviewer
-        proj = read_project(folder)
+        proj = read_project(folder, only)
         if not proj["files"]:
             return {"steps": [], "agent": "CODE", "error": f"Nenhum arquivo de texto em {folder}"}
         from core.file_egress import track
@@ -171,6 +219,8 @@ class CodeAgent(BaseAgent):
                 out, err = {}, f"chamada LLM falhou: {e}"
             else:
                 err = validate_edit(folder, out.get("files") or [])
+                if not err and only and [f["path"] for f in out["files"]] != [only]:
+                    err = f"altere só o arquivo {only}, com path igual a {only}"
             if not err:
                 files = out["files"]
                 summary = (out.get("summary") or "Projeto alterado").strip()

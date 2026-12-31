@@ -221,8 +221,7 @@ class FileActions:
     def _delete_file(self, p):
         path = expand(p.get("path",""))
         if not os.path.exists(path): return "❌"
-        from send2trash import send2trash
-        send2trash(path)
+        undo_files.send_to_trash(path)
         return {"success": not os.path.exists(path), "verified": not os.path.exists(path),
                 "result": "Enviado para a lixeira.", "evidence": {"verifier": "filesystem_absence", "path": path}}
 
@@ -286,6 +285,20 @@ class FileActions:
     def _append_rows(self, p):
         from core import file_tools
         return file_tools.append_rows(expand(p.get("path", "")), str(p.get("content", "")))
+
+    def _replace_text(self, p):
+        from core import file_tools
+        return file_tools.replace_text(expand(p.get("path", "")), str(p.get("find", "")), str(p.get("replace", "")))
+
+    def _set_cell(self, p):
+        from core import file_tools
+        return file_tools.set_cell(expand(p.get("path", "")), str(p.get("row", "")), str(p.get("column", "")),
+                                   str(p.get("value", "")))
+
+    def _sum_table(self, p):
+        from core import file_tools
+        return file_tools.sum_table(expand(p.get("path", "")), str(p.get("column", "")), str(p.get("by") or ""),
+                                    str(p.get("how") or ""))
 
     def _zip_files(self, p):
         from core import file_tools

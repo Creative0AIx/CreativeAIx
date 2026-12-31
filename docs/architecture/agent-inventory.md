@@ -8,11 +8,11 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 
 | Agente | Módulo | Ferramentas | Com efeito | Com verificador independente |
 | --- | --- | ---: | ---: | ---: |
-| CODE | `agents/code_agent.py` | 6 | 5 | 5 |
+| CODE | `agents/code_agent.py` | 7 | 6 | 6 |
 | DATA | `agents/data_agent.py` | 3 | 2 | 2 |
 | DESKTOP | `agents/desktop_agent.py` | 23 | 17 | 0 |
 | EXTCODE | `agents/extcode_agent.py` | 2 | 1 | 0 |
-| FILE | `agents/file_agent.py` | 17 | 12 | 11 |
+| FILE | `agents/file_agent.py` | 21 | 15 | 14 |
 | WEB | `agents/web_agent.py` | 13 | 9 | 0 |
 
 ## Agentes sem ferramentas próprias
@@ -34,6 +34,7 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | CODE | `edit_project` | efeito | sim | sim | só com recibo; senão revisão |
 | CODE | `revert_project` | efeito | sim | sim | só com recibo; senão revisão |
 | CODE | `wait` | leitura | - | sim | roda de novo |
+| CODE | `work_task` | efeito | sim | sim | só com recibo; senão revisão |
 | DATA | `create_document` | efeito | sim | sim | só com recibo; senão revisão |
 | DATA | `create_workbook` | efeito | sim | sim | só com recibo; senão revisão |
 | DATA | `wait` | leitura | - | sim | roda de novo |
@@ -76,8 +77,12 @@ Fonte de verdade: `core/action_policy.TOOLS` (o que cada agente PODE pedir), `au
 | FILE | `open_path` | efeito | condicional (host) | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `organize_folder` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `read_file` | leitura | sim | sim (só pastas do pedido) | roda de novo |
+| FILE | `replace_text` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
+| FILE | `set_cell` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
+| FILE | `sum_table` | leitura | sim | sim (só pastas do pedido) | roda de novo |
 | FILE | `unzip_file` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `wait` | leitura | - | sim | roda de novo |
+| FILE | `work_task` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | FILE | `zip_files` | efeito | sim | sim (só pastas do pedido) | só com recibo; senão revisão |
 | WEB | `browser_click` | efeito | condicional (host) | não | só com recibo; senão revisão |
 | WEB | `browser_read` | leitura | sim | sim | roda de novo |

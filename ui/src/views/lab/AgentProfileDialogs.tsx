@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
-import { MascotBuilder } from "../../components/agents/MascotBuilder";
+import { MascotPicker } from "../../components/agents/MascotPicker";
+import { useDressUp } from "../../components/agents/AgentCustomizerDialog";
 import { ProfileAvatar } from "../../components/agents/ProfileAvatar";
-import { DEFAULT_MASCOT, isModular, serializeMascot } from "../../lib/mascot";
+import { characterId } from "../../lib/mascot";
 import { AppDialog, Button, Field } from "../../components/ui";
 import { getAgentColorPreset } from "../../lib/agentCustomization";
 import { ColorPicker } from "../../components/agents/ColorPicker";
-import { onRadioKeys } from "../../lib/radioKeys";
 import { modelId } from "../../lib/chatResponse";
 import { core, pickFolder } from "../../lib/host";
 import { ANTHROPIC, shortModel } from "../task/ModelPicker";
 import {
-  AGENT_ICONS,
   AGENT_TOOLS,
   agentProfiles,
+  artIcon,
+  iconArt,
   type AgentProfile,
   type AgentProfileDraft,
   type AgentTool,
@@ -28,7 +29,7 @@ type Provider = { name: string; label: string; configured: boolean; example: str
 const AREA = "w-full resize-y rounded-r2 border border-hairline bg-surface p-3 text-sm text-fg";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Criar ou editar um agente: ícone (todos os 3D e as formas), cor, objetivo, instruções e ferramentas. */
+/** Criar ou editar um agente: mascote, cor, objetivo, instruções e ferramentas. */
 export function AgentFormDialog({ open, agent, others = [], onOpenChange, onSaved, onSaveDraft }: {
   open: boolean;
   agent?: AgentProfile;
@@ -39,6 +40,7 @@ export function AgentFormDialog({ open, agent, others = [], onOpenChange, onSave
   onSaveDraft?: (draft: AgentProfileDraft) => Promise<string>;
 }) {
   const [draft, setDraft] = useState<AgentProfileDraft>(EMPTY);
+  const happy = useDressUp(draft.icon);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -83,7 +85,7 @@ export function AgentFormDialog({ open, agent, others = [], onOpenChange, onSave
   };
 
   return (
-    <AppDialog open={open} onOpenChange={onOpenChange} title={agent ? "Editar agente" : "Novo agente"}
+    <AppDialog wide open={open} onOpenChange={onOpenChange} title={agent ? "Editar agente" : "Novo agente"}
       description="O agente fica salvo com conversas e memória próprias."
       actions={<>
         {onSaveDraft && !agent && (
@@ -93,92 +95,77 @@ export function AgentFormDialog({ open, agent, others = [], onOpenChange, onSave
         <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
         <Button variant="primary" disabled={!ready} onClick={() => void save()}>{agent ? "Salvar" : "Criar agente"}</Button>
       </>}>
-      <div className="grid max-h-[62vh] gap-3.5 overflow-y-auto pr-1" style={{ "--cx-studio-hex": getAgentColorPreset(draft.color).hex } as CSSProperties}>
-        <div className="flex flex-col items-center gap-2.5 rounded-r3 border border-hairline bg-surface/50 p-3">
-          <ProfileAvatar icon={draft.icon} color={draft.color} size={96} />
-          <ColorPicker value={draft.color} onChange={(color) => set({ color })} />
-          <div className="flex flex-wrap justify-center gap-1.5" role="radiogroup" aria-label="Ícone do agente" onKeyDown={onRadioKeys}>
-            {AGENT_ICONS.map((i, index) => (
-              <button key={i.id} type="button" role="radio" aria-checked={draft.icon === i.id} aria-label={i.label} title={i.label}
-                tabIndex={draft.icon === i.id || (index === 0 && !AGENT_ICONS.some((o) => o.id === draft.icon)) ? 0 : -1}
-                onClick={() => set({ icon: i.id })} className="cx-grok-form-btn" style={{ width: "48px", padding: "4px 3px" }}>
-                <ProfileAvatar icon={i.id} color={draft.color} size={34} />
-              </button>
-            ))}
-          </div>
-          {isModular(draft.icon) ? (
-            <div className="w-full border-t border-hairline pt-2">
-              <MascotBuilder value={draft.icon} color={draft.color} onChange={(icon) => set({ icon })} />
-            </div>
-          ) : (
-            <Button variant="ghost" icon="sparkle" onClick={() => set({ icon: serializeMascot({ ...DEFAULT_MASCOT }) })}>
-              Montar um mascote (óculos, chapéu, roupa, acessório)
-            </Button>
+      <div className="cx-studio-cols" style={{ "--cx-studio-hex": getAgentColorPreset(draft.color).hex } as CSSProperties}>
+        <div className="cx-studio-preview">
+          <div className="cx-grok-stage"><ProfileAvatar icon={draft.icon} color={draft.color} size={168} celebrate={happy} /></div>
+          <Field aria-label="Nome do agente" placeholder="Nome (ex.: Agenda)" value={draft.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} />
+          <Field aria-label="Objetivo do agente" placeholder="Objetivo (ex.: marcar e conferir compromissos)" value={draft.goal} maxLength={200} onChange={(e) => set({ goal: e.target.value })} />
+          {(draft.name.trim().length < 3 || draft.goal.trim().length < 10) && (
+            <p className="text-xs text-fg-muted">
+              Para {agent ? "salvar" : "criar"}: nome com pelo menos 3 letras e objetivo com pelo menos 10.
+            </p>
           )}
         </div>
-
-        <Field aria-label="Nome do agente" placeholder="Nome (ex.: Agenda)" value={draft.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} />
-        <Field aria-label="Objetivo do agente" placeholder="Objetivo (ex.: marcar e conferir compromissos)" value={draft.goal} maxLength={200} onChange={(e) => set({ goal: e.target.value })} />
-        {(draft.name.trim().length < 3 || draft.goal.trim().length < 10) && (
-          <p className="text-xs text-fg-muted">
-            Para {agent ? "salvar" : "criar"}: nome com pelo menos 3 letras e objetivo com pelo menos 10.
-          </p>
-        )}
-        <textarea className={AREA} rows={3} maxLength={2000} aria-label="Instruções do agente"
-          placeholder="Instruções: estilo, prioridades, o que conferir antes de concluir"
-          value={draft.instructions} onChange={(e) => set({ instructions: e.target.value })} />
-        <fieldset className="grid gap-1.5 text-sm text-fg">
-          <legend className="mb-1 text-fg-muted">Agentes vinculados (o que ele pode fazer)</legend>
-          {AGENT_TOOLS.map((t) => (
-            <label key={t.id} className="flex items-center gap-2">
-              <input type="checkbox" checked={draft.tools.includes(t.id)} onChange={() => toggle(t.id)} />
-              {t.label} <span className="text-fg-muted">— {t.hint}</span>
-            </label>
-          ))}
-          <p className="text-xs text-fg-muted">
-            Sem nenhum marcado, o agente só conversa. As confirmações do app continuam valendo. A limitação é do que o app
-            executa, não um isolamento do disco.
-          </p>
-        </fieldset>
-        <label className="grid gap-1 text-sm text-fg-muted">Modelo da conversa
-          <select aria-label="Modelo do agente" className="h-9 rounded-r2 border border-hairline bg-surface px-2 text-fg"
-            value={draft.model} onChange={(e) => set({ model: e.target.value })}>
-            <option value="">Padrão do app</option>
-            {options.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
-        </label>
-        <fieldset className="grid gap-1.5 text-sm text-fg">
-          <legend className="mb-1 text-fg-muted">Pastas autorizadas</legend>
-          {draft.folders.map((folder) => (
-            <div key={folder} className="flex items-center gap-2 rounded-r2 border border-hairline px-3 py-1.5">
-              <span className="min-w-0 flex-1 break-all">{folder}</span>
-              <Button size="compact" variant="ghost" aria-label={`Remover ${folder}`}
-                onClick={() => set({ folders: draft.folders.filter((f) => f !== folder) })}>Remover</Button>
-            </div>
-          ))}
-          <Button className="justify-self-start" size="compact" disabled={draft.folders.length >= 8}
-            onClick={() => void addFolder()}>Adicionar pasta</Button>
-          <p className="text-xs text-fg-muted">
-            Sem pastas, vale o mesmo de uma conversa comum. Com pastas, o agente pode ler o que está nelas sem você
-            repetir o caminho, e a leitura na conversa e a ferramenta Arquivos ficam só nelas. Código, Desktop e Web
-            não são limitados por pasta.
-          </p>
-        </fieldset>
-        {others.length > 0 && (
+        <div className="cx-studio-options">
+          <MascotPicker art={characterId(iconArt(draft.icon))} color={draft.color} label="Mascote do agente"
+            onChange={(art, color) => set({ icon: artIcon(art), ...(color && { color }) })} />
+          <ColorPicker value={draft.color} onChange={(color) => set({ color })} />
+          <textarea className={AREA} rows={3} maxLength={2000} aria-label="Instruções do agente"
+            placeholder="Instruções: estilo, prioridades, o que conferir antes de concluir"
+            value={draft.instructions} onChange={(e) => set({ instructions: e.target.value })} />
           <fieldset className="grid gap-1.5 text-sm text-fg">
-            <legend className="mb-1 text-fg-muted">Usar também a memória de</legend>
-            {others.map((other) => (
-              <label key={other.id} className="flex items-center gap-2">
-                <input type="checkbox" checked={draft.shares.includes(other.id)}
-                  onChange={(e) => set({ shares: e.target.checked ? [...draft.shares, other.id]
-                    : draft.shares.filter((s) => s !== other.id) })} />
-                {other.name}
+            <legend className="mb-1 text-fg-muted">Agentes vinculados (o que ele pode fazer)</legend>
+            {AGENT_TOOLS.map((t) => (
+              <label key={t.id} className="flex items-center gap-2">
+                <input type="checkbox" checked={draft.tools.includes(t.id)} onChange={() => toggle(t.id)} />
+                {t.label} <span className="text-fg-muted">— {t.hint}</span>
               </label>
             ))}
-            <p className="text-xs text-fg-muted">Só este agente passa a receber; o outro não recebe nada dele.</p>
+            <p className="text-xs text-fg-muted">
+              Sem nenhum marcado, o agente só conversa. As confirmações do app continuam valendo. A limitação é do que o app
+              executa, não um isolamento do disco.
+            </p>
           </fieldset>
-        )}
-        {error && <p role="alert" className="text-sm text-bad-ink">{error}</p>}
+          <label className="grid gap-1 text-sm text-fg-muted">Modelo da conversa
+            <select aria-label="Modelo do agente" className="h-9 rounded-r2 border border-hairline bg-surface px-2 text-fg"
+              value={draft.model} onChange={(e) => set({ model: e.target.value })}>
+              <option value="">Padrão do app</option>
+              {options.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+          </label>
+          <fieldset className="grid gap-1.5 text-sm text-fg">
+            <legend className="mb-1 text-fg-muted">Pastas autorizadas</legend>
+            {draft.folders.map((folder) => (
+              <div key={folder} className="flex items-center gap-2 rounded-r2 border border-hairline px-3 py-1.5">
+                <span className="min-w-0 flex-1 break-all">{folder}</span>
+                <Button size="compact" variant="ghost" aria-label={`Remover ${folder}`}
+                  onClick={() => set({ folders: draft.folders.filter((f) => f !== folder) })}>Remover</Button>
+              </div>
+            ))}
+            <Button className="justify-self-start" size="compact" disabled={draft.folders.length >= 8}
+              onClick={() => void addFolder()}>Adicionar pasta</Button>
+            <p className="text-xs text-fg-muted">
+              Sem pastas, vale o mesmo de uma conversa comum. Com pastas, o agente pode ler o que está nelas sem você
+              repetir o caminho, e a leitura na conversa e a ferramenta Arquivos ficam só nelas. Código, Desktop e Web
+              não são limitados por pasta.
+            </p>
+          </fieldset>
+          {others.length > 0 && (
+            <fieldset className="grid gap-1.5 text-sm text-fg">
+              <legend className="mb-1 text-fg-muted">Usar também a memória de</legend>
+              {others.map((other) => (
+                <label key={other.id} className="flex items-center gap-2">
+                  <input type="checkbox" checked={draft.shares.includes(other.id)}
+                    onChange={(e) => set({ shares: e.target.checked ? [...draft.shares, other.id]
+                      : draft.shares.filter((s) => s !== other.id) })} />
+                  {other.name}
+                </label>
+              ))}
+              <p className="text-xs text-fg-muted">Só este agente passa a receber; o outro não recebe nada dele.</p>
+            </fieldset>
+          )}
+          {error && <p role="alert" className="text-sm text-bad-ink">{error}</p>}
+        </div>
       </div>
     </AppDialog>
   );

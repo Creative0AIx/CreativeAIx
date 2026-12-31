@@ -301,6 +301,9 @@ class Session:
                 g.append(f"   agentes: {', '.join(t.agents)}{ok}")
             if t.summary:
                 g.append(f"   resultado: {t.summary[:300]}")
+            did = t.artifacts.get("did") if isinstance(t.artifacts, dict) else None
+            if did:
+                g.append("   feito: " + "; ".join(map(str, did))[:500 if fresh else 200])
             if t.reply:
                 # o que o assistente disse (ofertas como "quer que eu toque o primeiro?"
                 # tornam o "pode" seguinte entendivel)
@@ -322,6 +325,26 @@ class Session:
                 return text[:max_chars] if len(turns) > 1 else text[-max_chars:]
             turns.pop(0)                         # sai o pedido mais antigo
         return prompt_text(tail)[:max_chars]
+
+    def work_messages(self, limit: int = 8, max_chars: int = 6000) -> list[dict]:
+        """A conversa como mensagens para o agente que trabalha em arquivos, com o que foi FEITO em cada pedido
+        (caminhos exatos, do registro do app). Só a frase solta não diz o que é "ela" em "agora renomeia ela"."""
+        rows, size = [], 0
+        for turn in reversed(self.prompt_turns()[-limit:]):
+            did = (turn.artifacts or {}).get("did") or []
+            answer = (turn.reply or turn.summary or ("feito" if turn.success else "não consegui")).strip()[:700]
+            if did:
+                answer += "\n[feito: " + "; ".join(str(item) for item in did)[:900] + "]"
+            size += len(turn.said) + len(answer)
+            if rows and size > max_chars:
+                break
+            rows += [{"role": "assistant", "content": answer}, {"role": "user", "content": turn.said[:1500]}]
+        rows.reverse()
+        return rows
+
+    def route_turns(self, limit: int = 3) -> tuple:
+        """Os últimos pedidos e quem fez cada um, para escolher o agente da próxima fala."""
+        return tuple((turn.said[:300], (turn.agents or ["conversa"])[-1]) for turn in self.prompt_turns()[-limit:])
 
     def _past_references(self, open_targets: dict) -> list[str]:
         """Referências exatas que não são alvos abertos: o site cuja janela fechou (ou o app reiniciou) e os

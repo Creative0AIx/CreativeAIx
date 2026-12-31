@@ -315,8 +315,12 @@ class PathResolver(Subagent):
         # Pastas conhecidas so contam no TEXTO, nunca dentro de um caminho citado: "C:\...\Documents\proj"
         # ou "...\Downloads\fotos\viagem" ampliavam o escopo para Documentos/Downloads/Imagens inteiros.
         t = re.sub(r"\S*[\\/]\S*", " ", (task or "").lower())
-        from core.paths import known_folder
-        folders = sorted({known_folder(v) for k, v in KNOWN_FOLDERS.items() if re.search(rf"\b{k}\b", t)})
+        from core.paths import _WIN_PATH, known_folder, names_known_folder
+        # Com um caminho escrito, "Fotos" pode ser só o nome de uma subpasta nova: ("crie em C:\\x as pastas Contratos
+        # e Fotos"): vale como pasta conhecida se a frase a usa como lugar ("copie C:\\x\\a.txt para Documentos")
+        placed = bool(_WIN_PATH.search(task or ""))
+        folders = sorted({known_folder(v) for k, v in KNOWN_FOLDERS.items()
+                          if re.search(rf"\b{k}\b", t) and (not placed or names_known_folder(t, k))})
         sensitive = _mentions_sensitive_path(task)
         summary = ", ".join(folders) if folders else "nenhuma pasta conhecida citada"
         if sensitive:

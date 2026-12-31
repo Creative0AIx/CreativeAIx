@@ -231,6 +231,8 @@ def settings_steps(task_text: str):
 _DO_MORE = re.compile(r"\b(escrev\w*|digit\w*|preench\w*|anot\w*|coloc\w*|bot[ae]|insir\w*|cri[ae]\w* uma? "
                       r"(?:tabela|lista|planilha)|calcul(?:e|a|ar|ando)|clic\w*|selecion\w*|toc\w*|pesquis\w*|procur\w*|"
                       r"desenh\w*|mand\w*|envi\w*)\b")
+_FILLER = frozenset("o a os as um uma no na de do da para pra por favor mim me ai aqui la agora ja pronto so isso "
+                    "tambem depois entao e abra abre abrir".split())
 TYPING_ACTIONS = ("app_type", "type_text", "vision_type", "uia_type", "app_task")
 
 
@@ -257,6 +259,16 @@ def _dictated(task: str) -> str:
     return text if words and all(word in said.split() for word in words) else ""
 
 
+def asks_more_than_open(text: str) -> bool:
+    """"Abre a calculadora e faz 45 vezes 12": sobra algo depois do "e", fora nomes de programa e palavras de ligação.
+    Uma lista de verbos deixava passar, e o app dizia "feito" só por ter aberto o programa."""
+    from core.lexicon import norm
+    parts = re.split(r"\b(?:e|depois|entao)\b", norm(text), maxsplit=1)
+    names = "|".join(map(re.escape, sorted(_NAMED_APPS, key=len, reverse=True)))
+    left = re.sub(rf"\b(?:{names})\b", " ", parts[1]) if len(parts) > 1 else ""
+    return any(word not in _FILLER for word in re.findall(r"\w+", left))
+
+
 def _then_do_rest(steps: list, app: str, task_text: str, params: dict) -> list:
     """Rotina de ABRIR + o resto do pedido. As rotinas so abrem o app; quando o
     pedido tambem manda escrever/preencher/clicar ("abre o Excel e preenche as
@@ -267,7 +279,7 @@ def _then_do_rest(steps: list, app: str, task_text: str, params: dict) -> list:
     t = norm(task_text)
     after_open = re.split(r"\b(?:e|depois|entao)\b", t, maxsplit=1)
     rest = after_open[1] if len(after_open) > 1 else ""
-    wants = (params.get("text") or params.get("message")) or _DO_MORE.search(rest or t)
+    wants = (params.get("text") or params.get("message")) or asks_more_than_open(task_text) or _DO_MORE.search(rest or t)
     if not wants or app in ("notepad", "bloco de notas"):
         return steps
     from core.lexicon import get_lexicon
@@ -382,8 +394,8 @@ _NAMED_APPS = {
     "bloco de notas": "notepad", "word": "word", "excel": "excel", "vscode": "vscode", "vs code": "vscode",
     "paint": "paint", "calculadora": "calculadora", "spotify": "spotify", "explorer": "explorer",
 }
-# Pedido que vai além de abrir o programa (desenhar, calcular, tocar)
-_MORE_THAN_OPEN = re.compile(r"\b(?:desenh\w*|pint\w*|calcul(?:a|ar|e)\b|som\b|toc\w*|toqu\w*|play\b|ouc\w*)")
+# Pedido que vai além de abrir o programa (desenhar, tocar)
+_MORE_THAN_OPEN = re.compile(r"\b(?:desenh\w*|pint\w*|som\b|toc\w*|toqu\w*|play\b|ouc\w*)")
 
 
 PROMPT_FALLBACK = (
@@ -591,7 +603,7 @@ class DesktopAgent:
 
         for kw, detected in _NAMED_APPS.items():
             if _said(said, (kw,)):
-                if detected in ("paint", "calculadora", "spotify") and _MORE_THAN_OPEN.search(said):
+                if detected in ("paint", "spotify") and _MORE_THAN_OPEN.search(said):
                     break
                 text = _dictated(str(task_text)) if detected == "notepad" else ""
                 steps = _build_steps(detected, {"app": detected, "action_type": "write_text" if text else "open",

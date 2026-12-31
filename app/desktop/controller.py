@@ -40,9 +40,9 @@ NO_SCREENSHOT = {
     "vision_click", "vision_type", "uia_click", "uia_type", "run_python",
     "run_command", "write_file", "create_folder", "create_text_file", "read_file", "list_files",
     "move_file", "copy_file", "delete_file", "find_files", "pip_install",
-    "excel_write", "wait_for_window", "wait_for_element", "browser_read", "open_path", "browser_task", "app_task", "edit_project",
+    "excel_write", "wait_for_window", "wait_for_element", "browser_read", "open_path", "browser_task", "app_task", "work_task", "edit_project",
     "revert_project", "blank_document", "append_text", "append_rows", "zip_files", "unzip_file",
-    "find_duplicates", "organize_folder",
+    "find_duplicates", "organize_folder", "replace_text", "set_cell", "sum_table",
 }
 # So cliques repetem sozinhos. Digitar de novo depois de uma falha que ja digitou parte do texto duplicaria o
 # texto (a conferencia pode falhar com o texto ja no campo); vision_type ja tenta achar o campo duas vezes.
@@ -550,7 +550,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
         artifacts = result.get("artifacts")
         if not isinstance(artifacts, dict) or (result.get("independent_check") or {}).get("ok") is not True:
             return
-        for field in ("folder", "files", "documents", "url"):
+        for field in ("folder", "files", "documents", "url", "did"):
             if artifacts.get(field):
                 entry["artifacts"][field] = artifacts[field]
         if artifacts.get("documents"):
@@ -578,6 +578,7 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
         engine.authorized_task = said
         engine.effect_scope = task_id      # cada efeito no maximo uma vez nesta tarefa
         engine.effect_session = self.session.id
+        engine.conversation = self.session.work_messages()
         engine.document_tabs = {v["hwnd"]: v["tab_identity"] for v in self.session.apps.values()
                                 if isinstance(v, dict) and v.get("hwnd") and v.get("tab_identity")}
         engine.document_parent = document_parent
@@ -1131,6 +1132,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
                 run.cited_url = (citation_plan["subtasks"][-1].get("params") or {}).get("url")
             native = None if external_plan is not None or resume or handed is not None \
                 else resolve_native(said, self.session, run.file_roots)
+            from core.local_helper import talking
+            talking.set(self.session.route_turns())
             if direct_plan:
                 res = {"kind": "new", "target": "", "task": said, "via": direct_plan.get("fast_path", "ler_link")}
             elif native and not (document_request or read_request or artifact_format):
@@ -1993,9 +1996,12 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
 
             entry["success"] = all_success
             from core.conventional_resume import READ_ONLY
-            if not dry_run and any(r.get("success") and r.get("action") not in READ_ONLY for r in all_records):
-                from core import undo_files
-                self.session.undo = undo_files.collect(all_records)   # "desfaz" vale para o último pedido que mudou
+            from core import undo_files
+            undoable = undo_files.collect(all_records)
+            # "desfaz" vale para o último pedido que mudou algo; no laço, uma pergunta também é work_task e não conta
+            if not dry_run and (undoable or any(r.get("success") and r.get("action") not in READ_ONLY | {"work_task"}
+                                                for r in all_records)):
+                self.session.undo = undoable
             if not all_success:
                 # Falhou depois de um efeito ja confirmado (envio, pagamento): a resposta avisa, senao a pessoa
                 # repete o pedido e o efeito sai duas vezes

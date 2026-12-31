@@ -241,7 +241,7 @@ class QuestionNeverActs(unittest.TestCase):
                 ("o que tem na pasta Fotos?", "FILE", False, ""),          # pergunta: a conversa só lê
                 ("tem como organizar fotos por data?", "FILE", False, ""),   # o agente de arquivos movia
                 ("abre o paint", "DESKTOP", True, "DESKTOP")):
-            with patch.dict(local_helper._chosen_agents, {(model, said): chosen}), \
+            with patch.dict(local_helper._chosen_agents, {(model, said, local_helper.talking.get()): chosen}), \
                     patch.dict(local_helper._ordered, {(model, said): order}):
                 self.assertEqual(local_helper.local_agent(said, model=model), expected, said)
 

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { AppDialog, Button, Icon } from "../../components/ui";
-import { AgentAvatar, AgentCharacterCard, AgentCustomizerDialog, SphereSvg, useCharacterMood } from "../../components/agents";
+import { AgentAvatar, AgentCharacterCard, AgentCustomizerDialog, useCharacterMood } from "../../components/agents";
 import { ProfileAvatar } from "../../components/agents/ProfileAvatar";
-import { agentProfiles, iconParts, toolsLabel, type AgentProfile, type AgentProfileDraft } from "../../lib/agentProfiles";
+import { agentProfiles, toolsLabel, type AgentProfile, type AgentProfileDraft } from "../../lib/agentProfiles";
 import { getAgentDisplayName, getAgentPresentation } from "../../lib/agents";
 import {
   getAgentColorPreset,
   parseAgentColor,
-  parseAgentForm,
   useAllAgentCustomizations,
   type AgentColorId,
 } from "../../lib/agentCustomization";
@@ -65,30 +64,29 @@ export function LabHub({ onOpen }: { onOpen: (area: LabArea) => void }) {
 }
 
 export const DRAFTS_DIR = "10 Agentes/Rascunhos";
-type Draft = { rel: string; name: string; color?: AgentColorId; form?: "orb"; icon?: string };
+type Draft = { rel: string; name: string; color?: AgentColorId; icon?: string };
 
-function parseDraftFrontmatter(text: string): Pick<Draft, "color" | "form" | "icon"> {
+function parseDraftFrontmatter(text: string): Pick<Draft, "color" | "icon"> {
   const m = /^---\s*\n([\s\S]*?)\n---/.exec(text);
   if (!m) return {};
   const body = m[1]!;
   const colorMatch = /^cor:\s*"?(#[0-9a-fA-F]{6}|[a-z]+)"?\s*$/m.exec(body);
-  const formMatch = /^forma:\s*([a-z]+)\s*$/m.exec(body);
   const color = parseAgentColor(colorMatch?.[1]);
-  const form = parseAgentForm(formMatch?.[1]) === "orb" ? "orb" : undefined;
-  const icon = /^icone:\s*(art:[A-Z]+)\s*$/m.exec(body)?.[1];
-  return { color, form, icon };
+  // rascunhos antigos guardavam só a silhueta, em "forma"
+  const shape = /^forma:\s*([a-z]+)\s*$/m.exec(body)?.[1];
+  const icon = /^icone:\s*(art:[A-Z]+|mod:[a-z.]+)\s*$/m.exec(body)?.[1]
+    ?? (shape && shape !== "companion" ? `form:${shape}` : undefined);
+  return { color, icon };
 }
 
 /** Nota de rascunho (testa a rota no laboratório antes de existir um agente). */
 function draftNote(draft: AgentProfileDraft): string {
   const base = draft.tools.find((t) => t !== "BRAIN") ?? "DESKTOP";
-  const parts = iconParts(draft.icon);
   return [
     "---",
     "tipo: agente-rascunho",
     `base: ${base}`,
     `cor: ${draft.color.startsWith("#") ? `"${draft.color}"` : draft.color}`,
-    `forma: ${"form" in parts ? parts.form : "companion"}`,
     `icone: ${draft.icon}`,
     `criado: ${new Date().toLocaleDateString("sv-SE")}`,
     "---",
@@ -179,7 +177,7 @@ export function AgentList({ onOpenMaestro, onOpenSpecialist, initialOpenId = "",
               mood={{ state: p.status?.state === "atencao" ? "awaiting_approval" : "available",
                 label: p.status?.state === "atencao" ? "Precisa de atenção" : "Seu agente", animate: false }}
               onOpen={() => setOpenId(p.id)}
-              character={<ProfileAvatar icon={p.icon} color={p.color} size={"art" in iconParts(p.icon) ? 248 : 168} />} />
+              character={<ProfileAvatar icon={p.icon} color={p.color} size={248} />} />
           </div>
         ))}
         {drafts.map((d) => {
@@ -194,10 +192,6 @@ export function AgentList({ onOpenMaestro, onOpenSpecialist, initialOpenId = "",
               >
                 {d.icon ? (
                   <ProfileAvatar icon={d.icon} color={d.color ?? "auto"} size={132} />
-                ) : d.form ? (
-                  <span className="inline-flex h-[132px] w-[132px] items-center justify-center">
-                    <SphereSvg hex={hex} uid={`draft-${d.rel}`} />
-                  </span>
                 ) : (
                   <Icon name="file-text" size={34} weight={1.3} />
                 )}

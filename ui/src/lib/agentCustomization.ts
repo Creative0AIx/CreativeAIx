@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
-import { isModular } from "./mascot";
+import { isModular, PLAIN_MASCOT, type MascotSpec } from "./mascot";
 
 // Personalização visual dos agentes:
 //   1. Cor: paleta pronta ou um HEX próprio (recolore só o corpo, preservando olhos e objetos)
-//   2. Corpo: o mascote 3D (padrão) ou a esfera simples
+//   2. Mascote: um dos originais do app ou um montado peça por peça
 //   3. Modos de movimento
 //   4. Apelido opcional por agente (preservando os IDs internos MAESTRO, FILE, CODE, DATA, DESKTOP, WEB)
 
@@ -13,10 +13,6 @@ export type AgentColorId =
   | "navy" | "indigo" | "violet" | "lilac" | "magenta" | "pink" | "rose" | "pearl" | "slate" | "graphite"
   | `#${string}`;                                  // cor própria, "#rrggbb"
 
-/** "orb" é a esfera; as silhuetas antigas (cubo, cápsula, prisma...) viram esfera ao ler o que já estava salvo. */
-export type AgentFormId = "companion" | "orb";
-const LEGACY_FORMS = new Set(["blob", "squircle", "capsule", "prism", "hex", "drop"]);
-
 export type AgentMotionId =
   | "immersive"
   | "eyes"
@@ -24,6 +20,7 @@ export type AgentMotionId =
   | "playful"
   | "surf"
   | "bounce"
+  | "jelly"
   | "still";
 
 export interface AgentColorPreset {
@@ -35,12 +32,6 @@ export interface AgentColorPreset {
   matrix: string | null;
 }
 
-export interface AgentFormPreset {
-  id: AgentFormId;
-  label: string;
-  hint: string;
-}
-
 export interface AgentMotionPreset {
   id: AgentMotionId;
   label: string;
@@ -49,7 +40,6 @@ export interface AgentMotionPreset {
 
 export interface AgentVisualCustomization {
   color: AgentColorId;
-  form: AgentFormId;
   motion: AgentMotionId;
   customName: string;
   /** Mascote 3D de outro agente usado no lugar do próprio ("" = o do agente). */
@@ -67,7 +57,6 @@ export function isMascotArt(art: string): boolean {
 
 export const DEFAULT_AGENT_CUSTOMIZATION: Readonly<AgentVisualCustomization> = {
   color: "auto",
-  form: "companion",
   motion: "immersive",
   customName: "",
   art: "",
@@ -86,12 +75,6 @@ function buildColorMatrix(hex: string): string {
     return `${cR} ${cG} ${cB} 0 0`;
   };
   return `${row(r)}  ${row(g)}  ${row(b)}  0 0 0 1 0`;
-}
-
-/** Cor de cara clara demais para olhos brancos (a esfera usa olhos escuros nela). */
-export function isLightColor(hex: string): boolean {
-  const [r, g, b] = channels(hex);
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.68;
 }
 
 function preset({ id, label, hex, matrixHex = hex }: { id: AgentColorId; label: string; hex: string; matrixHex?: string }): AgentColorPreset {
@@ -133,11 +116,6 @@ export const AGENT_COLOR_PRESETS: readonly AgentColorPreset[] = [
   preset({ id: "graphite", label: "Carvão", hex: "#3a3f4b" }),
 ] as const;
 
-export const AGENT_FORM_PRESETS: readonly AgentFormPreset[] = [
-  { id: "companion", label: "Mascote 3D", hint: "Personagem 3D com objetos, olhar vivo e cor editável" },
-  { id: "orb", label: "Esfera", hint: "Esfera simples com olhos que acompanham o cursor" },
-] as const;
-
 export const AGENT_MOTION_PRESETS: readonly AgentMotionPreset[] = [
   { id: "immersive", label: "Imersivo", hint: "Olhos seguem o cursor e piscam + corpo flutua e inclina em 3D" },
   { id: "eyes", label: "Só olhos", hint: "Corpo estável enquanto os olhos acompanham o cursor e piscam" },
@@ -145,6 +123,7 @@ export const AGENT_MOTION_PRESETS: readonly AgentMotionPreset[] = [
   { id: "playful", label: "Brincalhão", hint: "Movimento elástico, olhares curiosos e salto ao clicar" },
   { id: "surf", label: "Surfe", hint: "Balança de um lado para o outro, como numa onda" },
   { id: "bounce", label: "Pulinho", hint: "Pulos curtos e animados" },
+  { id: "jelly", label: "Gelatina", hint: "Achata, estica e treme como um brinquedo macio" },
   { id: "still", label: "Estático", hint: "Sem animação contínua" },
 ] as const;
 
@@ -163,14 +142,9 @@ export function parseAgentColor(value: unknown): AgentColorId | undefined {
   return CUSTOM_HEX.test(hex) ? (hex as AgentColorId) : undefined;
 }
 
-export function parseAgentForm(value: unknown): AgentFormId | undefined {
-  if (value === "companion" || value === "orb") return value;
-  return typeof value === "string" && LEGACY_FORMS.has(value) ? "orb" : undefined;
-}
-
 const VALID_MOTIONS = new Set<string>(AGENT_MOTION_PRESETS.map((m) => m.id));
 
-// v3: as silhuetas antigas viraram esfera. As chaves anteriores ficam como estavam, para quem voltar de versão.
+// As chaves anteriores ficam como estavam, para quem voltar de versão.
 export const CUSTOMIZATION_STORAGE_KEY = "creative-aix.agent-visuals.v3";
 const V2_STORAGE_KEY = "creative-aix.agent-visuals.v2";
 const V1_STORAGE_KEY = "creative-aix.agent-visuals.v1";          // nele, "cobalt" era a cor original
@@ -185,13 +159,14 @@ function sanitizeEntry(raw: unknown): AgentVisualCustomization {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_AGENT_CUSTOMIZATION };
   const obj = raw as Record<string, unknown>;
   const color = parseAgentColor(obj.color) ?? DEFAULT_AGENT_CUSTOMIZATION.color;
-  const form = parseAgentForm(obj.form) ?? DEFAULT_AGENT_CUSTOMIZATION.form;
   const motion = typeof obj.motion === "string" && VALID_MOTIONS.has(obj.motion)
     ? (obj.motion as AgentMotionId)
     : DEFAULT_AGENT_CUSTOMIZATION.motion;
   const customName = typeof obj.customName === "string" ? obj.customName.trim().slice(0, 32) : "";
-  const art = typeof obj.art === "string" && isMascotArt(obj.art) ? obj.art : "";
-  return { color, form, motion, customName, art };
+  // "form" existia com a esfera e as silhuetas (cubo, cápsula...): era ela que aparecia, não o mascote salvo ao lado
+  const plain = typeof obj.form === "string" && obj.form !== "companion";
+  const art = plain ? PLAIN_MASCOT : typeof obj.art === "string" && isMascotArt(obj.art) ? obj.art : "";
+  return { color, motion, customName, art };
 }
 
 function readFromStorage(): CustomizationMap {
@@ -230,7 +205,6 @@ function writeToStorage(map: CustomizationMap): void {
 export function isDefaultCustomization(c: AgentVisualCustomization): boolean {
   return (
     c.color === DEFAULT_AGENT_CUSTOMIZATION.color &&
-    c.form === DEFAULT_AGENT_CUSTOMIZATION.form &&
     c.motion === DEFAULT_AGENT_CUSTOMIZATION.motion &&
     c.customName.trim() === "" &&
     !c.art
@@ -325,7 +299,7 @@ export function resetAllAgentCustomizations(): void {
 /** Aplica nos agentes dados e devolve o desfazer, que só repõe o que esta chamada mudou. */
 export function applyPresetAcrossAgents(
   agents: readonly string[],
-  patch: Partial<Pick<AgentVisualCustomization, "color" | "form" | "motion">>,
+  patch: Partial<Pick<AgentVisualCustomization, "color" | "motion">>,
 ): () => void {
   const before = agents.map((raw) => [normalizeKey(raw), getAgentCustomization(raw)] as const);
   for (const [key] of before) updateAgentCustomization(key, patch);
@@ -338,6 +312,11 @@ export function getAgentColorPreset(color: AgentColorId): AgentColorPreset {
   const known = COLOR_MAP[color];
   if (known) return known;
   return CUSTOM_HEX.test(color) ? preset({ id: color, label: `Cor própria ${color}`, hex: color }) : COLOR_MAP.auto!;
+}
+
+/** Cor do corpo no 3D; null deixa a do material: prata no metal, azul da marca no vinil. */
+export function mascotTint(spec: MascotSpec, color: AgentColorId): string | null {
+  return color === "auto" && spec.body !== "cor" ? null : getAgentColorPreset(color).hex;
 }
 
 /** Sem "#": o id vai dentro de url(#...). */

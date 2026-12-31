@@ -258,28 +258,37 @@ class SameChoicesAsTheScreen(unittest.TestCase):
         ui = APP.parent / "ui" / "src" / "lib"
         custom = (ui / "agentCustomization.ts").read_text(encoding="utf-8")
         colors = custom.split("export const AGENT_COLOR_PRESETS")[1].split("] as const")[0]
-        forms = custom.split("export const AGENT_FORM_PRESETS")[1].split("] as const")[0]
         # oferecidos na tela + antigos que a tela ainda aceita em perfis salvos
         art = custom.split("export const ART_AGENTS = [")[1].split("]")[0]
         art += custom.split("const OLD_ART = [")[1].split("]")[0]
         self.assertEqual(sorted(profiles.COLORS), sorted(re.findall(r'id: "(\w+)"', colors)))
         expected = [f"art:{a}" for a in re.findall(r'"(\w+)"', art)]
-        expected += [f"form:{f}" for f in re.findall(r'id: "(\w+)"', forms) if f != "companion"]
         self.assertEqual(sorted(profiles.ICONS), sorted(expected))
+        # o mascote de quem usava a esfera e a contagem de peças aceita são os mesmos dos dois lados
+        mascot = (ui / "mascot.ts").read_text(encoding="utf-8")
+        self.assertIn(f'"{profiles.PLAIN}"', mascot)
+        parts = len(re.findall(r"^  \{ key: ", mascot, re.MULTILINE))
+        self.assertEqual(parts, len(profiles.PLAIN.split(".")))
+        self.assertTrue(profiles._MODULAR.fullmatch(profiles.PLAIN))
 
 
 class OldVisuals(Store):
-    def test_old_shapes_become_the_sphere_without_losing_the_rest_of_the_profile(self):
+    def test_the_sphere_and_old_shapes_become_the_plain_mascot_without_losing_the_rest_of_the_profile(self):
+        for icon in ("form:orb", "form:capsule"):
+            with self.subTest(icon=icon):
+                self.check_old_icon(icon)
+
+    def check_old_icon(self, icon):
         saved = profiles.save(draft(instructions="Responda em tópicos."))
         path = profiles.AGENTS_DIR / f"{saved['id']}.json"
         data = json.loads(path.read_text(encoding="utf-8"))
-        data["icon"] = "form:capsule"                                   # como ficou salvo antes
+        data["icon"] = icon                                             # como ficou salvo antes
         data["memory"] = [{"id": "m1", "text": "O prazo é de 30 dias."}]
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
         again = profiles.get(saved["id"])
 
-        self.assertEqual(again["icon"], "form:orb")
+        self.assertEqual(again["icon"], profiles.PLAIN)
         for key in ("name", "goal", "instructions", "color", "tools"):
             self.assertEqual(again[key], saved[key])
         self.assertEqual(again["memory"], data["memory"])

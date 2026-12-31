@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
-from agents.file_agent import FileAgent, _NOT_DONE, _missing_names
+from agents.file_agent import FileAgent, _NOT_DONE
 from core import file_contracts
 from core.automation import AutomationEngine
 
@@ -65,24 +65,11 @@ class Honesty(unittest.TestCase):
         self.assertEqual(plan["steps"], [])
         self.assertNotIn("confirmo", plan["error"])
 
-    def test_reading_a_missing_file_says_so_and_reading_an_existing_one_needs_no_model(self):
-        missing = self.plan(f'leia o arquivo recados.txt da pasta "{self.ws}"')
-        self.assertIn("Não encontrei recados.txt", missing["error"])
-        self.assertTrue(missing["final"])          # recusa é a resposta: sem sugerir outro modelo
-        with open(os.path.join(self.ws, "recados.txt"), "w") as stream:
-            stream.write("x")
-        found = self.plan(f'leia o arquivo recados.txt da pasta "{self.ws}"')
-        self.assertEqual([s["action"] for s in found["steps"]], ["read_file"])
-
-    def test_change_request_answered_only_with_a_listing_is_not_done(self):
+    def test_everything_else_is_done_looking_at_each_result(self):
+        """Ler, calcular e gravar no mesmo pedido virava só a leitura; agora o laço decide vendo cada resultado."""
         listing = [step("list_files", path=self.ws)]
+        for said in (f'leia o arquivo recados.txt da pasta "{self.ws}"', f'muda o aluguel para 1300 na pasta "{self.ws}"'):
+            self.assertEqual([s["action"] for s in self.plan(said)["steps"]], ["work_task"], said)
         self.agent._call_and_validate = Mock(return_value={"ok": True, "steps": listing, "reason": ""})
-        plan = self.plan(f'muda o aluguel para 1300 na pasta "{self.ws}"')
-        self.assertEqual((plan["steps"], plan["error"]), ([], _NOT_DONE))
-
-    def test_named_file_has_to_appear_in_what_is_written(self):
-        folder_only = [step("create_folder", path=self.ws)]
-        self.assertTrue(_missing_names(folder_only, "cria um arquivo recados.txt"))
-        self.assertFalse(_missing_names([step("create_text_file", path=os.path.join(self.ws, "recados.txt"),
-                                              content="x")], "cria um arquivo recados.txt"))
-        self.assertFalse(_missing_names(folder_only, "mostre o que tem em recados.txt"))
+        ahead = self.agent.plan_ahead(said)                # sem tela: só listar não cumpre um pedido de mudança
+        self.assertEqual((ahead["steps"], ahead["error"]), ([], _NOT_DONE))

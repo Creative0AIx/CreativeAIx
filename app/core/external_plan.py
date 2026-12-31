@@ -14,6 +14,8 @@ import re
 import unicodedata
 from typing import Any
 
+from core.tables import HOW
+
 MAX_STEPS = 25
 MAX_TEXT = 4000
 
@@ -34,6 +36,11 @@ CATALOG: dict[str, dict[str, dict[str, str]]] = {
         "append_text": {"path": "arquivo .txt, .md, .csv ou .log que já existe", "content": "texto para o fim"},
         "append_rows": {"path": "planilha .xlsx ou .csv que já existe (gera uma cópia nova)",
                         "content": "uma linha por linha, colunas separadas por ;"},
+        "replace_text": {"path": "arquivo .txt, .md, .csv, .log ou .json", "find": "texto exato", "replace": "texto novo"},
+        "set_cell": {"path": "planilha .xlsx ou .csv", "row": "texto que identifica a linha", "column": "nome da coluna",
+                     "value": "valor novo"},
+        "sum_table": {"path": "planilha .xlsx ou .csv", "column": "coluna com os números",
+                      "by": "opcional: coluna para agrupar, ou mes", "how": "opcional: " + " | ".join(HOW)},
         "zip_files": {"source": "arquivo ou pasta", "destination": ".zip novo"},
         "unzip_file": {"source": "arquivo .zip", "destination": "pasta nova"},
         "find_duplicates": {"path": "pasta (só lista os repetidos, não apaga)"},

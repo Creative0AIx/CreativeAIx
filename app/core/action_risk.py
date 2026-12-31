@@ -252,7 +252,7 @@ _VERBS = {"pagar": "pagar", "comprar": "comprar", "transferir": "transferir", "e
 
 def _ask(kind: str, label: str = "", again: bool = False) -> str:
     where = f" ('{str(label)[:40]}')" if label else ""
-    if again:
+    if again and not (kind == "excluir" and label):     # outro arquivo não é repetição: a pergunta diz qual
         return (f"Já houve uma tentativa de {_VERBS.get(kind, kind)}{where} uma vez nesta tarefa. "
                 f"Para repetir, {CONFIRM_MARK}.")
     return f"Antes de {_VERBS.get(kind, kind)}{where} {CONFIRM_MARK}."

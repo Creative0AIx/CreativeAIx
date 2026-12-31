@@ -65,6 +65,20 @@ _FORMAT_WORDS = (
 
 def requested_formats(task):
     """Formatos citados no pedido, na ordem em que aparecem (sem filtrar se é pedido de entrega)."""
+    # Arquivo que já existe é a origem: "lê C:/x/vendas.csv e cria um relatório no Word" entregava também um CSV
+    return _formats_in(_without_sources(task or "")) or _formats_in(task)
+
+
+def _without_sources(task):
+    for start in re.finditer(r"\b[A-Za-z]:[\\/]", task):
+        line = re.split(r'[\n"<>|*?]', task[start.start():], maxsplit=1)[0]
+        for end in re.finditer(r"\.\w{2,5}\b", line):           # a pasta também pode ter ponto ("joao.silva")
+            if os.path.isfile(line[:end.end()]):
+                return _without_sources(task.replace(line[:end.end()], " "))
+    return task
+
+
+def _formats_in(task):
     hits = []
     for fmt, pattern in _FORMAT_WORDS:
         match = re.search(pattern, task or "", re.I)

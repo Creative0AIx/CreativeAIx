@@ -47,6 +47,17 @@ function sceneFor(spec: MascotSpec, tint: string | null): Scene {
   return made;
 }
 
+/** Miniatura: monta, desenha uma vez e devolve a memória, sem tirar do cache as cenas que estão vivas na tela. */
+export function drawMascotOnce(target: HTMLCanvasElement, spec: MascotSpec, tint: string | null): boolean {
+  const engine = shared();
+  if (!engine) return false;
+  const live = scenes.get(`${serializeMascot(spec)}|${tint ?? ""}`);
+  const scene = live ?? buildScene(spec, tint);
+  const drawn = engine.draw(scene, REST_POSE, target);
+  if (!live) engine.release(scene);
+  return drawn;
+}
+
 export function drawMascot(target: HTMLCanvasElement, spec: MascotSpec, tint: string | null, pose: Pose = REST_POSE): boolean {
   return shared()?.draw(sceneFor(spec, tint), pose, target) ?? false;
 }

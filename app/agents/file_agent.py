@@ -115,7 +115,8 @@ CONFIRMATION_MARKERS = [
 
 NO_FILE_OPERATION = ("Não há uma operação de arquivos para isso. O agente de arquivos abre, lista, procura e lê "
                      "arquivos, cria pastas, copia, move, organiza por tipo, compacta, extrai, acha repetidos, "
-                     "acrescenta texto ou linhas e manda para a lixeira; diga a pasta e o que fazer nela.")
+                     "acrescenta texto ou linhas, troca um texto, muda uma célula, soma uma planilha e "
+                     "manda para a lixeira; diga a pasta e o que fazer nela.")
 
 
 def _detect_operation(task: str) -> Optional[str]:
@@ -144,14 +145,23 @@ _CHANGE = re.compile(r"\b(?:cri[ae]r?|gere|gerar|grave|gravar|escreva|escrever|s
                      r"(?:des)?compact(?:a|e|ar)|zip(?:a|e|ar)|(?:faz|faça|fazer)\s+(?:um\s+)?\.?zip|"
                      r"extra(?:i|ia|ir)(?=.*zip))\b", re.I)
 _NOT_DONE = "Só consultei a pasta; o que você pediu não foi feito e nada foi alterado."
-_TEXT_NAME = re.compile(r"(?<![\w.\\/])[\w()-]+\.(?:txt|md|csv|json|log)\b", re.I)      # arquivo de texto citado
-_READ = re.compile(r"\b(?:leia|ler|mostre? o (?:conte[uú]do|texto))\b", re.I)
 _CITED = re.compile(r"\{ws\}|\b[A-Za-z]:[\\/]")                          # cada caminho escrito no pedido
 _WHOLE_FOLDER = re.compile(r"\b(?:apag\w+|exclu\w+|delet\w+|remov\w+)\s+(?:(?:a|essa|esta|minha)\s+)?pasta\b", re.I)
 
 
 _NOT_WHOLE_FOLDER = ("organize_folder move todos os arquivos soltos, para subpastas de nomes fixos; este pedido escolhe "
                      "os arquivos ou o destino. Use create_folder e move_file só para o que foi pedido.")
+
+
+_NOT_RENAMED = ("Renomear é um move_file por arquivo, com o destination na mesma pasta da origem e só o nome novo; não crie "
+                "pasta nem mova o arquivo para outro lugar.")
+
+
+def _keeps_place(steps: list) -> bool:
+    """Renomear muda o nome, não o lugar: o modelo criava uma pasta com o nome novo e punha o arquivo dentro."""
+    return all(step["action"] in _INSPECT_ONLY or step["action"] == "move_file"
+               and _folder_key(os.path.dirname(step["params"]["source"]))
+               == _folder_key(os.path.dirname(step["params"]["destination"])) for step in steps)
 
 
 def _sorts_whole_folder(asked: str) -> bool:
@@ -174,14 +184,6 @@ def _guessed_sources(steps: list) -> bool:
         made += [str(params[key]) for key in ("destination", "path") if key in params
                  and step.get("action") not in _INSPECT_ONLY]
     return False
-
-
-def _missing_names(steps: list, asked: str) -> bool:
-    """Pedido de mudança que cita um arquivo: o plano tem que mexer nele ("cria recados.txt" virava só a pasta)."""
-    names = {name.lower() for name in _TEXT_NAME.findall(asked)} if _CHANGE.search(asked) else set()
-    written = " ".join(str(value) for st in steps if st.get("action") not in _INSPECT_ONLY
-                       for key, value in (st.get("params") or {}).items() if key != "content").lower()
-    return any(name not in written for name in names)
 
 
 def _observe(steps: list) -> str:
@@ -261,12 +263,21 @@ BASE_PROMPT = """Voce planeja operacoes de arquivo declarativas. Nunca gere Pyth
 Ferramentas: list_files(path), find_files(path,pattern), read_file(path), create_folder(path),
 create_text_file(path,content), copy_file(source,destination), move_file(source,destination), delete_file(path),
 append_text(path,content), append_rows(path,content), zip_files(source,destination), unzip_file(source,destination),
-find_duplicates(path), organize_folder(path).
+find_duplicates(path), organize_folder(path), replace_text(path,find,replace), set_cell(path,row,column,value),
+sum_table(path,column,by,how).
 create_text_file cria um arquivo novo (.txt, .md, .csv, .json) com o texto pedido em content.
 append_text acrescenta content no fim de um .txt, .md, .csv ou .log que ja existe.
 append_rows acrescenta linhas numa planilha .xlsx ou .csv que ja existe: content com uma linha por linha e colunas
 separadas por ";" (a linha "caderno 12" vira content "caderno;12"). zip_files compacta um arquivo ou pasta num .zip novo; unzip_file extrai um .zip numa pasta nova. Se o pedido não
 disser o destino, use o mesmo lugar da origem, com o mesmo nome.
+RENOMEAR e um move_file por arquivo, com destination na MESMA pasta e o nome novo com a extensao do original
+(C:/x/a.jpg -> C:/x/viagem_1.jpg); nao crie pasta para isso.
+replace_text troca um texto por outro em todo o arquivo .txt, .md, .csv, .log ou .json (find e replace exatos).
+set_cell muda uma celula de uma planilha .xlsx ou .csv: row e o texto que identifica a linha, column o nome da coluna
+("muda o preco do cafe para 20" vira row "cafe", column "preco", value "20").
+sum_table faz a conta sobre uma planilha .xlsx ou .csv e responde: column e a coluna dos numeros, by a coluna para
+agrupar ("quanto cada cliente gastou" vira by "cliente"; "por mes" vira by "mes"; sem grupo, omita), how e soma, media,
+contagem, maior ou menor. Use-o para qualquer pergunta de total, media ou quantidade sobre uma planilha.
 find_duplicates so lista arquivos identicos. organize_folder separa os arquivos soltos da pasta em subpastas por tipo
 (Imagens, Documentos, Planilhas...): use-o para "organize por tipo", em vez de um move_file por arquivo. Ele move TUDO
 o que está solto e escolhe os nomes das subpastas: se o pedido escolhe quais arquivos (só os .csv) ou a pasta de
@@ -275,7 +286,7 @@ Para CRIAR um arquivo ou uma pasta nova, planeje a criacao direto, sem listar an
 Use apenas caminhos dentro das PASTAS RESOLVIDAS e do escopo do pedido.
 Quando precisar escolher, para mover, copiar ou apagar, arquivos cujo nome o pedido nao diz, o plano e SO
 um list_files da pasta: pare ai, os nomes reais chegam depois.
-organize_folder, find_duplicates, zip_files, unzip_file, append_text e append_rows agem direto no caminho citado:
+organize_folder, find_duplicates, zip_files, unzip_file, append_text, append_rows, replace_text, set_cell e sum_table agem direto no caminho citado:
 nunca liste antes deles. Nunca invente nomes de arquivos.
 Nao sobrescreva destinos. Maximo 40 operacoes. Exclusao somente com confirmacao explicita.
 Se a ferramenta necessaria nao existe, devolva steps vazio e error com a limitacao.
@@ -332,9 +343,10 @@ class FileAgent(BaseAgent):
             }
 
         # So abrir uma pasta/arquivo nao precisa de LLM nem de script
-        from core.paths import is_open_folder_request, extract_path
+        from core.paths import existing_prefix, is_open_folder_request, extract_path
         if is_open_folder_request(task_text):
             path = extract_path(task_text)
+            path = existing_prefix(path) or path        # sem o "pra mim" que veio depois do caminho
             self.logger.info(f"Abrir caminho direto: {path}")
             self._metrics["total_plans"] += 1
             self._metrics["successful_plans"] += 1
@@ -363,59 +375,33 @@ class FileAgent(BaseAgent):
         elif op == "delete" and not has_confirm:
             refusal = ("Apagar precisa da sua confirmação; nada foi apagado. "
                        f"Para confirmar, peça de novo começando com \"confirmo\": confirmo {original.strip()}")
-        # Ler um arquivo citado não precisa de modelo; se ele não existe, a resposta é essa, não uma listagem
-        names = _TEXT_NAME.findall(original)
-        reading = bool(names and _READ.search(original) and not _CHANGE.search(original))
-        found = [os.path.join(root, name) for name in names for root in self._allowed_roots
-                 if os.path.isfile(os.path.join(root, name))] if reading else []
-        if reading and not found and self._allowed_roots:
-            refusal = f"Não encontrei {', '.join(names)} em {self._allowed_roots[-1]}; nada foi lido."
+        elif not self._allowed_roots:
+            refusal = "Em qual pasta? Diga o caminho ou o nome dela (por exemplo: Downloads) e eu faço."
         if refusal:
             self._metrics["total_plans"] += 1
             self._metrics["failed_plans"] += 1
             # "final": é a resposta do pedido, não um limite do modelo (o app não sugere um modelo pago para isso)
             return {"steps": [], "agent": "FILE", "subagents": self._traces, "error": refusal, "final": True}
-        if found:
-            self._metrics["total_plans"] += 1
-            self._metrics["successful_plans"] += 1
-            return {"steps": [{"step": i, "action": "read_file", "params": {"path": path},
-                               "description": f"Ler {os.path.basename(path)}"} for i, path in enumerate(found, 1)],
-                    "agent": "FILE", "subagents": self._traces}
-
-        ctx = ""
-        if context:
-            ctx = "\nCONTEXTO: " + json.dumps(context)
-
-        hints = "\nEscopo autorizado: " + json.dumps(self._allowed_roots)
-        # A pasta em que a conversa está (posta pelo app, nunca pelo modelo): sem ela o "nela" do pedido chegava
-        # aqui só como uma lista de pastas liberadas.
-        target = (task.get("params") or {}).get("continue") if isinstance(task, dict) else None
-        if isinstance(target, dict) and target.get("type") == "folder" and target.get("path"):
-            hints += "\nPASTA DA CONVERSA (é a \"nela\"/\"nessa pasta\" do pedido): " + json.dumps(target["path"])
-        if paths.data["folders"]:
-            hints += "\nPASTAS RESOLVIDAS (use estes caminhos): " + ", ".join(paths.data["folders"])
-
-        result = self._call_and_validate(task_text + ctx + hints,
-                                         retry_feedback=None)
-        if result["ok"]:
-            steps = self._act_after_looking(op, result["steps"], task_text + ctx + hints, asked=original)
-            return self._wrap_steps([] if _missing_names(steps, original) else steps)
-
-        first_failure = result.get("planning_failure")
-        self.logger.warning(f"Retry com feedback: {result['reason']}")
-        result = self._call_and_validate(task_text + ctx + hints,
-                                         retry_feedback=result["reason"])
-        if result["ok"]:
-            steps = self._act_after_looking(op, result["steps"], task_text + ctx + hints, asked=original)
-            return self._wrap_steps([] if _missing_names(steps, original) else steps)
-
-        self.logger.error(f"Falhou apos 2 tentativas: {result['reason']}")
+        # Daqui em diante o modelo age um passo de cada vez, vendo cada resultado (core/work_loop), em vez de
+        # escrever às cegas a lista inteira de operações.
+        from core.work_loop import step
         self._metrics["total_plans"] += 1
-        self._metrics["failed_plans"] += 1
-        from agents.subagents import SafetyAuditor
-        return {"steps": [], "error": result["reason"], "agent": "FILE",
-                "planning_failure": first_failure if first_failure == result.get("planning_failure") else None,
-                "subagents": getattr(self, "_traces", []) + [SafetyAuditor().trace(False, result["reason"][:120])]}
+        self._metrics["successful_plans"] += 1
+        return {"steps": [step(task_text)], "agent": "FILE", "subagents": self._traces}
+
+    def plan_ahead(self, task, context=None):
+        """A lista de operações fechada antes de executar, para quem a mostra ou grava primeiro (core/headless)."""
+        plan = self.plan(task, context)
+        if [step["action"] for step in plan["steps"]] != ["work_task"]:
+            return plan
+        prompt = (self._extract_task_text(task) + ("\nCONTEXTO: " + json.dumps(context) if context else "")
+                  + "\nEscopo autorizado: " + json.dumps(self._allowed_roots))
+        result = self._call_and_validate(prompt, None)
+        if not result["ok"]:
+            result = self._call_and_validate(prompt, result["reason"])
+        steps = self._act_after_looking(_detect_operation(self._asked), result["steps"], prompt, asked=self._asked) \
+            if result["ok"] else []
+        return {**plan, "steps": steps, **({} if steps else {"error": result["reason"] or _NOT_DONE})}
 
     # ── Internos ──────────────────────────────────────────────────
 
@@ -495,6 +481,8 @@ class FileAgent(BaseAgent):
         if not error and asked and any(step["action"] == "organize_folder" for step in steps_raw) \
                 and not _sorts_whole_folder(asked):
             error = _NOT_WHOLE_FOLDER
+        if not error and asked and _detect_operation(asked) == "rename" and not _keeps_place(steps_raw):
+            error = _NOT_RENAMED
         if error:
             return {"ok": False, "reason": error}
         steps = [{**step, "step": i, "agent": "FILE"} for i, step in enumerate(steps_raw, 1)]
@@ -545,15 +533,6 @@ class FileAgent(BaseAgent):
         # segue como veio.
         return [] if only_reads or guessed else steps
 
-    def _wrap_steps(self, steps: list) -> dict:
-        if not steps:
-            self._metrics["total_plans"] += 1
-            self._metrics["failed_plans"] += 1
-            return {"steps": [], "agent": "FILE", "error": _NOT_DONE}
-        self._metrics["total_plans"] += 1
-        self._metrics["successful_plans"] += 1
-        self.logger.info(f"Plano declarativo: {len(steps)} operacoes")
-        return {"steps": steps, "agent": "FILE", "subagents": list(getattr(self, "_traces", []))}
 
 def verify_inventory_files(spec):
     """Observe only local names requested by the user, never enumerate the directory."""

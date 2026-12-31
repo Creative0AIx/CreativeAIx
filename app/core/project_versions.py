@@ -42,13 +42,14 @@ MAX_CHARS_READ = 90_000
 MAX_FILES_EDIT = 12
 
 
-def read_project(folder: str) -> dict:
-    """Arquivos de texto do projeto: {"files": {rel: conteudo}, "skipped": [rel], "truncated": bool}."""
+def read_project(folder: str, only: str = "") -> dict:
+    """Arquivos de texto do projeto: {"files": {rel: conteudo}, "skipped": [rel], "truncated": bool}.
+    only: apenas esse arquivo da pasta, sem percorrer o resto."""
     folder = os.path.realpath(folder)   # nome curto 8.3 (ex.: USUARI~1) quebrava os caminhos relativos
     files, skipped, total, truncated, hashes = {}, [], 0, False, {}
     for root, dirs, names in os.walk(folder):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
-        for name in sorted(names):
+        dirs[:] = [] if only else sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        for name in [n for n in names if n.casefold() == only.casefold()] if only else sorted(names):
             path = os.path.join(root, name)
             if os.path.commonpath([os.path.realpath(folder), os.path.realpath(path)]) != os.path.realpath(folder):
                 skipped.append(os.path.relpath(path, folder))

@@ -4,10 +4,9 @@ import { getAgentPresentation } from "../../lib/agents";
 import {
   colorFilterId,
   getAgentColorPreset,
-  isLightColor,
+  mascotTint,
   useAgentCustomization,
   type AgentColorId,
-  type AgentFormId,
   type AgentMotionId,
 } from "../../lib/agentCustomization";
 import { registerLiveAvatar } from "../../lib/agentGaze";
@@ -51,48 +50,11 @@ export interface AgentAvatarProps {
   frameless?: boolean;
   /** Sobrescritas de pré-visualização ao vivo (usadas na personalização) */
   colorOverride?: AgentColorId;
-  formOverride?: AgentFormId;
   motionOverride?: AgentMotionId;
   artOverride?: string;
   /** Um instante de comemoração, quando o trabalho do agente termina. */
   celebrate?: boolean;
   className?: string;
-}
-
-/** A esfera simples, para quem não quer o mascote 3D. */
-export function SphereSvg({ hex, uid }: { hex: string; uid: string }) {
-  const gradId = `cx-sphere-grad-${uid.replace(/[^\w-]/g, "")}`;          // a cor própria traz "#", que quebraria url()
-  const eye = isLightColor(hex) ? "#1b2337" : "#ffffff";
-  return (
-    <svg
-      viewBox="0 0 100 100"
-      width="100%"
-      height="100%"
-      aria-hidden="true"
-      className="cx-agent-grok-svg"
-    >
-      <defs>
-        <radialGradient id={gradId} cx="34%" cy="26%" r="72%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.32" />
-          <stop offset="38%" stopColor={hex} stopOpacity="0.06" />
-          <stop offset="100%" stopColor="#000000" stopOpacity="0.24" />
-        </radialGradient>
-      </defs>
-      {/* Sombra de contato suave */}
-      <ellipse cx="50" cy="89" rx="26" ry="4.5" fill="rgba(0,0,0,0.22)" />
-      <g className="cx-agent-grok-body">
-        <circle cx="50" cy="49" r="35" fill={hex} />
-        <circle cx="50" cy="49" r="35" fill={`url(#${gradId})`} />
-      </g>
-      {/* Dois olhos em pílula inclinados: acompanham o cursor e piscam */}
-      <g className="cx-agent-grok-eyes">
-        <g transform="rotate(14 54 57)">
-          <rect x="38" y="48" width="8.5" height="17.5" rx="4.25" fill={eye} />
-          <rect x="55" y="48" width="8.5" height="17.5" rx="4.25" fill={eye} />
-        </g>
-      </g>
-    </svg>
-  );
 }
 
 export const AgentAvatar = memo(function AgentAvatar({
@@ -104,7 +66,6 @@ export const AgentAvatar = memo(function AgentAvatar({
   interactive = false,
   frameless = false,
   colorOverride,
-  formOverride,
   motionOverride,
   artOverride,
   celebrate = false,
@@ -116,11 +77,10 @@ export const AgentAvatar = memo(function AgentAvatar({
   const color = colorOverride ?? saved.color;
   // Só o desenho muda: nome e papel continuam os do agente
   const art = artOverride ?? saved.art;
-  const form = formOverride ?? saved.form;
   const modular = isModular(art);
   // Personagem 3D: o do próprio agente, o escolhido ou o montado peça por peça
-  const character = srcOverride === undefined && form === "companion" ? characterFor(art, info.id) : null;
-  // "CLASSICO" e formas simples continuam com a escultura em camadas do agente
+  const character = srcOverride === undefined ? characterFor(art, info.id) : null;
+  // "CLASSICO" continua com a escultura em camadas do agente
   const render = modular || art === "CLASSICO" ? null : mascotRender(art);
   const look = render
     ? { ...info, asset: render.asset, thumb: render.thumb, rig: null, optical: { scale: 1.04, offsetX: 0, offsetY: 0 } }
@@ -148,16 +108,13 @@ export const AgentAvatar = memo(function AgentAvatar({
     !character &&
     !modular &&
     srcOverride === undefined &&
-    form === "companion" &&
     Boolean(look.rig) &&
     failedSrc === null &&
     (px > 64 || interactive || colorPreset.matrix !== null);
 
-  const useSphere = srcOverride === undefined && form === "orb";
-
   // Registra rastreamento de olhar / piscada em avatares >= 36px (evita custo em listas densas de 24px).
   // O mascote 3D se registra sozinho, no próprio canvas.
-  const enableLiveGaze = (useLayered3D || useSphere) && px >= 36 && motion !== "still";
+  const enableLiveGaze = useLayered3D && px >= 36 && motion !== "still";
 
   useEffect(() => {
     const el = rootRef.current;
@@ -209,17 +166,16 @@ export const AgentAvatar = memo(function AgentAvatar({
       )}
       style={frameStyle}
       aria-hidden={decorative ? "true" : undefined}
-      role={!decorative && (!showImage || useSphere || character) ? "img" : undefined}
-      aria-label={!decorative && (!showImage || useSphere || character) ? accessibleLabel : undefined}
+      role={!decorative && (!showImage || character) ? "img" : undefined}
+      aria-label={!decorative && (!showImage || character) ? accessibleLabel : undefined}
       data-mascot={character ? "3d" : undefined}
       data-character={character ? (modular ? "montado" : characterId(art || info.id)) : undefined}
       data-agent={info.id}
       data-color={color}
-      data-form={form}
       data-motion-mode={motion}
-      data-reacting={reacting ? "true" : undefined}
+      data-reacting={reacting || celebrate ? "true" : undefined}
     >
-      {filterId && colorPreset.matrix && !useSphere && !character && (
+      {filterId && colorPreset.matrix && !character && (
         <svg
           width="0"
           height="0"
@@ -238,7 +194,7 @@ export const AgentAvatar = memo(function AgentAvatar({
         <span className="cx-agent-avatar__rig cx-agent-avatar__rig--3d">
           <Mascot3D
             spec={character}
-            tint={color === "auto" ? (character.body === "cor" ? colorPreset.hex : null) : colorPreset.hex}
+            tint={mascotTint(character, color)}
             px={px}
             motion={motion}
             live={px >= 36 && motion !== "still"}
@@ -250,10 +206,6 @@ export const AgentAvatar = memo(function AgentAvatar({
                 className="cx-agent-avatar__canvas" />
             )}
           />
-        </span>
-      ) : useSphere ? (
-        <span className="cx-agent-avatar__rig" style={imgStyle}>
-          <SphereSvg hex={colorPreset.hex} uid={`${info.id}-${color}-${px}`} />
         </span>
       ) : useLayered3D && look.rig ? (
         <span className="cx-agent-avatar__rig" style={imgStyle}>

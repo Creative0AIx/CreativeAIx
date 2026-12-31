@@ -41,6 +41,34 @@ _BLOCK = {'anyOf': [
 DOCUMENT_SCHEMA = _object({'name': _TEXT, 'title': _TEXT, 'subtitle': _TEXT, 'author': _TEXT, 'header': _TEXT,
                            'footer': _TEXT, 'toc': {'type': 'boolean'}, 'blocks': {'type': 'array', 'items': _BLOCK},
                            'references': _TEXTS})
+
+
+def _bounded(schema, size=1500):
+    """O mesmo esquema com teto por texto. O modelo pequeno começava a pensar em voz alta dentro de uma célula e repetia
+    a frase até o limite da resposta (dois minutos perdidos). Só no modelo local: a API recusa maxLength."""
+    if isinstance(schema, list):
+        return [_bounded(item, size) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    if schema.get('type') == 'string' and 'enum' not in schema:
+        return {**schema, 'maxLength': size}
+    out = {key: _bounded(value, 160 if key in ('rows', 'header', 'name', 'title') else size)
+           for key, value in schema.items()}
+    if 'rows' in out:
+        # Obrigado a abrir aspas onde ia escrever 370, o modelo saía do trilho ("], // 370"); _plain_cells volta a texto
+        cells = out['rows']['items']
+        cells['items'] = {'anyOf': [cells['items'], {'type': 'number'}]}
+    return out
+
+
+def _plain_cells(manifest) -> None:
+    """Números das células viram texto, como o documento guarda (vírgula decimal, sem ".0")."""
+    from core.tables import shown
+    for block in manifest.get('blocks') or []:
+        if block.get('type') == 'table':
+            block['rows'] = [[shown(c) if type(c) in (int, float) else c for c in row] for row in block['rows']]
+
+
 DOCUMENT = '''Produza o conteúdo final de um documento profissional, usando somente dados disponíveis no pedido e no CONTEXTO.
 JSON: name (ASCII curto), title, subtitle, author, header, footer (vazios quando não houver), toc (true para documentos
 com 3+ seções), blocks e references. Blocos: heading (level 1-3, text), paragraph (text), list (items, ordered), table (header, rows,
@@ -260,6 +288,9 @@ def plan_artifact(agent, task, context=None, *, lab=None):
     if original.strip() and original.strip() != task_text.strip():
         request += ('\nPEDIDO COMPLETO DA PESSOA (use os dados e requisitos daqui; entregue só a parte do PEDIDO): '
                     + original.strip()[:12000])
+    if lab is None:
+        from core.tables import context_for
+        request += context_for(original or task_text, code=action == 'create_project')
     slides = _SLIDES.search(request) if 'pptx' in formats_of(document_format) else None
     if slides:
         total = max(2, int(slides[1]))
@@ -277,6 +308,8 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             return {'agent': kind, 'attempts': 0, 'attempt_errors': [],
                     'steps': [{'step': 1, 'agent': kind, 'action': action, 'params': {'manifest': manifest},
                                'description': 'Criar e conferir ' + manifest['name']}]}
+    if local and action == 'create_document':
+        schema = _bounded(schema)
     # Planilha local é curta; o teto geral das respostas locais está no provedor (OllamaProvider.MAX_OUTPUT)
     limit = lab['max_tokens'] if lab is not None else 16000
     if local and action == 'create_workbook':
@@ -308,6 +341,7 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             # só a forma do nome do arquivo ("Apresentação Reciclagem"): o modelo pequeno errava as duas tentativas
             _named({'manifest': manifest})
             if local and action == 'create_document':
+                _plain_cells(manifest)
                 _drop_invented_sources(manifest, request + json.dumps(context or {}, ensure_ascii=False))
                 if slides:
                     _fit_slides(manifest, total, retry=attempt == 0)

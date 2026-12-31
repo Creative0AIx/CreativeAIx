@@ -67,7 +67,7 @@ _FALSE_INCAPACITY = re.compile(
     r"|(?:I\s+(?:don't|do\s+not|cannot|can't)\s+(?:have\s+)?access\s+(?:to\s+)?(?:your\s+)?(?:files|computer|file\s*system))",
     re.I)
 LOCAL_READS = frozenset({"listar_pasta", "ler_arquivo", "ver_imagem", "buscar_arquivos", "buscar_no_cerebro",
-                         "ler_nota_do_cerebro", "ler_do_diario", "tarefas_recentes", "info_do_computador", RECALL})
+                         "ler_nota_do_cerebro", "ler_do_diario", "tarefas_recentes", "info_do_computador", "somar_tabela", RECALL})
 # Diário: ver é na tela, sem enviar nada (DIARY); entender o texto pede a permissão da pessoa (DIARY_READ)
 DIARY = "consultar_diario"
 DIARY_READ = "ler_do_diario"
@@ -134,6 +134,12 @@ TOOLS = [
      "input_schema": {"type": "object", "additionalProperties": False, "properties": {
          "consulta": {"type": "string"}, "url": {"type": "string"},
          "secao": {"type": "integer", "minimum": 1, "maximum": 40}}}},
+    {"name": "calcular", "description": "Faz uma conta com exatidão. Use SEMPRE que a resposta depender de número "
+                                        "calculado (juros, desconto, porcentagem, média, conversão): escreva a "
+                                        "expressão inteira e responda com o resultado, sem calcular de cabeça.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["expressao"], "properties": {
+         "expressao": {"type": "string", "description": "números com ponto decimal, + - * / ** e parênteses. "
+                                                        "Ex.: 5% de juros compostos por 3 meses sobre 200: 200*(1+0.05)**3"}}}},
     {"name": "listar_pasta", "eager_input_streaming": True,
      "description": "Lista arquivos e subpastas de uma pasta do computador (com tamanhos). Só leitura. "
                     "Use profundidade 2 ou 3 para ver a estrutura de um projeto de uma vez.",
@@ -151,6 +157,14 @@ TOOLS = [
          "max_paginas": {"type": "integer", "minimum": 1, "maximum": 12},
          "slide_inicial": {"type": "integer", "minimum": 1, "description": "Somente PPTX; primeiro slide da janela"},
          "max_slides": {"type": "integer", "minimum": 1, "maximum": 12}}}},
+    {"name": "somar_tabela", "description": "Soma, média, contagem, maior ou menor valor de uma coluna de um .csv ou .xlsx, "
+                                            "no total ou por grupo. Use para QUALQUER total, média ou ranking sobre uma "
+                                            "planilha, em vez de somar linhas lidas. Só leitura.",
+     "input_schema": {"type": "object", "additionalProperties": False, "required": ["caminho", "coluna"], "properties": {
+         "caminho": {"type": "string", "description": "caminho completo da planilha"},
+         "coluna": {"type": "string", "description": "nome da coluna com os números"},
+         "agrupar_por": {"type": "string", "description": "coluna do grupo, ou mes para agrupar pela data"},
+         "conta": {"type": "string", "enum": ["soma", "media", "contagem", "maior", "menor"]}}}},
     {"name": "ver_imagem", "eager_input_streaming": True,
      "description": "Mostra a você uma imagem do computador (PNG, JPG, GIF ou WebP, até 3,7 MB), por exemplo um "
                     "anexo ou captura, para descrever, ler texto, comparar ou analisar. Só leitura.",
@@ -388,7 +402,7 @@ def app_context(session=None, now: Optional[float] = None, model: str = "", effo
 
 # Ferramenta da conversa -> ferramenta do agente do Lab que ela exige ("" = todo agente tem)
 TOOL_NEEDS = {"ler_pagina_web": "WEB", "pesquisar_na_web": "WEB", "web_search": "WEB", "listar_pasta": "FILE",
-              "ler_arquivo": "FILE", "buscar_arquivos": "FILE", "ver_imagem": "FILE",
+              "ler_arquivo": "FILE", "somar_tabela": "FILE", "buscar_arquivos": "FILE", "ver_imagem": "FILE",
               "buscar_no_cerebro": "BRAIN", "ler_nota_do_cerebro": "BRAIN",
               DIARY_READ: "BRAIN", DIARY: "BRAIN", DIARY_WRITE: "BRAIN"}
 # Só a conversa comum: o histórico de tarefas de outros agentes e os servidores MCP da pessoa
@@ -615,12 +629,25 @@ class ChatAgent:
             if session is not None:
                 remember_sources(session, result["web_sources"])
             return result["say"]
+        if name == "calcular":
+            from core import calc
+            try:
+                return f"{args['expressao']} = {calc.compute(args['expressao'])}"
+            except ValueError as exc:
+                raise ToolError(str(exc)) from None
         if name == "listar_pasta":
             return chat_tools.list_folder(scope, args["caminho"], args.get("profundidade", 1))
         if name == "ler_arquivo":
             return chat_tools.read_text(scope, args["caminho"], args.get("linha_inicial", 1), args.get("max_linhas", 400),
                 page_start=args.get('pagina_inicial'), max_pages=args.get('max_paginas'),
                 slide_start=args.get('slide_inicial'), max_slides=args.get('max_slides'))
+        if name == "somar_tabela":
+            from core import tables
+            path, how = str(scope.check(args["caminho"], want="file")), tables.how_of(args.get("conta"))
+            try:
+                return tables.describe(path, tables.summarize(path, args["coluna"], args.get("agrupar_por", ""), how), how)
+            except ValueError as exc:
+                raise ToolError(str(exc)) from None
         if name == "ver_imagem":
             return chat_tools.read_image(scope, args["caminho"])
         if name == "info_do_computador":
@@ -669,6 +696,7 @@ class ChatAgent:
         return {
             "listar_pasta": f"Listando a pasta {where('caminho')}",
             "ler_arquivo": f"Lendo {where('caminho')}",
+            "somar_tabela": f"Fazendo a conta em {where('caminho')}",
             "ver_imagem": f"Olhando a imagem {where('caminho')}",
             "buscar_arquivos": f"Procurando {a.get('texto') or a.get('nome') or 'arquivos'} em {where('pasta')}",
             "buscar_no_cerebro": f"Consultando o Cérebro: {a.get('consulta', '')}",
@@ -677,6 +705,7 @@ class ChatAgent:
             DIARY_READ: f"Lendo no Diário: {a.get('assunto', '') or 'a entrada mais recente'}",
             DIARY_WRITE: f"Anotando no Diário: {a.get('titulo', '')}",
             "tarefas_recentes": "Consultando as tarefas recentes",
+            "calcular": f"Calculando {a.get('expressao', '')}",
             "info_do_computador": "Conferindo disco, memória e bateria",
             "ler_pagina_web": f"Lendo página e imagens: {a.get('url', '')}",
             "pesquisar_na_web": "Pesquisando e lendo páginas de origem",
@@ -845,7 +874,7 @@ class ChatAgent:
                     tools = [t for t in tools if t.get("name") != DIARY]
                 if not scope.roots:
                     tools = [t for t in tools if t.get("name") not in
-                             {"listar_pasta", "buscar_arquivos", "ler_arquivo", "ver_imagem", OPEN}]
+                             {"listar_pasta", "buscar_arquivos", "ler_arquivo", "ver_imagem", "somar_tabela", OPEN}]
                 if local:       # o modelo pequeno troca de ferramenta: gravar e abrir não ficam na mão dele
                     tools = [t for t in tools if t.get("name") != OPEN
                              and (t.get("name") != DIARY_WRITE or _ASKS_NOTE.search(said))]

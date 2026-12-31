@@ -2,6 +2,8 @@
 // Cada escolha vira um pedaço do texto "mod:..." guardado no perfil do agente ou na personalização;
 // o desenho é 3D de verdade, gerado por código em lib/m3d (o SVG fica só para máquinas sem WebGL2).
 
+import type { AgentColorId } from "./agentCustomization";
+
 export const MASCOT_RENDERS = [
   { id: "PROGRAMADOR", label: "Programador", file: "Codigo" },
   { id: "SURFISTA", label: "Surfista", file: "Surfista" },
@@ -19,35 +21,45 @@ export function mascotRender(id: string) {
 type Option = readonly [id: string, label: string];
 
 export const MASCOT_PARTS = [
-  { key: "body", label: "Corpo", options: [["prata", "Prata"], ["cor", "Cor do agente"], ["ouro", "Ouro"], ["fosco", "Fosco"],
-    ["holografico", "Holográfico"], ["galaxia", "Galáxia"]] },
-  { key: "eyes", label: "Olhos", options: [["azul", "Azuis"], ["verde", "Verdes"], ["castanho", "Castanhos"], ["cinza", "Cinza"]] },
+  { key: "body", label: "Acabamento", options: [["prata", "Metal"], ["cor", "Cor do agente"], ["ouro", "Ouro"], ["fosco", "Fosco"],
+    ["holografico", "Holográfico"], ["galaxia", "Galáxia"], ["vinil", "Vinil"], ["listras", "Listras 70"], ["xadrez", "Xadrez"],
+    ["tiedye", "Tie-dye"]] },
+  { key: "eyes", label: "Olhos", options: [["azul", "Azuis"], ["verde", "Verdes"], ["castanho", "Castanhos"], ["cinza", "Cinza"],
+    ["pilula", "Pílula"], ["ponto", "Ponto"], ["risonho", "Risonho"], ["maresia", "Maresia"], ["bravo", "Bravo"]] },
   { key: "glasses", label: "Óculos", options: [["nenhum", "Sem óculos"], ["quadrado", "Quadrado"], ["fino", "Fino"], ["redondo", "Redondo"],
-    ["esportivo", "Esportivo"], ["pixel", "Pixel"], ["monoculo", "Monóculo"], ["estrela", "Estrela"], ["coracao", "Coração"]] },
+    ["esportivo", "Esportivo"], ["pixel", "Pixel"], ["monoculo", "Monóculo"], ["estrela", "Estrela"], ["coracao", "Coração"],
+    ["retro", "Retrô"], ["oval", "Oval"]] },
   { key: "frame", label: "Cor dos óculos", options: [["preto", "Preta"], ["ouro", "Dourada"], ["vermelho", "Vermelha"],
-    ["azul", "Azul"], ["branco", "Branca"]] },
+    ["azul", "Azul"], ["branco", "Branca"], ["tartaruga", "Tartaruga"], ["lima", "Lima"]] },
   { key: "hat", label: "Na cabeça", options: [["nenhum", "Nada"], ["fedora", "Fedora"], ["bone", "Boné"], ["viseira", "Viseira"],
     ["gorro", "Gorro"], ["fones", "Fones"], ["topete", "Topete"], ["cowboy", "Cowboy"], ["mago", "Mago"], ["coroa", "Coroa"],
-    ["astronauta", "Astronauta"], ["antena", "Antena"], ["boina", "Boina"], ["formatura", "Formatura"], ["flores", "Flores"]] },
+    ["astronauta", "Astronauta"], ["antena", "Antena"], ["boina", "Boina"], ["formatura", "Formatura"], ["flores", "Flores"],
+    ["bucket", "Bucket"], ["virado", "Boné virado"], ["touca", "Touca curta"], ["bandana", "Bandana"], ["hibisco", "Hibisco"],
+    ["palmeira", "Coqueiro"]] },
   { key: "hatColor", label: "Cor do chapéu ou cabelo", options: [["marrom", "Marrom"], ["preto", "Preto"], ["azul", "Azul"],
-    ["verde", "Verde"], ["vermelho", "Vermelho"], ["roxo", "Roxo"]] },
+    ["verde", "Verde"], ["vermelho", "Vermelho"], ["roxo", "Roxo"], ["creme", "Creme"], ["laranja", "Laranja"], ["rosa", "Rosa"],
+    ["ceu", "Céu"], ["lima", "Lima"]] },
   { key: "brows", label: "Sobrancelha", options: [["nenhuma", "Sem"], ["retas", "Retas"], ["arqueadas", "Arqueadas"],
     ["franzidas", "Franzidas"], ["levantadas", "Levantadas"]] },
   { key: "mouth", label: "Boca", options: [["sorriso", "Sorriso"], ["canto", "De canto"], ["neutra", "Séria"],
-    ["aberta", "Rindo"], ["surpresa", "Surpresa"]] },
+    ["aberta", "Rindo"], ["surpresa", "Surpresa"], ["nenhuma", "Sem boca"]] },
   { key: "outfit", label: "Roupa", options: [["nenhum", "Sem"], ["gravata", "Gravata"], ["borboleta", "Borboleta"],
-    ["cachecol", "Cachecol"], ["moletom", "Moletom"], ["terno", "Terno"], ["capa", "Capa"], ["medalha", "Medalha"]] },
+    ["cachecol", "Cachecol"], ["moletom", "Moletom"], ["terno", "Terno"], ["capa", "Capa"], ["medalha", "Medalha"],
+    ["corrente", "Corrente"], ["conchas", "Conchas"], ["havaiano", "Havaiano"], ["pochete", "Pochete"]] },
   { key: "accessory", label: "Acessório", options: [["nenhum", "Nenhum"], ["lapis", "Lápis"], ["livro", "Livro"],
     ["prancha", "Prancha"], ["skate", "Skate"], ["cafe", "Café"], ["lupa", "Lupa"], ["notebook", "Notebook"],
     ["foguete", "Foguete"], ["balao", "Balão"], ["grafico", "Gráfico"], ["tablet", "Tablet"], ["paleta", "Paleta"],
-    ["lampada", "Ideia"], ["violao", "Violão"]] },
+    ["lampada", "Ideia"], ["violao", "Violão"], ["radio", "Boombox"], ["fita", "Fita K7"], ["spray", "Spray"], ["coco", "Coco"]] },
   { key: "lens", label: "Lentes", options: [["clara", "Transparentes"], ["fume", "Escuras"], ["azul", "Azuladas"],
     ["vermelha", "Vermelhas espelhadas"], ["espelhada", "Espelhadas"]] },
   // peças novas entram no fim: o texto salvo é lido por posição
   { key: "face", label: "Traço do rosto", options: [["nenhum", "Nenhum"], ["bochechas", "Bochechas"], ["sardas", "Sardas"],
-    ["cilios", "Cílios"], ["bigode", "Bigode"]] },
+    ["cilios", "Cílios"], ["bigode", "Bigode"], ["zinco", "Zinco"], ["curativo", "Curativo"]] },
   { key: "pet", label: "Companhia", options: [["nenhum", "Nenhuma"], ["drone", "Drone"], ["gatinho", "Gatinho"],
     ["passarinho", "Passarinho"], ["orbita", "Órbita"]] },
+  // "classico" é a cabeça redonda dos mascotes salvos antes das silhuetas: continua sendo lida, mas não é mais oferecida
+  { key: "shape", label: "Silhueta", options: [["classico", "Redondo"], ["seixo", "Seixo"], ["gota", "Gota"], ["onda", "Onda"],
+    ["parafina", "Parafina"], ["hibisco", "Hibisco"], ["sol", "Sol"], ["longboard", "Longboard"]] },
 ] as const satisfies ReadonlyArray<{ key: string; label: string; options: readonly Option[] }>;
 
 export type MascotPartKey = (typeof MASCOT_PARTS)[number]["key"];
@@ -56,7 +68,7 @@ export type MascotSpec = Record<MascotPartKey, string>;
 export const DEFAULT_MASCOT: Readonly<MascotSpec> = {
   body: "prata", eyes: "azul", glasses: "quadrado", frame: "preto", hat: "nenhum",
   hatColor: "marrom", brows: "retas", mouth: "sorriso", outfit: "nenhum", accessory: "nenhum", lens: "clara",
-  face: "nenhum", pet: "nenhum",
+  face: "nenhum", pet: "nenhum", shape: "classico",
 };
 
 const make = (patch: Partial<MascotSpec>): MascotSpec => ({ ...DEFAULT_MASCOT, ...patch });
@@ -92,28 +104,38 @@ export function fallbackRender(art: string, agentId: string) {
   return render ? mascotRender(render) : null;
 }
 
-/** Pontos de partida do editor: os personagens do app e outros tipos. */
-export const MASCOT_PRESETS: ReadonlyArray<{ id: string; label: string; spec: MascotSpec }> = [
-  { id: "maestro", label: "Maestro", spec: CHARACTERS.MAESTRO },
-  { id: "programador", label: "Programador", spec: CHARACTERS.CODE },
-  { id: "surfista", label: "Surfista", spec: CHARACTERS.WEB },
-  { id: "leitor", label: "Leitor", spec: CHARACTERS.FILE },
-  { id: "detetive", label: "Detetive", spec: CHARACTERS.DETETIVE },
-  { id: "skatista", label: "Skatista", spec: make({ eyes: "castanho", glasses: "nenhum", hat: "bone", hatColor: "vermelho", mouth: "aberta", outfit: "moletom", accessory: "skate" }) },
-  { id: "executivo", label: "Executivo", spec: make({ frame: "ouro", brows: "arqueadas", outfit: "terno", accessory: "cafe" }) },
-  { id: "mago", label: "Mago", spec: make({ body: "cor", glasses: "redondo", frame: "ouro", hat: "mago", hatColor: "roxo", brows: "levantadas", accessory: "foguete" }) },
-  { id: "festivo", label: "Festivo", spec: make({ glasses: "pixel", hat: "coroa", mouth: "aberta", outfit: "borboleta", accessory: "balao", lens: "fume" }) },
-  { id: "astronauta", label: "Astronauta", spec: make({ glasses: "nenhum", hat: "astronauta", mouth: "aberta", face: "bochechas", pet: "drone" }) },
-  { id: "holo", label: "Holo", spec: make({ body: "holografico", glasses: "esportivo", frame: "branco", hat: "antena", hatColor: "azul", lens: "espelhada", pet: "orbita" }) },
-  { id: "estelar", label: "Estelar", spec: make({ body: "galaxia", glasses: "estrela", frame: "ouro", hat: "mago", hatColor: "azul", brows: "nenhuma" }) },
-  { id: "artista", label: "Artista", spec: make({ eyes: "castanho", glasses: "redondo", frame: "ouro", hat: "boina", hatColor: "vermelho", face: "bigode", accessory: "paleta", outfit: "cachecol" }) },
-  { id: "jardim", label: "Jardim", spec: make({ eyes: "verde", glasses: "nenhum", hat: "flores", brows: "nenhuma", face: "cilios", pet: "gatinho" }) },
-  { id: "formando", label: "Formando", spec: make({ glasses: "fino", hat: "formatura", hatColor: "preto", outfit: "medalha", face: "sardas", pet: "passarinho" }) },
-];
+const toy = (patch: Partial<MascotSpec>): MascotSpec =>
+  make({ body: "vinil", eyes: "pilula", glasses: "nenhum", brows: "nenhuma", mouth: "nenhuma", ...patch });
+
+/** Sorteia um mascote montado: toda silhueta e estampa pode sair, e os enfeites aparecem só às vezes. */
+export function randomMascot(random: () => number = Math.random): { spec: MascotSpec; color: AgentColorId } {
+  const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+  const maybe = (chance: number, list: readonly string[], without = "nenhum") => (random() < chance ? pick(list) : without);
+  const hat = maybe(0.65, ["bucket", "virado", "touca", "bandana", "hibisco", "palmeira", "fones", "bone", "viseira"]);
+  return {
+    color: pick(["cobalt", "orange", "emerald", "pink", "amber", "violet", "crimson", "teal", "sky", "coral", "indigo", "mint"]),
+    spec: toy({
+      shape: pick(["seixo", "gota", "onda", "parafina", "hibisco", "sol", "longboard"]),
+      body: pick(["vinil", "vinil", "vinil", "listras", "xadrez", "tiedye"]),
+      eyes: pick(["pilula", "pilula", "ponto", "risonho", "maresia", "bravo"]),
+      mouth: maybe(0.4, ["sorriso", "canto"], "nenhuma"),
+      hat, hatColor: hat === "palmeira" ? "verde" : pick(["creme", "laranja", "rosa", "ceu", "lima", "preto", "azul"]),
+      glasses: maybe(0.3, ["retro", "oval", "redondo", "esportivo"]),
+      frame: pick(["preto", "tartaruga", "branco", "lima"]), lens: pick(["fume", "vermelha", "azul", "espelhada"]),
+      face: maybe(0.25, ["zinco", "curativo", "bochechas", "sardas"]),
+      outfit: maybe(0.35, ["corrente", "conchas", "havaiano", "pochete"]),
+      accessory: maybe(0.4, ["prancha", "skate", "radio", "fita", "spray", "coco", "violao", "cafe"]),
+    }),
+  };
+}
+
+/** O mais simples, sem nenhum acessório. Quem usava a esfera ou uma das silhuetas antigas fica com ele, na mesma
+ *  cor (o mesmo texto está em app/core/agent_profiles.py). */
+export const PLAIN_MASCOT = "mod:vinil.pilula.nenhum.preto.nenhum.marrom.nenhuma.nenhuma.nenhum.nenhum.clara.nenhum.nenhum.seixo";
 
 const PREFIX = "mod:";
 /** Mesmo formato que o núcleo aceita (app/core/agent_profiles.py). */
-export const MODULAR_PATTERN = /^mod:[a-z]{2,12}(\.[a-z]{2,12}){9,12}$/;   // 10 ou 11 peças (antigos) ou 13
+export const MODULAR_PATTERN = /^mod:[a-z]{2,12}(\.[a-z]{2,12}){9,13}$/;   // 10, 11 ou 13 peças (antigos) ou 14
 
 export function isModular(art: string): boolean {
   return MODULAR_PATTERN.test(art);

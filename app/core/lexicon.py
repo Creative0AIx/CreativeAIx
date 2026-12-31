@@ -89,6 +89,9 @@ def _parse_tables(text: str, note: str) -> list[Entry]:
     return out
 
 
+_WRITTEN_PATH = re.compile(r"\b[A-Za-z]:[\\/]\S*(?:[ \t]+\S*[\\/]\S*)*")
+
+
 class Lexicon:
     def __init__(self, vault: Optional[Path] = None):
         self._store = None
@@ -134,8 +137,9 @@ class Lexicon:
         return _word(variant).search(text_n) is not None
 
     def apps_in(self, text: str) -> list[tuple[str, str]]:
-        """Apps/sites citados na fala (o mais longo vence: 'google maps' antes de 'google')."""
-        t = norm(text)
+        """Apps/sites citados na fala (o mais longo vence: 'google maps' antes de 'google'). O nome de um app dentro
+        de um caminho escrito ("C:/projetos/discord/a.txt") é nome de pasta, não citação do app."""
+        t = norm(_WRITTEN_PATH.sub(" ", text or ""))
         found, spans = [], []
         cands = [(v, e) for e in self.table(APPS) for v in e.variants]
         for v, e in sorted(cands, key=lambda x: -len(x[0])):

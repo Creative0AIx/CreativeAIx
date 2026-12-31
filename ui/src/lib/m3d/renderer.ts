@@ -23,6 +23,7 @@ const NO_SHADOW = compose({ at: [10, 10, 10], scale: 0 });
 const SHADOW_SIZE = 1024;
 const KINDS: Record<NonNullable<Material["kind"]>, number> = { skin: 1, lens: 2, felt: 3, shadow: 4, map: 5, hair: 6, screen: 7,
   acrylic: 8, glass: 9 };
+const FINISHES: Record<NonNullable<Material["finish"]>, number> = { holo: 1, galaxy: 2, vinyl: 3, stripes: 4, checker: 5, tiedye: 6 };
 const linear = (c: Vec3): [number, number, number] => [c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2];
 
 interface Buffers {
@@ -225,6 +226,9 @@ export class MascotRenderer {
     gl.uniform1i(this.uniform("uBrows"), scene.face.brows);
     gl.uniform1i(this.uniform("uMouth"), scene.face.mouth);
     gl.uniform1i(this.uniform("uTrait"), scene.face.trait);
+    gl.uniform1i(this.uniform("uEyes"), scene.face.eyes);
+    gl.uniform3fv(this.uniform("uInk"), scene.face.ink as unknown as number[]);
+    gl.uniform1f(this.uniform("uEyeX"), scene.face.eyeX);
     gl.uniform1f(this.uniform("uOpen"), state.open);
     gl.uniform1f(this.uniform("uSmile"), state.smile);
     gl.uniform1f(this.uniform("uTilt"), scene.lidTilt);
@@ -240,7 +244,8 @@ export class MascotRenderer {
       gl.uniform1f(this.uniform("uOpacity"), m.opacity ?? 1);
       gl.uniform1f(this.uniform("uGlow"), m.glow ?? 0);
       gl.uniform1i(this.uniform("uKind"), m.kind ? KINDS[m.kind] : 0);
-      gl.uniform1i(this.uniform("uFinish"), m.finish === "holo" ? 1 : m.finish === "galaxy" ? 2 : 0);
+      gl.uniform1i(this.uniform("uFinish"), m.finish ? FINISHES[m.finish] : 0);
+      if (m.second) gl.uniform3fv(this.uniform("uSecond"), m.second as unknown as number[]);
       if (m.map) gl.bindTexture(gl.TEXTURE_2D, this.texture(m.map));
       gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
     };

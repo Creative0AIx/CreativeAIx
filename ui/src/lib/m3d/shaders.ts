@@ -34,7 +34,11 @@ uniform vec3 uColor, uCamera, uIris;
 uniform float uMetal, uRough, uOpacity, uGlow, uOpen, uSmile, uTilt;
 uniform vec2 uGaze;
 uniform int uKind;            // 0 comum, 1 pele (com rosto), 2 lente, 3 feltro, 4 sombra, 5 textura, 6 cabelo, 7 tela, 8 acrílico, 9 vidro
-uniform int uBrows, uMouth, uTrait, uFinish;   // traço: 1 bochechas, 2 sardas, 3 cílios; acabamento: 1 holográfico, 2 galáxia
+uniform int uBrows, uMouth, uTrait, uFinish;   // traço: 1 bochechas, 2 sardas, 3 cílios, 4 zinco, 5 curativo
+                              // acabamento: 1 holográfico, 2 galáxia, 3 vinil, 4 listras, 5 xadrez, 6 tie-dye
+uniform int uEyes;            // 0 realistas; simples: 1 pílula, 2 ponto, 3 risonho, 4 maresia, 5 bravo
+uniform vec3 uInk, uSecond;   // cor dos olhos simples; segunda cor do vinil
+uniform float uEyeX;
 uniform sampler2D uMap;
 uniform sampler2DShadow uShadow;
 out vec4 outColor;
@@ -95,13 +99,55 @@ float shadow() {
 // distância até a curva y = f(x) limitada a [a, b]
 float band(float d, float half_, float aa) { return smoothstep(half_ + aa, half_ - aa, d); }
 
+void brow(float ox, float qy, vec3 color, float aa, inout vec3 base, inout float rough, inout float metal) {
+  float shape = sat(1.0 - pow(ox / 0.265, 2.0));
+  float lift = uBrows == 2 ? 0.052 * shape : uBrows == 3 ? ox * 0.45 - 0.022 : uBrows == 4 ? 0.058 + 0.030 * shape : 0.012;
+  float bx = clamp(ox, -0.20, 0.19);
+  float by = 0.29 + (uBrows == 3 ? bx * 0.45 - 0.022 : lift);
+  float dist = length(vec2(ox - bx, qy - by));
+  float ink = band(dist, 0.014 + 0.012 * sat(1.0 - pow(bx / 0.2, 2.0)), aa);
+  base = mix(base, color, ink);
+  metal *= 1.0 - ink;
+  rough = mix(rough, 0.5, ink);
+}
+
+/** Olho simples: quanto do ponto está pintado. ox é positivo para fora do rosto. */
+float simpleEye(vec2 q, float ox, float aa) {
+  float open = clamp(uOpen, 0.0, 1.1);
+  float ax = clamp(q.x, -0.088, 0.088);
+  float arc = band(length(vec2(q.x - ax, q.y - 0.050 + 7.5 * ax * ax)), 0.030, aa);         // "^"
+  if (uEyes == 3) return arc;
+  bool dot_ = uEyes == 2;
+  float r = dot_ ? 0.076 : 0.064, tall = dot_ ? 0.076 : 0.140;
+  float ry = max(0.022, tall * open);                                // piscar achata até virar um risco
+  float round_ = min(r, ry);
+  vec2 p = vec2(q.x - q.y * 0.17, q.y);                              // levemente inclinado, como quem anda para a frente
+  vec2 d = vec2(abs(p.x) - (r - round_), abs(p.y) - (ry - round_));
+  float eye = smoothstep(aa, -aa, length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - round_);
+  if (uEyes == 4) {                                                  // pálpebra a meio, de fim de tarde
+    vec2 h = vec2(q.x / 0.100, (q.y - 0.030) / max(0.03, 0.105 * open));
+    eye = band(length(h), 1.0, aa / 0.1) * smoothstep(aa, -aa, q.y - 0.030);
+    eye = max(eye, band(length(vec2(q.x - clamp(q.x, -0.105, 0.105), q.y - 0.030)), 0.024, aa));
+  }
+  if (uEyes == 5) eye *= smoothstep(aa, -aa, q.y - 0.045 - 0.75 * ox);
+  return mix(eye, arc, smoothstep(0.35, 0.65, uSmile));
+}
+
 /** Desenha o rosto sobre a pele. Devolve a cor do olho e quanto do ponto é abertura do olho. */
 float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout vec3 emit, float aa) {
   if (p.z < 0.25) return 0.0;
   float eyeMask = 0.0;
   vec3 ink = vec3(0.006, 0.007, 0.009);
-  vec3 stroke = uFinish == 2 ? vec3(0.60, 0.56, 0.95) : ink;   // no corpo escuro, sobrancelha e boca claras
-  for (int i = 0; i < 2; i++) {
+  vec3 stroke = uEyes > 0 ? linear(uInk) : uFinish == 2 ? vec3(0.60, 0.56, 0.95) : ink;   // no corpo escuro, traço claro
+  if (uEyes > 0) {
+    for (int i = 0; i < 2; i++) {
+      float side = i == 0 ? -1.0 : 1.0;
+      vec2 q = p.xy - vec2(side * uEyeX + uGaze.x * 0.085, 0.082 + uGaze.y * 0.060);
+      eyeMask = max(eyeMask, simpleEye(q, q.x * side, aa));
+      if (uBrows > 0) brow(q.x * side, q.y - uGaze.y * 0.02 + 0.045, stroke, aa, base, rough, metal);
+    }
+    emit = uInk.r > 0.5 ? vec3(2.4) : stroke;
+  } else for (int i = 0; i < 2; i++) {
     float side = i == 0 ? -1.0 : 1.0;
     vec2 c = vec2(side * 0.362, 0.078);
     vec2 q = p.xy - c;
@@ -178,20 +224,13 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
       eyeMask = max(eyeMask, inside);
     }
 
-    if (uBrows > 0) {
-      float lift = uBrows == 2 ? 0.052 * shape : uBrows == 3 ? ox * 0.45 - 0.022 : uBrows == 4 ? 0.058 + 0.030 * shape : 0.012;
-      float bx = clamp(ox, -0.20, 0.19);
-      float by = 0.29 + (uBrows == 3 ? bx * 0.45 - 0.022 : lift);
-      float dist = length(vec2(ox - bx, q.y - by));
-      float brow = band(dist, 0.014 + 0.012 * sat(1.0 - pow(bx / 0.2, 2.0)), aa);
-      base = mix(base, stroke * 1.6, brow);
-      metal *= 1.0 - brow;
-      rough = mix(rough, 0.5, brow);
-    }
+    if (uBrows > 0) brow(ox, q.y, stroke * 1.6, aa, base, rough, metal);
   }
 
   if (uMouth > 0) {
-    vec2 m = p.xy - vec2(0.0, -0.44);
+    // no rosto simples a boca é menor e fica perto dos olhos
+    vec2 m = uEyes > 0 ? (p.xy - vec2(uGaze.x * 0.05, -0.205 + uGaze.y * 0.035)) / 0.62 : p.xy - vec2(0.0, -0.44);
+    if (uEyes > 0) aa /= 0.62;
     float groove = 0.0, lip = 0.0, hollow = 0.0;
     if (uMouth <= 3) {
       float a0 = uMouth == 2 ? -0.155 : -0.19, a1 = uMouth == 2 ? 0.205 : uMouth == 3 ? 0.14 : 0.19;
@@ -200,6 +239,7 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
       float y = uMouth == 1 ? 1.55 * x * x - 0.034 : uMouth == 2 ? 1.05 * x * x + 0.15 * x - 0.024 : -0.006 + 0.10 * x * x;
       float t = sat(1.0 - pow((x - 0.5 * (a0 + a1)) / (0.5 * (a1 - a0)), 2.0));
       float w = 0.005 + 0.012 * pow(t, 0.6);
+      if (uEyes > 0) w = 0.036;                      // traço de caneta, da mesma espessura dos olhos
       float dist = length(vec2(m.x - x, m.y - y));
       groove = band(dist, w, aa);
       lip = exp(-pow((m.y - y + w + 0.010) / 0.008, 2.0)) * smoothstep(0.03, 0.0, abs(m.x - x));
@@ -218,22 +258,28 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
       rough = mix(rough, 0.55, hollow);
     } else {
       float dist = abs(length(m + vec2(0.0, 0.01)) - 0.058);
-      groove = band(dist, 0.019, aa);
+      groove = band(dist, uEyes > 0 ? 0.030 : 0.019, aa);
       hollow = band(length(m + vec2(0.0, 0.01)), 0.050, aa);
       base = mix(base, vec3(0.020, 0.003, 0.005), hollow);
     }
-    base = mix(base, stroke, groove * 0.97);
-    metal *= 1.0 - groove;
-    base *= 1.0 + 0.50 * lip * (1.0 - groove);
+    if (uEyes > 0) {
+      eyeMask = max(eyeMask, groove);
+      aa *= 0.62;
+    } else {
+      base = mix(base, stroke, groove * 0.97);
+      metal *= 1.0 - groove;
+      base *= 1.0 + 0.50 * lip * (1.0 - groove);
+    }
   }
 
   if (uTrait == 1 || uTrait == 2) {
+    vec2 near = uEyes > 0 ? vec2(0.12, -0.12) : vec2(0.0);           // acompanham os olhos mais juntos
     for (int i = 0; i < 2; i++) {
       float side = i == 0 ? -1.0 : 1.0;
       if (uTrait == 1) {                             // bochechas coradas
-        vec2 d = (p.xy - vec2(side * 0.60, -0.26)) / vec2(0.17, 0.11);
+        vec2 d = (p.xy - vec2(side * (0.60 - near.x), -0.26 - near.y)) / vec2(0.17, 0.11);
         float blush = exp(-dot(d, d) * 1.8);
-        base = mix(base, linear(vec3(1.0, 0.40, 0.50)), blush * 0.9);
+        base = mix(base, uFinish >= 3 ? mix(linear(uSecond), vec3(1.0, 0.72, 0.74), 0.55) : linear(vec3(1.0, 0.40, 0.50)), blush * 0.9);
         metal *= 1.0 - blush * 0.75;
         rough = mix(rough, 0.62, blush);
       } else {                                       // sardas
@@ -241,21 +287,83 @@ float face(vec3 p, inout vec3 base, inout float rough, inout float metal, inout 
         for (int j = 0; j < 5; j++) {
           vec2 at = j == 0 ? vec2(0.48, -0.22) : j == 1 ? vec2(0.60, -0.20) : j == 2 ? vec2(0.55, -0.30)
                   : j == 3 ? vec2(0.67, -0.29) : vec2(0.42, -0.30);
-          spots = max(spots, band(length(p.xy - vec2(side * at.x, at.y)), j > 2 ? 0.017 : 0.022, aa));
+          spots = max(spots, band(length(p.xy - vec2(side * (at.x - near.x), at.y - near.y)), j > 2 ? 0.017 : 0.022, aa));
         }
         base = mix(base, linear(vec3(0.42, 0.20, 0.10)), spots * 0.9);
         metal *= 1.0 - spots;
       }
     }
   }
+  if (uTrait == 4) {                                 // zinco de surfista: dois riscos de dedo em cada bochecha
+    float cheek = uEyes > 0 ? uEyeX + 0.20 : 0.60;
+    for (int i = 0; i < 4; i++) {
+      float side = i < 2 ? -1.0 : 1.0, row = float(i % 2);
+      vec2 d = p.xy - vec2(side * (cheek + 0.012 * row), -0.115 - 0.098 * row);
+      d.y -= d.x * side * 0.22;
+      d.x -= clamp(d.x, -0.088, 0.088);
+      float smear = band(length(d), 0.031 + 0.007 * (noise(p * 26.0) - 0.5), aa);
+      base = mix(base, linear(row > 0.5 ? vec3(0.97, 0.96, 0.92) : vec3(0.78, 0.96, 0.17)), smear * 0.97);
+      rough = mix(rough, 0.75, smear);
+      metal *= 1.0 - smear;
+    }
+  }
+  if (uTrait == 5) {                                 // curativo atravessado, de quem caiu do skate
+    vec2 d = p.xy - vec2(uEyes > 0 ? uEyeX + 0.22 : 0.60, -0.15);
+    d = mat2(0.86, 0.51, -0.51, 0.86) * d;
+    vec2 e = abs(d) - vec2(0.095, 0.010);
+    float strip = band(length(max(e, 0.0)) + min(max(e.x, e.y), 0.0), 0.046, aa);
+    float pad = smoothstep(aa, -aa, max(abs(d.x) - 0.045, abs(d.y) - 0.040));
+    vec2 hole = abs(abs(d) - vec2(0.098, 0.018));
+    vec3 tape = mix(linear(vec3(0.93, 0.74, 0.55)), linear(vec3(0.97, 0.86, 0.72)), pad);
+    tape *= 1.0 - 0.55 * band(length(hole), 0.007, aa);
+    base = mix(base, tape, strip);
+    rough = mix(rough, 0.8, strip);
+    metal *= 1.0 - strip;
+  }
   return eyeMask;
+}
+
+/** Vinil de brinquedo: cor viva com uma luz da segunda cor por dentro, e as estampas de praia e de rua por cima. */
+void toy(vec3 p, vec3 n, inout vec3 base, inout float rough, float aa) {
+  vec3 second = linear(uSecond), sand = linear(vec3(0.965, 0.925, 0.83));
+  // a luz de dentro mora embaixo e segue o olhar de leve
+  vec2 g = p.xy - vec2(0.10 + uGaze.x * 0.30, -0.95 + uGaze.y * 0.22);
+  float inner = exp(-dot(g, g) * 1.25);
+  vec3 deep = base * mix(0.62, 1.0, smoothstep(1.05, 0.25, p.y));
+  if (uFinish == 3) {
+    base = mix(deep, second, inner * 0.92);
+  } else if (uFinish == 4) {                         // faixas de prancha e de van dos anos 70, subindo de um lado ao outro
+    float wave = p.y + 0.60 - 0.30 * smoothstep(-0.75, 0.95, p.x) - 0.10 * sin(p.x * 2.3 + 0.6);
+    base = mix(deep, second, inner * 0.35);
+    vec3 stripes[4] = vec3[4](sand, second, mix(base, vec3(0.0), 0.45), sand);
+    for (int i = 0; i < 4; i++) {
+      float at = wave + 0.115 * float(i);
+      float line = smoothstep(-aa, aa, at) * smoothstep(-aa, aa, 0.094 - at);
+      base = mix(base, stripes[i], line);
+    }
+  } else if (uFinish == 5) {                         // barra xadrez
+    base = mix(deep, second, inner * 0.30);
+    float turn = atan(p.x, p.z) / 6.28318 * 28.0, row = (p.y + 0.34) / 0.185;
+    float even = (step(0.5, fract(turn * 0.5)) - 0.5) * (step(0.5, fract(row * 0.5)) - 0.5) > 0.0 ? 1.0 : 0.0;
+    float zone = smoothstep(aa, -aa, p.y + 0.34);
+    base = mix(base, mix(linear(vec3(0.09, 0.10, 0.12)), sand, even), zone);
+    base = mix(base, second, zone * smoothstep(aa, -aa, abs(p.y + 0.36) - 0.022));
+  } else {                                           // tie-dye: espiral torcida a partir do ombro
+    vec2 c = p.xy - vec2(-0.30, 0.42);
+    float r = length(c);
+    float swirl = sin(atan(c.y, c.x) * 3.0 + r * 6.5 + noise(p * 4.0) * 1.7);
+    float bleed = noise(p * 9.0) * 0.35;
+    base = mix(deep, second, smoothstep(-0.15, 0.45, swirl + bleed - 0.15) * 0.95);
+    base = mix(base, sand, smoothstep(0.80, 1.05, swirl + bleed) * 0.55);
+    rough = 0.42;
+  }
 }
 
 void main() {
   if (uKind == 4) {
     float r = length(vLocal.xy) / 1.05;
     float a = uOpacity * pow(max(0.0, 1.0 - r), 1.5) + 0.35 * uOpacity * pow(max(0.0, 1.0 - r * 1.9), 2.0);
-    outColor = vec4(vec3(0.0), a);
+    outColor = vec4(uColor * a, a);
     return;
   }
   vec3 n = normalize(vNormal);
@@ -268,10 +376,11 @@ void main() {
   float aa = max(length(fwidth(vLocal.xy)) * 0.65, 0.0015);
 
   if (uKind == 1) {
-    // grão do metal acetinado
-    float grain = noise(vLocal * 120.0) - 0.5;
-    base *= 1.0 + 0.11 * grain + 0.05 * (noise(vLocal * 9.0) - 0.5);
-    rough = sat(rough + 0.08 * grain);
+    if (uFinish < 3) {                               // grão do metal acetinado
+      float grain = noise(vLocal * 120.0) - 0.5;
+      base *= 1.0 + 0.11 * grain + 0.05 * (noise(vLocal * 9.0) - 0.5);
+      rough = sat(rough + 0.08 * grain);
+    } else toy(vLocal, n, base, rough, aa);
     if (uFinish == 1) {                              // holográfico: a cor muda com o ângulo
       float h = sat(dot(n, v)) * 1.35 + vLocal.y * 0.34 + vLocal.x * 0.24 + noise(vLocal * 2.6) * 0.32;
       base = mix(base, 0.56 + 0.44 * cos(6.28318 * (h + vec3(0.0, 0.33, 0.67))), 0.80);
@@ -327,6 +436,9 @@ void main() {
   // sombra de contato: escurece onde o corpo chega perto do chão
   color *= mix(0.55, 1.0, smoothstep(-1.18, -0.40, vPos.y));
   color += base * uGlow;
+  if (uKind == 1 && uFinish >= 3) {                 // a borda acende como borracha translúcida
+    color += base * (0.16 + 0.55 * pow(1.0 - nv, 2.0)) + linear(uSecond) * 0.30 * pow(1.0 - nv, 3.0) * sat(0.4 - n.y);
+  }
   if (uKind == 1 && uFinish == 2) color += vec3(1.5, 1.4, 1.7) * star + linear(vec3(0.46, 0.36, 0.96)) * pow(1.0 - nv, 2.4) * 0.8;
 
   if (eyeMask > 0.0) color = mix(color, emit * mix(0.58, 1.0, vis) + env(r, 0.02) * 0.035, eyeMask);

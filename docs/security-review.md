@@ -102,3 +102,31 @@ script printed only format, path, commit and a truncated SHA-256 fingerprint; no
 - **Executable hidden by the file name (High).** `programa.exe.`, `programa.exe ` and `programa.exe::$DATA` had a non-executable extension for Python. Windows strips the trailing dot or space and runs the `.exe`. `paths.launch_extension` resolves the name Windows will use, and also follows links. It applies in `open_path`, `open_in_editor`, the chat open tool and the existing-target planner. Alternate data streams are refused.
 - **More launchers refused:** `.wsb` (Sandbox with LogonCommand), `.rdp` (sends credentials), `.website`, `.xbap`, `.vsto`, `.psc1`.
 - **Host-owned parameters (defense in depth).** A model plan with `_pre_effect_identity`, `_source_request`, `_revert_contract` or similar keys is now rejected by `validate_steps` (POL-008). Before this, the keys were overwritten for some actions only.
+
+## Update — 2026-12-30: step-by-step file and code work, and isolated Python
+
+FILE and CODE now have one more tool, `work_task` (`core/work_loop.py`): the model picks one operation at a time and sees
+its result. Each inner operation still goes through `action_policy.authorize`, the scope of the user's request, the
+second check on disk, the undo record and, for deletion, the on-screen confirmation. Text read from files is data.
+
+`run_python`, `run_command` and `pip_install` remain rejected. Python runs only through `core/code_sandbox.py`:
+
+| Control | Enforced by | What it does not cover |
+|---|---|---|
+| Runs on a copy of the folder; only new or changed files come back, never deletions; undo recorded | The app | Files over the size and count limits are refused |
+| Cannot write outside the copy | Windows (low integrity token) | - |
+| Time, memory and process limits; ends with the app | Windows (job object) | - |
+| No network, no other programs, no reading outside the copy | Python audit hook | A program written to escape the hook could read files the user can read, or use the network |
+| Asks once per folder and conversation (`execution.agent_code: ask`) | The app | `on` stops asking; `off` disables it |
+
+Scope changes in the same update (`core/file_contracts.py`):
+
+- Every existing path the person writes in full is in scope, not only the first one. Paths found in files still are not.
+- A cited folder or file can be renamed or copied to a free name beside it, or moved into another cited place. Known
+  folders (Documents, Desktop and similar) and the top level of the system drive are excluded.
+- A cited file can be deleted, still only with the confirmation word in the request and the on-screen confirmation.
+  Deleting a whole cited folder stays refused.
+- The Windows folder, `AppData` and credential folders are refused even when cited, for reading and for changes.
+
+Key and password files (`.env`, `*.pem` and similar) are never copied. Next hardening step: an AppContainer, so that
+network and reads are also denied by Windows.

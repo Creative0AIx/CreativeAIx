@@ -1,6 +1,5 @@
 """Referências entre um pedido e o seguinte: "nela", "naquele site" e o resultado devolvido a quem pediu."""
 import json
-import logging
 import os
 import tempfile
 import unittest
@@ -51,19 +50,21 @@ class ConversationFolder(unittest.TestCase):
         self.assertEqual(session.files, [self.report])
 
     def test_file_agent_receives_the_conversation_folder(self):
-        agent = FileAgent.__new__(FileAgent)
-        agent.logger = logging.getLogger("test")
-        agent._metrics = {"total_plans": 0, "successful_plans": 0, "failed_plans": 0}
-        agent._call_and_validate = Mock(return_value={"ok": False, "steps": [], "reason": "sem plano"})
-        task = {"task": "colocar o relatório nela", "original_task": "colocar o relatório nela",
-                "params": {"continue": {"type": "folder", "path": self.folder}}}
-        agent.plan(task)
-        prompt = agent._call_and_validate.call_args_list[0].args[0]
-        self.assertIn("PASTA DA CONVERSA", prompt)
-        self.assertIn(json.dumps(self.folder), prompt)
-        agent._call_and_validate.reset_mock()
-        agent.plan({"task": "liste os relatórios", "params": {}})
-        self.assertNotIn("PASTA DA CONVERSA", agent._call_and_validate.call_args_list[0].args[0])
+        """"nela" chega a quem executa como a pasta da conversa e com o que foi feito nela, em caminhos exatos."""
+        from core.file_contracts import CONVERSATION_ROOTS
+        from core.session import Turn
+        from core.work_loop import WorkLoop
+        session = Session()
+        session.turns.append(Turn(said="cria a pasta Projeto Alfa", resolved="", kind="new", success=True, summary="Pasta criada.",
+                                  artifacts={"did": [f"criei a pasta {self.folder}"]}))
+        token = CONVERSATION_ROOTS.set((self.folder,))
+        self.addCleanup(CONVERSATION_ROOTS.reset, token)
+        said = "colocar o relatório nela"
+        agent = FileAgent()
+        self.assertEqual([s["action"] for s in agent.plan({"task": said, "original_task": said})["steps"]], ["work_task"])
+        loop = WorkLoop(Mock(), said, session.work_messages(), model="ollama:qwen3.5:4b")
+        self.assertEqual([os.path.normcase(p) for p in loop.scope], [os.path.normcase(os.path.realpath(self.folder))])
+        self.assertIn(self.folder, loop.history[1]["content"])
 
 
 class ClosedReferences(unittest.TestCase):

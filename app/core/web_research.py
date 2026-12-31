@@ -58,6 +58,12 @@ def needs_visuals(request):
     return bool(_VISUAL.search(re.sub(r"https?://\S+", " ", request or "")))
 
 
+# Palavras sobre a busca ou a resposta, não sobre o assunto
+_META = {"cite", "doi", "link", "oficiai", "oficial", "site", "liste", "mostre", "traga", "dois", "dua", "expli",
+         "explicacao", "pesquise", "pesquisa", "pesquisar", "busque", "busca", "wikipedia", "resumo", "resuma", "resume",
+         "resumir", "frase", "diz", "dizer", "fala", "procure", "procura", "quem", "foi"}
+
+
 def plain_query(query):
     """Segunda tentativa de busca: sem a moldura da pergunta e com os nomes próprios na frente. O Bing respondia
     "qual é a versão mais nova do Python" com dicionários sobre a palavra "versão"."""
@@ -67,10 +73,24 @@ def plain_query(query):
     return " ".join(names + [w for w in text.split() if w not in names])
 
 
+BING = "https://www.bing.com/search?q="
+WIKIPEDIA = "https://pt.wikipedia.org/w/index.php?ns0=1&fulltext=1&search="
+
+
+def subject_of(query):
+    """Só o assunto: a busca da Wikipédia exige todas as palavras, e "me resume em 3 frases" não está em página nenhuma."""
+    query = re.sub(r"\bwikip[eé]dia\b", ",", query, flags=re.I)          # "Wikipédia Santos Dumont": não é o nome
+    names = re.findall(r"(?:[A-ZÀ-Ý][\w'-]+)(?:\s+(?:d[aeo]s?\s+)?[A-ZÀ-Ý][\w'-]+)*", query)
+    names = [n for n in names if topic_terms(n) - _META and not query.strip().startswith(n) or " " in n]
+    words = [w for w in re.findall(r"[\wÀ-ÿ-]+", query) if topic_terms(w) - _META]
+    best = max(names, key=len, default="")
+    # Nome composto é o assunto; um nome solto pode ser só o lugar ("história do café no Brasil")
+    return best if " " in best or len(words) == 1 else " ".join(words) or query
+
+
 def topical(query, text):
     terms = topic_terms(_DOMAIN.sub("", query))
-    terms -= {"cite", "doi", "link", "oficiai", "oficial", "site", "liste", "mostre"}
-    terms -= {"traga", "dois", "dua", "expli", "explicacao", "pesquise", "pesquisa", "busque"}
+    terms -= _META
     if not terms:
         return True
     overlap = terms & topic_terms(text)
@@ -94,6 +114,12 @@ class ReadLimits:
     views: int = 6
     seconds: float = 70
     chunk_chars: int = 40000
+    details: bool = True           # tabelas e links à parte; o texto deles já está no texto da página
+
+
+# O que cabe na janela do modelo local (16 mil tokens) numa leitura só. Com os limites de cima, um artigo longo levava
+# mais de três minutos e o começo do texto era cortado sem aviso; aqui a cobertura diz "leitura parcial".
+LOCAL_LIMITS = ReadLimits(pages=2, chars=11000, chunk_chars=11000, details=False)
 
 
 EXTRACT = r"""() => {
@@ -122,7 +148,7 @@ EXTRACT = r"""() => {
     headings:[...document.querySelectorAll('h1,h2,h3,h4')].map(e=>e.innerText).filter(Boolean),
     tables:[...document.querySelectorAll('table')].map(t=>[...t.rows].slice(0,300).map(r=>[...r.cells].map(c=>c.innerText))),
     links:links.slice(0,1000),figures:figures.slice(0,1000),
-    search_results:[...document.querySelectorAll('li.b_algo h2 a[href], a.result__a, div.g a:has(h3), div[data-sokoban-container] a:has(h3)')]
+    search_results:[...document.querySelectorAll('li.b_algo h2 a[href], a.result__a, div.g a:has(h3), div[data-sokoban-container] a:has(h3), .mw-search-result-heading a, .searchresults a[data-prefixedtext]')]
       .filter(e=>!e.closest('.b_ad,.result--ad,[data-text-ad]'))
       .map(e=>({title:(e.innerText||e.textContent||e.getAttribute('aria-label')||'').trim(),url:e.href})),
     frames:[...document.querySelectorAll('iframe[src]')].map(e=>e.src),
@@ -427,14 +453,17 @@ class PublicWebReader:
                 raise
             except Exception as exc:
                 self.search_attempts.append({"engine": domain, "error": type(exc).__name__})
-        engines = ["https://www.bing.com/search?q=", "https://html.duckduckgo.com/html/?q="]
+        engines = [BING, "https://html.duckduckgo.com/html/?q="]
+        # Último recurso sem chave, e o primeiro quando a pessoa cita a Wikipédia
+        engines.insert(0 if re.search(r"\bwikip[eé]dia\b", query, re.I) else len(engines), WIKIPEDIA)
         simplified = plain_query(query)
         if simplified != query:
-            engines.insert(1, engines[0])
+            engines.insert(engines.index(BING) + 1, BING)
         for index, engine in enumerate(engines):
             self._check()
             try:
-                result = self.read(engine + quote_plus(simplified if index else query), source_id="BUSCA", visuals=False)
+                asked = subject_of(query) if engine == WIKIPEDIA else simplified if index else query
+                result = self.read(engine + quote_plus(asked), source_id="BUSCA", visuals=False)
             except ReadStopped:
                 raise
             except Exception as error:
@@ -554,9 +583,9 @@ def analyze_documents(documents, request, infer, *, limits=None, should_stop=Non
         sources.append({"id": doc["id"], "title": doc["title"], "url": doc["url"], "text": content,
                         "observed_at": doc.get("observed_at"),
                         "date_claims": doc.get("date_claims", []),
-                        "headings": doc["headings"], "coverage": doc["coverage"],
-                        "tables": doc.get("tables", []),
-                        "links": doc.get("links", [])[:30],
+                        "coverage": doc["coverage"],
+                        **({"headings": doc["headings"], "tables": doc.get("tables", []),
+                            "links": doc.get("links", [])[:30]} if limits.details else {}),
                         "visuals": [{"id": v["id"], "figures": v["figures"]} for v in doc["views"]]})
         all_views.extend(doc["views"])
     visual_notes = []
@@ -646,7 +675,9 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
     cfg = get_config()
     text_model, vision_model = cfg.get_model("web"), cfg.get_model("vision")
     visual_enabled = capabilities(vision_model).images and (infer is not None or configured(provider_of(vision_model)))
-    limits = ReadLimits()
+    from core.ai_client import _chosen
+    # quem responde é o modelo do seletor, não o da configuração: sem isto o limite local nunca valia
+    limits = LOCAL_LIMITS if provider_of(_chosen(text_model)).kind == "ollama" else ReadLimits()
     stop = should_stop or (lambda: False)
     progress = on_progress or (lambda _: None)
     if stop():

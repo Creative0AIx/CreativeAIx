@@ -547,7 +547,7 @@ class AIClient:
     @timed("inference")
     def converse(self, model: str, system: str, messages: list, tools: Optional[list] = None,
                  max_tokens: int = 16000, effort: Optional[str] = None, agent: str = "",
-                 on_text=None, should_stop=None):
+                 on_text=None, should_stop=None, think: bool = False):
         """Uma volta de conversa com historico e ferramentas (o laco de ferramentas fica com quem chama).
 
         Diferente de `message`: recebe a lista de mensagens inteira (multi-turno) e devolve a Message
@@ -563,7 +563,7 @@ class AIClient:
         activity("model", agent=agent, status="started", action=model)
         if provider != "anthropic":
             return self._local(model, system, messages, max_tokens=max_tokens, tools=tools or (),
-                               agent=agent, on_text=on_text, should_stop=should_stop, conversation=True)
+                               agent=agent, on_text=on_text, should_stop=should_stop, conversation=True, think=think)
         params: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "messages": messages,
                                   "cache_control": {"type": "ephemeral"}}
         if system:
@@ -656,7 +656,7 @@ class AIClient:
         return self._anthropic().messages.count_tokens(**params).input_tokens
 
     def _local(self, model, system, messages, *, max_tokens, agent, tools=(), schema=None,
-               on_text=None, should_stop=None, conversation=False):
+               on_text=None, should_stop=None, conversation=False, think=False):
         from core.lab_budget import RequestLimit, current
         from core.provider_registry import api_key, split
         target, name = split(model)
@@ -672,7 +672,7 @@ class AIClient:
                 raise ProviderError(f"Falta a chave de {target.label}: adicione em Configurações > Modelos.")
         budget = current.get()
         reserved = None
-        options = {}
+        options = {"extra": {"think": True}} if think and target.kind == "ollama" else {}
         if budget is not None:
             from core.config import get_config
             cap = get_config().get("execution.ollama_context_tokens", 0)

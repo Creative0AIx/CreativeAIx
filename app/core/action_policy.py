@@ -2,9 +2,9 @@
 from core.file_contracts import FIELDS, request_roots, validate
 
 TOOLS = {
-    'CODE': {'create_project', 'create_document', 'create_source_report', 'edit_project', 'revert_project', 'wait'},
+    'CODE': {'work_task', 'create_project', 'create_document', 'create_source_report', 'edit_project', 'revert_project', 'wait'},
     'DATA': {'create_workbook', 'create_document', 'wait'},
-    'FILE': set(FIELDS) | {'wait'},
+    'FILE': set(FIELDS) | {'work_task', 'wait'},
     'WEB': {'open_url', 'browser_task', 'browser_click', 'browser_read', 'web_goto', 'web_new_tab',
             'web_click', 'web_type', 'web_key', 'web_read', 'wait', 'wait_for_window', 'focus_window'},
     'DESKTOP': {'app_search', 'open_app', 'app_type', 'replace_document_literal', 'blank_document', 'app_task', 'open_path', 'open_in_editor',
@@ -30,6 +30,8 @@ def blocked_hotkey(keys) -> bool:
 def authorize(agent, task, action, params, *, file_scope=None):
     if action not in TOOLS.get(agent, set()):
         return f'Ferramenta {action} nao autorizada para {agent or "contexto ausente"}.'
+    if action == "work_task":
+        return ''                          # cada ação de dentro passa por aqui de novo, com o próprio caminho
     if action == "replace_document_literal":
         from core.chat_targets import replace_notepad
         text = replace_notepad(task)

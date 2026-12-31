@@ -1,11 +1,9 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { AppDialog, Button, Field, Icon } from "../ui";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { AppDialog, Button, Field } from "../ui";
 import { COMPANION_AGENT_IDS, getAgentPresentation } from "../../lib/agents";
 import {
-  AGENT_FORM_PRESETS,
   AGENT_MOTION_PRESETS,
   applyPresetAcrossAgents,
-  ART_AGENTS,
   getAgentColorPreset,
   isDefaultCustomization,
   resetAgentCustomization,
@@ -14,23 +12,35 @@ import {
 } from "../../lib/agentCustomization";
 import { cn } from "../../lib/cn";
 import { onRadioKeys } from "../../lib/radioKeys";
-import { AgentAvatar, SphereSvg } from "./AgentAvatar";
+import { AgentAvatar } from "./AgentAvatar";
 import { ColorPicker } from "./ColorPicker";
-import { MascotBuilder } from "./MascotBuilder";
-import { characterFor, characterId, DEFAULT_MASCOT, isModular, serializeMascot } from "../../lib/mascot";
-import { mascotLabel } from "../../lib/agentProfiles";
-import { AgentStatus } from "./AgentStatus";
+import { MascotPicker } from "./MascotPicker";
+import { characterId } from "../../lib/mascot";
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <section className="cx-studio-section">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-fg-muted">{title}</h3>
+        <h3 className="text-sm font-semibold text-fg">{title}</h3>
         {hint && <span className="text-xs text-fg-muted">{hint}</span>}
       </div>
       {children}
     </section>
   );
+}
+
+/** Verdadeiro por um instante depois que `look` muda: o mascote pula e sorri com a roupa nova. */
+export function useDressUp(look: string): boolean {
+  const seen = useRef(look);
+  const [happy, setHappy] = useState(false);
+  useEffect(() => {
+    if (seen.current === look) return;
+    seen.current = look;
+    setHappy(true);
+    const id = window.setTimeout(() => setHappy(false), 900);
+    return () => window.clearTimeout(id);
+  }, [look]);
+  return happy;
 }
 
 export interface AgentCustomizerStudioProps {
@@ -49,12 +59,11 @@ export function AgentCustomizerStudio({
   const activeColor = getAgentColorPreset(custom.color);
   const displayName = custom.customName.trim() || info.name;
   const customized = !isDefaultCustomization(custom);
-  const [pokeKey, setPokeKey] = useState(0);
+  const mascot = characterId(custom.art || info.id);
+  const happy = useDressUp(`${info.id}|${mascot}`);
   // o que "aplicar a todos" mudou, para desfazer; some quando a pessoa escolhe outra coisa
   const [applied, setApplied] = useState<{ agent: string; color: string; undo: () => void } | null>(null);
   const canUndo = applied?.agent === info.id && applied.color === custom.color;
-  const mascot = custom.form === "companion" ? characterId(custom.art || info.id) : "";
-  const anyMascot = (ART_AGENTS as readonly string[]).includes(mascot);
 
   return (
     <div
@@ -95,29 +104,21 @@ export function AgentCustomizerStudio({
       <div className="cx-studio-cols">
         {/* Prévia: fica parada enquanto as opções rolam */}
         <div className="cx-studio-preview">
-          <div
-            className="cx-grok-stage"
-            onClick={() => setPokeKey((v) => v + 1)}
-            title="Clique para ver o agente reagir"
-          >
+          <div className="cx-grok-stage" title="Clique no mascote para ver como ele reage">
             <AgentAvatar
-              key={`${info.id}-${pokeKey}`}
               agent={info.id}
-              size={156}
+              size={184}
               interactive
               frameless
+              celebrate={happy}
               label={`Pré-visualização de ${displayName}`}
             />
             <div className="text-center">
               <p className="text-base font-semibold text-fg">{displayName}</p>
               <p className="text-xs text-fg-muted">{info.role}</p>
             </div>
-            <AgentStatus
-              state="available"
-              label={`${activeColor.label} · ${AGENT_FORM_PRESETS.find((f) => f.id === custom.form)!.label}`}
-            />
           </div>
-          <label className="grid gap-1 text-xs font-semibold uppercase tracking-[0.06em] text-fg-muted">
+          <label className="grid gap-1.5 text-xs font-medium text-fg-muted">
             Nome de exibição
             <Field
               aria-label="Nome de exibição do agente"
@@ -138,6 +139,11 @@ export function AgentCustomizerStudio({
         </div>
 
         <div className="cx-studio-options">
+          <Section title="Mascote">
+            <MascotPicker art={mascot} color={custom.color} label="Mascote 3D do agente"
+              onChange={(art, color) => updateAgentCustomization(info.id, { art: art === info.id ? "" : art, ...(color && { color }) })} />
+          </Section>
+
           <Section title="Cor" hint={activeColor.label}>
             <ColorPicker value={custom.color} onChange={(color) => updateAgentCustomization(info.id, { color })} />
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -166,84 +172,7 @@ export function AgentCustomizerStudio({
             </div>
           </Section>
 
-          <Section title="Corpo" hint={AGENT_FORM_PRESETS.find((f) => f.id === custom.form)!.hint}>
-            <div role="radiogroup" aria-label="Corpo do agente" className="flex flex-wrap gap-2" onKeyDown={onRadioKeys}>
-              {AGENT_FORM_PRESETS.map((preset) => {
-                const checked = custom.form === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={checked}
-                    tabIndex={checked ? 0 : -1}
-                    title={preset.hint}
-                    onClick={() => updateAgentCustomization(info.id, { form: preset.id })}
-                    className="cx-grok-form-btn"
-                    style={{ width: 92 }}
-                  >
-                    <span className="inline-flex h-[34px] w-[34px] items-center justify-center">
-                      {preset.id === "companion" ? (
-                        <AgentAvatar agent={info.id} size={34} decorative frameless colorOverride={custom.color}
-                          formOverride="companion" motionOverride="still" />
-                      ) : (
-                        <SphereSvg hex={activeColor.hex} uid={`tile-${info.id}`} />
-                      )}
-                    </span>
-                    <span className="cx-grok-form-label">{preset.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </Section>
-
-          {/* Mascotes 3D: os mesmos oferecidos ao criar um agente */}
-          <Section title="Mascote">
-            <div className="flex flex-wrap gap-1.5">
-              <div role="radiogroup" aria-label="Mascote 3D do agente" className="contents" onKeyDown={onRadioKeys}>
-                {ART_AGENTS.map((id, index) => {
-                  const own = id === info.id;
-                  const checked = mascot === id;
-                  const name = mascotLabel(id);
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      role="radio"
-                      aria-checked={checked}
-                      tabIndex={checked || (!anyMascot && index === 0) ? 0 : -1}
-                      aria-label={name}
-                      title={name}
-                      onClick={() => updateAgentCustomization(info.id, { art: own ? "" : id, form: "companion" })}
-                      className="cx-grok-form-btn"
-                      style={{ width: "48px", padding: "4px 3px" }}
-                    >
-                      <AgentAvatar agent={info.id} size={34} decorative frameless colorOverride={custom.color}
-                        formOverride="companion" artOverride={id} motionOverride="still" />
-                    </button>
-                  );
-                })}
-              </div>
-              <button
-                type="button"
-                aria-pressed={custom.form === "companion" && isModular(custom.art)}
-                onClick={() => updateAgentCustomization(info.id, {
-                  // parte do desenho que está na tela: editar o personagem, não recomeçar do zero
-                  art: isModular(custom.art) ? custom.art
-                    : serializeMascot({ ...(characterFor(custom.art, info.id) ?? DEFAULT_MASCOT) }),
-                  form: "companion" })}
-                className={cn("inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium",
-                  isModular(custom.art) && custom.form === "companion" ? "border-accent bg-glass-hi text-fg" : "border-hairline text-fg-muted hover:bg-hover")}
-              >
-                <Icon name="sparkle" size={13} /> Montar o meu
-              </button>
-            </div>
-            {custom.form === "companion" && isModular(custom.art) && (
-              <MascotBuilder value={custom.art} color={custom.color} onChange={(art) => updateAgentCustomization(info.id, { art })} />
-            )}
-          </Section>
-
-          <Section title="Movimento e olhar" hint={AGENT_MOTION_PRESETS.find((m) => m.id === custom.motion)?.hint}>
+          <Section title="Movimento" hint={AGENT_MOTION_PRESETS.find((m) => m.id === custom.motion)?.hint}>
             <div
               role="radiogroup"
               aria-label="Modo de animação do agente"
@@ -260,18 +189,9 @@ export function AgentCustomizerStudio({
                     aria-checked={checked}
                     tabIndex={checked ? 0 : -1}
                     onClick={() => updateAgentCustomization(info.id, { motion: m.id })}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                      checked
-                        ? "border-accent bg-glass-hi text-fg"
-                        : "border-hairline bg-transparent text-fg-muted hover:bg-hover hover:text-fg",
-                    )}
+                    className="cx-studio-chip"
                   >
-                    <Icon
-                      name={m.id === "eyes" ? "eye" : m.id === "still" ? "stop" : "sparkle"}
-                      size={13}
-                    />
-                    <span>{m.label}</span>
+                    {m.label}
                   </button>
                 );
               })}
@@ -306,7 +226,7 @@ export function AgentCustomizerDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Personalizar agente"
-      description="Escolha a cor, o corpo, o mascote e como o agente se move. As mudanças valem na hora."
+      description="Escolha o mascote, a cor e o jeito de se mover. As mudanças valem na hora."
       actions={<Button variant="primary" onClick={() => onOpenChange(false)}>Concluir</Button>}
     >
       {/* cada janela personaliza o agente por onde foi aberta: os especialistas nao sao listados */}

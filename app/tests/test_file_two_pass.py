@@ -3,6 +3,7 @@
 O prompt manda "liste primeiro e pare" quando o modelo nao conhece a pasta. Em "mova notas.txt para a subpasta
 arquivo" isso acabava a tarefa sem mover nada. Agora a leitura validada roda localmente e o modelo planeja de
 novo com os nomes reais. Modelo falso: nenhuma chamada paga.
+Vale para o Laboratório (plan_lab); no app, o agente vê cada resultado (core/work_loop, test_work_loop.py).
 """
 import json
 import os
@@ -48,7 +49,7 @@ class ActAfterLooking(unittest.TestCase):
             {"steps": [{"action": "create_folder", "params": {"path": ws + "\\arquivo"}},
                        {"action": "move_file", "params": {"source": ws + "\\notas.txt", "destination": ws + "\\arquivo\\notas.txt"}}]},
         ])
-        plan = a.plan(f"mova notas.txt para a subpasta arquivo, dentro de {ws}")
+        plan = a.plan_lab(f"mova notas.txt para a subpasta arquivo, dentro de {ws}", ws)
         self.assertEqual([s["action"] for s in plan["steps"]], ["create_folder", "move_file"])
         self.assertEqual(len(fake.prompts), 2)
         self.assertIn("notas.txt", fake.prompts[1])                       # o modelo viu a listagem real
@@ -64,7 +65,7 @@ class ActAfterLooking(unittest.TestCase):
     def test_listing_request_stays_one_call(self):
         ws = str(self.ws)
         a, fake = self.agent([{"steps": [{"action": "list_files", "params": {"path": ws}}]}])
-        plan = a.plan(f"liste os arquivos de {ws}")
+        plan = a.plan_lab(f"liste os arquivos de {ws}", ws)
         self.assertEqual([s["action"] for s in plan["steps"]], ["list_files"])
         self.assertEqual(len(fake.prompts), 1)
 

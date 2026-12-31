@@ -566,7 +566,7 @@ class AutomationEngine(FileActions, WebActions):
             # Novas acoes v2
             "uia_click":self._uia_click,"uia_type":self._uia_type,
             "wait_for_window":self._wait_for_window,"wait_for_element":self._wait_for_element,
-            "browser_click":self._browser_click,"browser_read":self._browser_read,"browser_task":self._browser_task,
+            "browser_click":self._browser_click,"browser_read":self._browser_read,"browser_task":self._browser_task,"work_task":self._work_task,
             "edit_project":self._edit_project,"revert_project":self._revert_project,
             "blank_document":self._blank_document,"app_task":self._app_task,"open_path":self._open_path,
             "create_project":self._create_project,"create_workbook":self._create_workbook,
@@ -575,7 +575,8 @@ class AutomationEngine(FileActions, WebActions):
             "open_url":self._open_url,
             "append_text":self._append_text,"append_rows":self._append_rows,"zip_files":self._zip_files,
             "unzip_file":self._unzip_file,"find_duplicates":self._find_duplicates,
-            "organize_folder":self._organize_folder,
+            "organize_folder":self._organize_folder,"replace_text":self._replace_text,
+            "set_cell":self._set_cell,"sum_table":self._sum_table,
         }
         handler = MAP.get(action)
         if not handler:
@@ -613,6 +614,8 @@ class AutomationEngine(FileActions, WebActions):
         if action == "hotkey" and risk:
             from core.action_risk import norm_keys
             label = "+".join(norm_keys(params.get("keys"))) + (f" em '{front[1][:40]}'" if front[1] else "")
+        if action == "delete_file":                      # a pessoa aprova o arquivo, não a frase do modelo
+            label = os.path.basename(str(params.get("path") or "").rstrip("\\/"))
         file_before = None
         if action == "delete_file" and callable(getattr(self, "confirm_effect", None)):
             from core.verification import file_identity
@@ -626,6 +629,7 @@ class AutomationEngine(FileActions, WebActions):
                 if file_before is not None:
                     return file_identity(path)
                 return (params, _effect_window() if foreground else None)
+            counted = self.effects_done_in(getattr(self, "effect_scope", None) or getattr(self, "authorized_task", ""))
             ask = self._authorize_ui(risk, action, label, target=effect_target)
         else:
             ask = ""
@@ -663,6 +667,8 @@ class AutomationEngine(FileActions, WebActions):
             rec = {"success":False,"action":action,"params":params,"result":f"Erro: {e}","timestamp":ts}
         rec.setdefault("status", "failed")
         rec.setdefault("verified", False)
+        if file_before is not None and not rec["success"] and file_identity(path) == file_before:
+            self._effects_done = counted      # autorizado, mas o arquivo está intacto: não conta como "já excluí"
 
         # Log da acao
         duration = int((time.time() - start_time) * 1000)
@@ -1321,6 +1327,15 @@ class AutomationEngine(FileActions, WebActions):
             return {"success": False, "status": r["status"],
                     "result": r["result"] if r["status"] == "uncertain" else format_result(r)}
         return format_result(r)
+
+    def _work_task(self, p):
+        """Arquivos e código: o modelo age um passo de cada vez, vendo o resultado (core/work_loop)."""
+        if self.dry_run: return "[SIM] Trabalhar nos arquivos"
+        from core.work_loop import WorkLoop
+        result = WorkLoop(self, getattr(self, "authorized_task", "") or "",
+                          getattr(self, "conversation", ()) or (), goal=str(p.get("goal") or "")).run()
+        self.last_say = result["result"] if result["success"] else ""
+        return result
 
     def effects_done_in(self, scope) -> list:
         """Efeitos confirmados e feitos na tarefa `scope` (vazio se a tarefa e outra)."""

@@ -19,6 +19,7 @@ import logging
 import threading
 import time
 from collections import OrderedDict
+from contextvars import ContextVar
 
 import httpx
 
@@ -45,11 +46,11 @@ KINDS = ("continue", "new", "question", "clarify", "chat", "undo")
 
 _ROUTE = """Você decide quem atende um pedido feito a um assistente que opera o computador. Responda só o JSON.
 
-conversa: responder em texto (explicação, opinião, conselho, ideias, contas de cabeça, tradução, cumprimento, anotar no Diário do app e perguntas, inclusive sobre o que o assistente sabe fazer).
-DATA: criar planilha, controle com valores, tabela do Excel ou gráfico.
-CODE: criar código, programa, site, jogo, documento, relatório, apresentação ou currículo.
+conversa: responder em texto (explicação, opinião, conselho, ideias, contas de cabeça, tradução, cumprimento, anotar no Diário do app e perguntas, inclusive sobre o que o assistente sabe fazer, sobre o que está escrito num arquivo de texto ou PDF e sobre este computador: espaço em disco, memória, bateria).
+DATA: criar planilha, controle com valores, tabela do Excel ou gráfico, mesmo com dados de um arquivo que já existe.
+CODE: criar ou consertar código, programa, site, jogo; criar documento, relatório, apresentação ou currículo.
 DESKTOP: abrir ou usar um programa instalado, inclusive escrever nele (bloco de notas, Word, calculadora, spotify).
-FILE: listar, organizar, renomear, mover, copiar, apagar, compactar ou extrair zip, achar repetidos e acrescentar texto ou linhas num arquivo ou planilha que já existe.
+FILE: listar, organizar, renomear, mover, copiar, apagar, compactar ou extrair zip, achar repetidos; num arquivo ou planilha que já existe, acrescentar, trocar um texto, mudar um valor ou somar e responder totais (se o resultado é um gráfico, DATA; se é um documento, CODE).
 WEB: pesquisar, ver preço, abrir site ou vídeo na internet.
 
 Exemplos:
@@ -59,6 +60,10 @@ Exemplos:
 "separa minhas fotos por mês" -> {"quem":"FILE"}
 "põe mais um item na planilha de compras que já tenho" -> {"quem":"FILE"}
 "faz um controle das minhas contas de casa" -> {"quem":"DATA"}
+"na planilha estoque.xlsx, quantas peças tem de cada cor?" -> {"quem":"FILE"}
+"o que o contrato.pdf fala sobre multa?" -> {"quem":"conversa"}
+"lê o aviso.txt e me conta a data da festa" -> {"quem":"conversa"}
+"meu notebook está com pouca memória livre?" -> {"quem":"conversa"}
 "quanto está o dólar hoje na internet" -> {"quem":"WEB"}
 "o que você acha desse nome para a loja?" -> {"quem":"conversa"}
 "quanto dá 12 vezes 30?" -> {"quem":"conversa"}
@@ -68,6 +73,9 @@ _AGENTS = ("DATA", "CODE", "DESKTOP", "FILE", "WEB")
 _ROUTE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["quem"],
                  "properties": {"quem": {"type": "string", "enum": ["conversa", *_AGENTS]}}}
 _chosen_agents: dict = {}
+# Os últimos pedidos da conversa e quem fez cada um: ((fala, agente), ...). Sozinha, "volta o nome dela para Fotos"
+# não diz que o assunto é uma pasta, e o pedido ia parar no agente que mexe em janelas.
+talking: ContextVar = ContextVar("talking", default=())
 # Pergunta nunca move o mouse nem cria arquivo. Quem separa pergunta de ordem é o modelo: a regra pela primeira
 # palavra vetava "o que eu quero é que você abra a calculadora" (e a conversa dizia que abriu) e deixava passar
 # "como se faz um bolo?" para o agente Web.
@@ -117,7 +125,8 @@ def local_agent(said: str, model: str = "") -> str:
     escolhe o agente, com os pedidos mais parecidos (core/recall.py) como norte; quando eles são quase iguais e
     concordam, nem precisa do modelo. O agente planeja com as palavras da pessoa."""
     from core.ai_client import local_brain
-    key = (model or local_brain(), said)
+    past = talking.get()
+    key = (model or local_brain(), said, past)
     if not key[0]:
         return ""
     if key not in _chosen_agents:
@@ -132,6 +141,9 @@ def local_agent(said: str, model: str = "") -> str:
                 lines = "".join(f'\n"{row["said"]}" -> {row["agent"] or "conversa"}'
                                 for row in similar if row["score"] >= 0.45)
                 system = _ROUTE + ("\n\nPedidos parecidos com o de agora:" + lines if lines else "")
+                if past:
+                    system += ("\n\nEsta conversa até aqui (a fala nova pode continuar o último pedido ou mudar de "
+                               "assunto):" + "".join(f'\n"{before}" -> {agent}' for before, agent in past))
                 who = _decide(key[0], system, said, _ROUTE_SCHEMA, 24)["quem"]
         except Exception as error:
             logger.info("Sem decisão local sobre o pedido (%s)", type(error).__name__)
