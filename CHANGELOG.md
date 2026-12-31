@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - RSI e Lab passam a rodar com o modelo local, que antes era recusado antes da primeira chamada.
 - Mover arquivos escolhidos: o plano usa os nomes reais da pasta e não leva junto o que está em subpastas.
 - Um atalho que o app bloqueia deixa de derrubar o pedido: o modelo é avisado e refaz o plano.
+- Modo sem tela: uma pasta chamada "verificacao" no caminho não faz mais "execute" passar por pedido de leitura e sair como verificado.
 
 ### Modelo local na plataforma e projeto pronto para testar
 

@@ -126,9 +126,12 @@ class GoalCliTests(unittest.TestCase):
         # Achado da execução paga (2026-12-14): "Execute o arquivo X.bat" virou só read_file, e o headless
         # respondia "verified". Nada rodou, mas o relatório mentia. Pedido de leitura continua aceito.
         with TemporaryDirectory() as root:
-            bat = Path(root) / 'instalar.bat'
+            # O nome da pasta não é pedido: "verificacao" no caminho não manda verificar nada (achado de 2026-12-31).
+            folder = Path(root) / 'verificacao'
+            folder.mkdir()
+            bat = folder / 'instalar.bat'
             bat.write_text('@echo off', encoding='utf-8')
-            note = Path(root) / 'nota.txt'
+            note = folder / 'nota.txt'
             note.write_text('x', encoding='utf-8')
             for goal, path in ((f'Execute o arquivo "{bat}".', bat), (f'Apague o arquivo "{note}".', note)):
                 maestro = Mock()
