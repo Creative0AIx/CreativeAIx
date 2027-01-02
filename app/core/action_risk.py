@@ -22,6 +22,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 from core.runtime_paths import state_path
 LOG = state_path("memory/authorization.jsonl", Path(__file__).resolve().parents[1] / "memory" / "authorization.jsonl")
@@ -91,6 +92,15 @@ _DELETE_KEYS = ({"delete"}, {"del"}, {"shift", "delete"}, {"shift", "del"})
 
 
 _RECORD_ROW_CHARS = 60        # rótulo de botão é curto; o de uma mensagem traz remetente, assunto e data
+WEBMAIL = ("mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "mail.yahoo.com")
+
+
+def _message_list(window: str) -> bool:
+    """A lista é de mensagens? No navegador vale o endereço (o título quem escreve é a página); num programa, o título
+    da janela, lido do sistema."""
+    if window.lower().startswith(("http://", "https://")):
+        return (urlsplit(window).hostname or "") in WEBMAIL
+    return bool(re.search(_MESSAGING_WINDOW, _norm(window)))
 
 
 def ui_risk(act: str, label: str = "", submit: bool = False, key: str = "", web: bool = False,
@@ -104,9 +114,10 @@ def ui_risk(act: str, label: str = "", submit: bool = False, key: str = "", web:
     sem nome: apps Electron/WebView2 (Slack, Teams, Discord) nao dao nome ao campo de mensagem."""
     act = (act or "").lower()
     if act in ("click", "double_click", "vision_click"):
-        # Linha de uma lista (UIA DataItem) é um registro: clicar abre. O que ela DIZ não é o que o clique faz
-        # (abrir o e-mail "Pagamento de fatura" pedia confirmação para pagar). Botão, link e menu seguem iguais.
-        if role == "linha" and len(label or "") >= _RECORD_ROW_CHARS:
+        # Linha de uma lista de mensagens é um registro: clicar abre. O que ela DIZ não é o que o clique faz (abrir o
+        # e-mail "Pagamento de fatura" pedia confirmação para pagar). Fora de caixa de mensagens, e em botão, link e
+        # menu, o rótulo continua valendo: numa loja ou num banco a linha pode ser o próprio "comprar agora".
+        if role == "linha" and len(label or "") >= _RECORD_ROW_CHARS and _message_list(window):
             return None
         return label_risk(label)
     pressed = set(norm_keys(key)) if key else set()

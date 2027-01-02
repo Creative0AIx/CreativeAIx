@@ -746,11 +746,14 @@ class Maestro:
         chosen = route(task)
         if chosen.kind == "indisponivel":
             return {"error": True, "subtasks": [], "route": "indisponivel", "message": unavailable()}
-        from core.document_artifact import source_files
-        absent = [name for name in source_files(task)[1] if os.path.isabs(name)] if len(chosen.steps) < 2 else []
+        from core.document_artifact import asked_to_read, source_files
+        absent = [name for name in source_files(task)[1] if os.path.isabs(name) or name in asked_to_read(task)] \
+            if len(chosen.steps) < 2 else []
         if absent:
-            return {"limitation": True, "subtasks": [], "message": f"Não encontrei {os.path.basename(absent[0])} em "
-                    f"{os.path.dirname(os.path.normpath(absent[0]))}. Confira o nome e a pasta. Nada foi criado."}
+            name, folder = os.path.basename(absent[0]), os.path.dirname(absent[0])
+            where = (f"em {os.path.normpath(folder)}. Confira o nome e a pasta" if folder
+                     else "nas pastas desta conversa. Diga em que pasta ele está, ou anexe o arquivo")
+            return {"limitation": True, "subtasks": [], "message": f"Não encontrei {name} {where}. Nada foi criado."}
         if chosen.kind == "conversa":
             # Chegou aqui como ordem e o modelo leu como conversa: os sinais discordam, então a pessoa decide
             return {"needs_clarification": True, "subtasks": [], "route": "conversa", "why": "ordem ou conversa",

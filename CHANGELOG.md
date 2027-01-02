@@ -14,6 +14,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Agentes: pendências resolvidas (02/01/2027)
+
+- Arquivo citado que não existe ("resume o meu relatório final.docx") agora é pedido pelo nome. Antes o app escrevia um resumo inventado e respondia "Arquivos gerados e conferidos".
+- O resumo levado ao Bloco de Notas vai com a lista das fontes, sem o rótulo "fonte primária" (era palpite do modelo), e o que foi digitado é relido.
+- Perguntas sobre o que acabou de ser listado ("qual é o maior deles?", "Este Computador") ficam na conversa, e "veja o que pesa mais" não vira busca na internet.
+- "Que horas são?" é respondido pelo relógio do computador, não por uma pesquisa.
+- No modo local, o app diz quais programas estão abertos e quais usam mais memória (só o nome do programa).
+- "A partir de agora…" e "de agora em diante…" valem em conversas novas, como "nunca". A ordem de não mexer num arquivo vale também com API ou assinatura.
+- Janela e Web: uma linha longa de lista só é aberta sem confirmação em caixa de e-mail ou mensagem. Fora dela, "pagar" ou "excluir" no texto pede confirmação.
+- Janela: controles sem rótulo passam a ser vistos pelo identificador interno, quando ele é feito de palavras.
+- Memória: um caminho que falhou na última vez deixa de ir ao modelo como "já deu certo aqui".
+
 ### Agentes: terceira rodada na tela (01/01/2027)
 
 - Pasta com espaços no nome e sem aspas ("…\\site teste claude") é lida inteira. O site era gravado na pasta vizinha "site".

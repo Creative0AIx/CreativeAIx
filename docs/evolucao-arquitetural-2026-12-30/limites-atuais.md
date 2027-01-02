@@ -227,7 +227,7 @@ Diagnosticado e **pendente**:
 | Guardar os arquivos soltos numa pasta | Passa nos arquivos e no "nunca mexa". A resposta dizia "Criei a pasta" com a pasta já lá: **corrigido em 02/01**, medido no modelo local, ainda não visto na tela |
 | Pesquisar e escrever um resumo no Bloco de Notas | Passa no efeito (2 fontes, texto escrito). A qualidade do resumo tem os furos abaixo |
 
-Diagnosticado na pesquisa, **pendente**:
+Diagnosticado na pesquisa em 02/01 (o que mudou está na subseção seguinte):
 
 - O resumo escrito no Bloco de Notas leva as marcas [P1] e [P2] sem a lista de fontes.
 - O texto gerado pelo 4B pôs catapulta no voo de 1903 (ela é de 1904) e a citação dá ao erro aparência de conferido.
@@ -236,10 +236,42 @@ Diagnosticado na pesquisa, **pendente**:
 - A fonte marcada "relevância não comprovada" é usada no resumo.
 - Miúdos: ".." no fim de uma linha de cobertura; "Feito: escreve um resumo…" repete o pedido; o estado fica "sem conferência" mesmo com o texto na janela.
 
+#### Correções de 02/01, **não vistas na tela**
+
+| O que falhava | Correção | Medida |
+|---|---|---|
+| "resume o meu relatório final.docx", sem o arquivo, gerava um resumo inventado | O arquivo é reconhecido com artigo e possessivo; sem ele, o app pede a pasta | App inteiro com o 4B: 3 de 3 pedem o arquivo |
+| Resumo no Bloco de Notas sem fontes, com "fonte primária" e data não lida | Lista de fontes junto, rótulo removido, `meta name=article:published_time` lido, digitação relida | Testes; leitura da página de exemplo |
+| "qual é o maior deles?" lido como ordem | Pergunta que aponta para o que foi dito não vai à Web | Roteador como o app o chama, 9 combinações |
+| "veja o que pesa mais" ia para a Web ou para Arquivos | A descrição da conversa no roteador cita os arquivos que mais pesam | 5 redações, 3 de 3 cada; 45/47 rotas |
+| "que horas são?" pesquisava na internet | O classificador trata hora e data como deste computador | 9/9 exemplos; app inteiro |
+| Sem resposta para "quais programas estão abertos?" | `info_do_computador`, só no modo local | App inteiro |
+| Linha longa de qualquer lista era clicada sem confirmar | A exceção vale só em caixa de e-mail ou mensagem | Testes |
+| Controle sem rótulo invisível para a Janela | Nome pelo identificador interno | Testes, **sem tela** |
+| Ordem de não mexer ignorada com API ou assinatura | O modelo local relê a ordem em qualquer modo | Testes |
+
+#### Medições de 02/01 com o modelo local (Qwen 4B), sem tela
+
+| Conjunto | Resultado | Observação |
+|---|---|---|
+| Rotas | 45/47 | mediana 2,9 s; falham as duas perguntas "tem como…/dá pra…" |
+| Pedidos de ponta a ponta | 30/30, nenhum "disse que fez" | 1 rodada; cliques de janela e navegador são simulados |
+| Arquivos e Código (difíceis) | 30/32 | `K2` e `H5` |
+| Os 30 pedidos com a memória desligada | 29/30 pelo corretor, 30/30 lendo | a "falha" é a hora certa escrita por extenso; 1 rodada cada: sem diferença medível (mediana 15,0 s contra 15,9 s) |
+| `K2`, 3 rodadas antes e depois | 0/3 e 0/3 | o 4B renumera os ids ao remover e afirma que cumpriu; **sucesso falso conhecido** |
+| `H5`, 3 rodadas antes e depois | 3/3 e 3/3 | numa quarta rodada respondeu o total sem abrir a cópia nova |
+| Memória, em pasta descartável | parecidos 5/5, sem relação 5/5, repetição 5/5, parecido diferente 4/4, contradição 2/2 | um furo corrigido: falha recente ainda aparecia como acerto |
+
+Os caminhos aprendidos não vencem nem são requalificados quando o comportamento muda: só saem por falha, por ferramenta removida ou pelo limite de tamanho.
+
 Ainda aberto:
 
-- "em geral, faça uma busca e veja o que pesa mais", como segunda fala, é instável no 4B: com o histórico reconstruído, 2 de 3 vezes foi para o agente de arquivos e 1 para a conversa.
+- O 4B pode distorcer um fato no resumo (no exemplo, pôs a catapulta no voo de 1903). A lista de fontes e o aviso são a proteção; não há correção por código.
+- A fonte marcada "relevância não comprovada" continua no resumo: a citação não copiada não prova que ela seja irrelevante.
+- "Tem como você organizar…?" e "Dá pra criar…?" são lidos como ordem (2 das 47 rotas).
 - A lista dos maiores arquivos cobre as pastas pessoais, mas o modelo pode dizer "no seu computador".
+- Modo Claude e API (continuações recusadas, tentativa pelo Explorador): pertencem à frente de interface e provedores (`docs/prompts/interface-e-provedores`), tratada em outra sessão.
+- A correção das quebras de linha nas perguntas está em `ui/src` junto das alterações da outra frente, e só chega ao app quando ela gerar o build.
 
 ---
 

@@ -151,8 +151,8 @@ EXTRACT = r"""() => {
   const links = [...new Set([...(root?.querySelectorAll('a[href]') || []), ...document.querySelectorAll('a[href]')])].filter(visible)
     .map(e=>({title:(e.innerText||e.getAttribute('aria-label')||'').trim(),url:e.href}));
   const dateClaims = [...document.querySelectorAll(
-    'meta[property="article:published_time"],meta[property="article:modified_time"],meta[itemprop="datePublished"],meta[itemprop="dateModified"],time[itemprop="datePublished"],time[itemprop="dateModified"]'
-  )].slice(0,16).map(e=>({kind:/modified/i.test(e.getAttribute('property')||e.getAttribute('itemprop')||'')?'modified':'published',
+    'meta[property="article:published_time"],meta[property="article:modified_time"],meta[name="article:published_time"],meta[name="article:modified_time"],meta[itemprop="datePublished"],meta[itemprop="dateModified"],time[itemprop="datePublished"],time[itemprop="dateModified"]'
+  )].slice(0,16).map(e=>({kind:/modified/i.test(e.getAttribute('property')||e.getAttribute('name')||e.getAttribute('itemprop')||'')?'modified':'published',
     value:(e.getAttribute('content')||e.getAttribute('datetime')||'').slice(0,80)}));
   return {title:document.title,url:location.href,text,date_claims:dateClaims,
     headings:[...document.querySelectorAll('h1,h2,h3,h4')].map(e=>e.innerText).filter(Boolean),
@@ -646,6 +646,13 @@ def analyze_documents(documents, request, infer, *, limits=None, should_stop=Non
     return answer.strip(), evidence
 
 
+def cited_sources(answer, documents):
+    """A lista que acompanha o texto levado a outro lugar: sem ela as marcas [P1] chegavam soltas ao Bloco de Notas."""
+    used = [d for d in documents if f"[{d['id']}]" in answer] or documents
+    return "Fontes (texto resumido pelo modelo; confira nelas o que for importante):\n" + "\n".join(
+        f"[{d['id']}] {d['title']} — {d['url']}" for d in used)
+
+
 def coverage_report(documents, *, visual_enabled=True, visuals_requested=True):
     lines = []
     for doc in documents:
@@ -666,7 +673,7 @@ def coverage_report(documents, *, visual_enabled=True, visuals_requested=True):
         if c["frames_unread"]:
             details.append(f"{c['frames_unread']} conteúdos incorporados não lidos")
         if c["reason"]:
-            details.append(c["reason"])
+            details.append(c["reason"].rstrip("."))
         if c["blocked_resources"]:
             details.append(f"{c['blocked_resources']} recursos bloqueados pelo leitor")
         line = f"- [{doc['id']}] {doc['title']} — {doc['url']}\n  Cobertura: " + "; ".join(details) + "."
@@ -795,7 +802,8 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
     if len(urls) > limits.pages:
         report += f"\n- {len(urls)-limits.pages} links ficaram pendentes pelo limite de fontes desta rodada."
     result = answer + "\n\n**Fontes e cobertura da leitura**\n\n" + report
-    return {"ok": True, "status": "done", "result": result, "say": result, "answer": answer, "turns": 1, "trail": [],
+    return {"ok": True, "status": "done", "result": result, "say": result, "turns": 1, "trail": [],
+            "answer": answer + "\n\n" + cited_sources(answer, documents),
             "title": documents[0]["title"], "url": documents[0]["url"], "web_sources": evidence,
             "reading": {"method": "public_browser_multimodal", "chars": sum(len(d["text"]) for d in documents),
                         "pages": len(documents), "visual_views": sum(len(d["views"]) for d in documents),

@@ -32,7 +32,10 @@ from typing import Optional
 MAX_TURNS = 200          # conversa inteira (o contexto do modelo usa so as ultimas)
 from core.runtime_paths import state_path
 SESSIONS_DIR = state_path("memory/sessions", Path(__file__).resolve().parent.parent / "memory" / "sessions")
-_LASTING = re.compile(r"\b(?:nunca|jamais)\b", re.I)
+# O que a pessoa manda valer daqui em diante, e não só nesta conversa
+_LASTING = re.compile(r"\b(?:nunca|jamais|a partir de agora|de agora em diante|daqui (?:em diante|(?:pra|para a?) ?frente))\b",
+                      re.I)
+_LASTING_BYTES = (b"unca", b"amais", b"agora", b"diante", b"frente")   # filtro barato antes de abrir o JSON
 
 
 def _alive(hwnd) -> bool:
@@ -525,15 +528,16 @@ class Session:
 
     @staticmethod
     def lasting_orders(skip: str, base: Optional[Path] = None) -> list[str]:
-        """Falas de outras conversas com "nunca" ou "jamais", da mais antiga à mais nova: a conversa respondia "a partir
-        de agora não farei" e a conversa seguinte mexia no arquivo. Apagar a conversa apaga a ordem."""
+        """Falas de outras conversas com uma ordem que continua valendo, da mais antiga à mais nova: a conversa
+        respondia "a partir de agora não farei" e a conversa seguinte mexia no arquivo. Apagar a conversa apaga a ordem."""
         found = []
         for path in (base or SESSIONS_DIR).glob("*.json"):
             try:
                 raw = path.read_bytes()
             except OSError:
                 continue
-            if path.stem == skip or not (b"unca" in raw or b"amais" in raw):
+            low = raw.lower()
+            if path.stem == skip or not any(mark in low for mark in _LASTING_BYTES):
                 continue
             data = Session.read_saved(path.stem, base)
             if data:

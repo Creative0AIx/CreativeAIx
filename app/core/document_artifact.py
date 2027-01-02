@@ -68,7 +68,9 @@ _NAMED_FILE = (r'"?(?:[A-Za-z]:[\\/][^\n"<>|*?]*?|[\w.%~-]+(?:[\\/][\w.-]+)*?)'
                r'\.(?:docx|pdf|xlsx|pptx|md|txt|csv|json)\b"?')
 # "resume o X", "um resumo do X": o X é lido, não entregue. Ele contava como o formato pedido, e o app criava outro X
 _SOURCE_NAME = re.compile(
-    r"(?<!\w)(?:(?:resum|analis|audit|l[eê]|traduz)\w*\s+(?:[oa]s?\s+|est[ea]s?\s+|ess[ea]s?\s+|(?:meu|minha)s?\s+)?"
+    # "o meu relatório.docx" tem artigo e possessivo: sem os dois, o arquivo contava como formato e o texto era inventado
+    r"(?<!\w)(?:(?P<read>(?:resum|analis|audit|l[eê]|traduz)\w*)\s+"
+    r"(?:(?:[oa]s?|d[oae]s?|est[ea]s?|ess[ea]s?)\s+)?(?:(?:meu|minha|nosso|nossa)s?\s+)?"
     r"|d(?:[oae]s?|est[ea]|ess[ea])\s+)(?:(?:arquivo|documento|pdf|word|relat[oó]rio|planilha)\s+)?"
     rf"(?P<file>{_NAMED_FILE})", re.I)
 _TEXT_SOURCES = (".txt", ".md", ".docx", ".pdf", ".pptx")         # tabela tem leitor próprio (core/tables.py)
@@ -79,6 +81,21 @@ def requested_formats(task):
     # Arquivo que já existe é a origem: "lê C:/x/vendas.csv e cria um relatório no Word" entregava também um CSV
     asked = _SOURCE_NAME.sub(" ", task or "")
     return _formats_in(_without_sources(asked)) or _formats_in(asked)
+
+
+def _spelled(task, match):
+    """Os nomes possíveis de um arquivo citado, do mais longo ao mais curto: sem pasta nem aspas, "relatório final.docx"
+    vale inteiro quando esse arquivo existe, e não só "final.docx"."""
+    name = match[0].strip('"')
+    if os.path.isabs(name) or match[0].startswith('"'):
+        return [name]
+    before = task[:match.start()].split()[-5:]
+    return [" ".join([*before[start:], name]) for start in range(len(before))] + [name]
+
+
+def asked_to_read(task) -> set:
+    """Os arquivos que a pessoa mandou ler, resumir ou traduzir: sem eles não há o que fazer."""
+    return {match["file"].strip('"') for match in _SOURCE_NAME.finditer(task or "") if match["read"]}
 
 
 def source_files(task):
@@ -93,8 +110,10 @@ def source_files(task):
         kind = os.path.splitext(name)[1].lower()
         if kind not in _TEXT_SOURCES or is_network_path(name):
             continue
-        places = [name] if os.path.isabs(name) else [
-            os.path.join(root if os.path.isdir(root) else os.path.dirname(root), name) for root in request_roots(task)]
+        roots = [] if os.path.isabs(name) else [root if os.path.isdir(root) else os.path.dirname(root)
+                                                for root in request_roots(task)]
+        places = [name] if os.path.isabs(name) else [os.path.join(root, spelled)
+                                                     for spelled in _spelled(task, match) for root in roots]
         path = next((os.path.normpath(place) for place in places if os.path.isfile(place)), "")
         cited = any(start <= match.start() < end for start, end in grammar)
         if path and (cited or kind[1:] not in wanted):

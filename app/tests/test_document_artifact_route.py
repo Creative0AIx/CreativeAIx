@@ -94,6 +94,28 @@ class Sources(unittest.TestCase):
         with mock.patch("core.ai_client.local_brain", return_value=""):
             self.assertIsNotNone(artifact_route(f"gera um pdf do {self.root}/ata.txt"), "no modo API não há laço")
 
+    def test_a_file_named_with_article_and_owner_is_the_source(self):
+        """02/01: "resume o meu relatório final.docx", sem esse arquivo, gerava um resumo inventado e dizia "conferidos"."""
+        for said, expected in (("resume o meu relatório final.docx", ""), ("analisa a minha nossa ata.pdf", ""),
+                               ("resume o meu relatório final.docx em pdf", "pdf")):
+            self.assertEqual(requested_format(said), expected, said)
+        self.assertEqual(source_files("resume o meu relatório final.docx"), ([], ["final.docx"]))
+        (self.root / "relatório final.txt").write_text("x", encoding="utf-8")
+        found = source_files(f'resume o meu relatório final.txt que está na pasta "{self.root}"')[0]
+        self.assertEqual(found, [os.path.normpath(self.root / "relatório final.txt")])
+
+    def test_without_the_file_the_person_is_asked_where_it_is(self):
+        from agents.maestro import Maestro
+        from core.local_helper import Route
+        said = "resume o meu relatório final.docx"
+        with mock.patch("core.local_helper.route", return_value=Route("acao", (("FILE", said),))):
+            plan = Maestro._local_plan(said)
+        self.assertEqual(plan["subtasks"], [])
+        self.assertIn("Diga em que pasta", plan["message"])
+        # "a lista do mercado.txt" é o nome do que vai ser criado, não uma fonte a ler
+        with mock.patch("core.local_helper.route", return_value=Route("acao", (("FILE", "cria a lista do mercado.txt"),))):
+            self.assertTrue(Maestro._local_plan("cria a lista do mercado.txt")["subtasks"])
+
     def test_a_missing_source_is_told_by_name(self):
         from agents.maestro import Maestro
         from core.local_helper import Route

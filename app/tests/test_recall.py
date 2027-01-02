@@ -69,6 +69,15 @@ class RecallTests(unittest.TestCase):
         recall.record("abre o paint", STEPS, True)
         self.assertIsNotNone(recall.replay("abre o paint"))
 
+    def test_a_path_that_just_failed_stops_being_offered_as_working(self):
+        """Deu certo uma vez e falhou depois: ia ao modelo como "já deu certo aqui"."""
+        recall.record("abre o relatorio secreto", STEPS, True)
+        recall.record("abre o relatorio secreto", STEPS, False)
+        with mock.patch("core.ai_client.local_brain", return_value="ollama:x"):
+            self.assertNotIn("relatorio secreto", recall.hint("abre o relatorio secreto", "DESKTOP"))
+            recall.record("abre o relatorio secreto", STEPS, True)
+            self.assertIn("relatorio secreto", recall.hint("abre o relatorio secreto", "DESKTOP"))
+
     def test_destructive_and_local_content_never_replay(self):
         recall.record("apaga o rascunho", [("FILE", [{"action": "delete_file", "params": {"path": "C:\\x.txt"}}])], True)
         self.assertIsNone(recall.replay("apaga o rascunho"))

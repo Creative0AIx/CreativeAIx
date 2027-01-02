@@ -519,8 +519,51 @@ def largest_files(limit: int = 12, seconds: float = 8.0, folders=None) -> str:
             + ("\n\n(Busca parcial: parei pelo tempo.)" if partial else ""))
 
 
-def computer_info() -> str:
-    """Disco, memória, bateria e tempo ligado. Só leitura, sem nome de usuário, rede nem programas."""
+def _windows_open() -> list:
+    """Os programas com janela na tela. Só o nome do programa: o título mostra assunto de e-mail e nome de documento."""
+    import ctypes
+    from ctypes import wintypes
+
+    import psutil
+    user, dwm, found = ctypes.windll.user32, ctypes.windll.dwmapi, set()
+
+    def look(hwnd, _):
+        hidden = wintypes.DWORD()
+        dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(hidden), ctypes.sizeof(hidden))   # escondida pelo Windows
+        if not user.IsWindowVisible(hwnd) or hidden.value or not user.GetWindowTextLengthW(hwnd):
+            return True
+        pid, title = wintypes.DWORD(), ctypes.create_unicode_buffer(120)
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        user.GetWindowTextW(hwnd, title, 120)
+        try:
+            name = psutil.Process(pid.value).name().removesuffix(".exe")
+        except psutil.Error:
+            return True
+        if name.lower() == "applicationframehost":          # apps da Loja: o nome deles está no fim do título
+            name = title.value.split(" - ")[-1]
+        if title.value != "Program Manager":
+            found.add(name)
+        return True
+
+    user.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(look), 0)
+    return sorted(found, key=str.lower)
+
+
+def _memory_by_program(limit: int = 6) -> list:
+    """[(programa, bytes)] dos que mais ocupam memória, somando os processos de cada um."""
+    import psutil
+    total: dict = {}
+    for process in psutil.process_iter(["name", "memory_info"]):
+        name, used = process.info.get("name"), process.info.get("memory_info")
+        if name and used and name not in ("MemCompression", "Registry", "System"):   # do Windows, não são programas
+            name = name.removesuffix(".exe")
+            total[name] = total.get(name, 0) + used.rss
+    return sorted(total.items(), key=lambda row: -row[1])[:limit]
+
+
+def computer_info(programs: bool = False) -> str:
+    """Disco, memória, bateria e tempo ligado. Só leitura, sem nome de usuário nem rede. `programs` (só para o modelo
+    deste computador) acrescenta o que está aberto e o que mais usa memória."""
     import ctypes
     import shutil
     from ctypes import wintypes
@@ -561,4 +604,8 @@ def computer_info() -> str:
     minutes = int(kernel.GetTickCount64() // 60000)
     days, hours = divmod(minutes // 60, 24)
     lines.append("Ligado há " + (f"{days} d " if days else "") + f"{hours} h {minutes % 60} min.")
+    if programs:
+        lines.append("Programas com janela aberta: " + (", ".join(_windows_open()) or "nenhum") + ".")
+        lines.append("Mais memória em uso: " + "; ".join(f"{name} {gb(used)}" for name, used in _memory_by_program())
+                     + ".")
     return "\n".join(lines)

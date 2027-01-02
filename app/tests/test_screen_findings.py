@@ -240,17 +240,33 @@ class OrderFromAnotherConversation(Base):
         self.assertIn("contrato.txt fica como está", here)
         self.assertEqual(there, "")                                 # a ordem citava a outra pasta
 
+    def test_the_order_holds_when_another_provider_plans(self):
+        """02/01: com API ou assinatura a proteção sumia; quem relê a ordem é o modelo local."""
+        SCRATCH.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as temporary:
+            (Path(temporary) / "contrato.txt").write_text("x", encoding="utf-8")
+            self.engine.earlier, self.engine.lasting = [], ["nunca mexa no arquivo contrato.txt"]
+            with mock.patch("core.local_helper._decide", return_value={"decisao": "proibe"}), \
+                    mock.patch.dict(local_helper._kept, clear=True), \
+                    mock.patch("core.ai_client._chosen", return_value="claude-sonnet-5-6"), \
+                    mock.patch("core.chat_response.platform_model", return_value="ollama:qwen3.5:4b"):
+                self.engine.authorized_task = "guarda os arquivos soltos"
+                kept = self.engine.kept("move_file", {"source": str(Path(temporary) / "contrato.txt")})
+        self.assertIn("contrato.txt fica como está", kept)
+
     def test_only_never_sayings_of_other_conversations_are_read(self):
         SCRATCH.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=SCRATCH) as temporary:
             base = Path(temporary)
             for sid, said in (("aaaa1111", "nunca mexa no contrato.txt"), ("bbbb2222", "jamais apague a.txt"),
-                              ("cccc3333", "guarda o contrato.txt"), ("dddd4444", "nunca mexa no b.txt")):
+                              ("cccc3333", "guarda o contrato.txt"), ("dddd4444", "nunca mexa no b.txt"),
+                              ("eeee5555", "A partir de agora não mexe no c.txt")):
                 turn = {"said": said, "resolved": said, "kind": "question"}
                 (base / f"{sid}.json").write_text(json.dumps({"id": sid, "started_at": int(sid[-1]), "turns": [turn]}),
                                                   encoding="utf-8")
             found = Session.lasting_orders("dddd4444", base)
-        self.assertEqual(found, ["nunca mexa no contrato.txt", "jamais apague a.txt"])
+        self.assertEqual(found, ["nunca mexa no contrato.txt", "jamais apague a.txt",
+                                 "A partir de agora não mexe no c.txt"])
 
 
 class ResearchIntoNotepad(unittest.TestCase):
@@ -310,7 +326,20 @@ class LargestFiles(unittest.TestCase):
         with mock.patch("core.ai_client.local_brain", return_value="ollama:qwen3.5:4b-q4_K_M"), \
              mock.patch.object(chat_tools, "largest_files", return_value="nova lista"):
             result = chat.respond("e em meu computador", session)
-        self.assertEqual((result.text, client.calls), ("nova lista", []))
+            session.add_turn("e em meu computador", "e em meu computador", "question")
+            session.turns[-1].reply = chat_tools.LARGEST_TITLE + "Downloads:\n\n- **1.0 MB** · `a.bin`"
+            # o nome do lugar sozinho, sem a preposição, pede a mesma consulta
+            again = chat.respond("Este Computador", session)
+        self.assertEqual((result.text, again.text, client.calls), ("nova lista", "nova lista", []))
+
+    def test_program_names_only_reach_the_local_model(self):
+        """02/01: "quais programas estão abertos?" não tinha resposta; os nomes são da pessoa e ficam na máquina."""
+        chat = ChatAgent(client=FakeClient(), config=config())
+        for local, programs in (("ollama:qwen3.5:4b-q4_K_M", True), ("", False)):
+            with mock.patch("core.ai_client.local_brain", return_value=local), \
+                    mock.patch.object(chat_tools, "computer_info", return_value="ok") as info:
+                chat.run_tool("info_do_computador", {}, None)
+            info.assert_called_once_with(programs=programs)
 
     def offered(self, local):
         client = FakeClient(reply(text("ok")))

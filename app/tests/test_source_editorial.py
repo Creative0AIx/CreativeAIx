@@ -27,7 +27,8 @@ class Assessment(unittest.TestCase):
                                          rows, "python.org")
         self.assertTrue(result["P1"]["quote_confirmed"])
         self.assertTrue(result["P1"]["requested_domain"])
-        self.assertIn("relevância alta, fonte oficial", source_editorial.describe(result["P1"]))
+        self.assertIn("relevância alta", source_editorial.describe(result["P1"]))
+        self.assertNotIn("fonte ", source_editorial.describe(result["P1"]))       # o tipo é palpite do modelo
         self.assertFalse(result["P2"]["quote_confirmed"])
         self.assertIn("não comprovada", source_editorial.describe(result["P2"]))
         self.assertIn("sem data declarada", source_editorial.describe(result["P2"]))
@@ -89,6 +90,15 @@ class VisualCost(unittest.TestCase):
         _, calls = self.research("Explique o gráfico destas páginas")
         self.assertEqual(Reader.reads, [True, True, True])
         self.assertEqual(calls, [4, 2, 0])   # dois lotes visuais e a síntese
+
+    def test_the_text_to_be_copied_carries_the_sources_it_cites(self):
+        """02/01: o resumo chegou ao Bloco de Notas com [P1] e [P2] e nenhuma lista dizendo o que eram."""
+        result, _ = self.research("Compare as versões nestas páginas")
+        written = result["answer"]
+        self.assertIn("Resposta [P1].", written)
+        self.assertIn("[P1] T — https://www.python.org/a", written)
+        self.assertNotIn("https://www.python.org/b", written)                      # só o que foi citado
+        self.assertNotIn("Cobertura", written)
 
     def test_requirement_words(self):
         self.assertTrue(needs_visuals("o que mostra a figura?"))

@@ -1039,7 +1039,7 @@ class AutomationEngine(FileActions, WebActions):
             self._note_written(p["hwnd"])
             if not _paste_front(p.get("hwnd"), text):
                 return _NO_FOCUS.format(t=got[:40])
-            return f"✅ '{got[:25]}': {text[:40]}"
+            return f"✅ '{got[:40]}': {text[:40]}"
         if p.get("hwnd"):
             return "⛔ Não consegui confirmar a janela indicada; não procurei outro documento."
         # Documento em branco garantido por blank_document: digita NELE
@@ -1051,7 +1051,7 @@ class AutomationEngine(FileActions, WebActions):
                 self._note_written(doc)
                 if not _paste_front(doc, text):
                     return _NO_FOCUS.format(t=got[:40])
-                return f"✅ '{got[:25]}': {text[:40]}"
+                return f"✅ '{got[:40]}': {text[:40]}"
             return "⛔ O documento em branco deixou de estar confirmado."
         search = title.lower()
         for _ in range(8):
@@ -1063,7 +1063,7 @@ class AutomationEngine(FileActions, WebActions):
                         self._note_written(w._hWnd)
                         if not _paste_front(w._hWnd, text):
                             return _NO_FOCUS.format(t=w.title[:40])
-                        return f"✅ '{title[:25]}': {text[:40]}"
+                        return f"✅ '{title[:40]}': {text[:40]}"
             except: pass
             time.sleep(0.4)
         return f"❌ Janela: '{title}'"
@@ -1422,6 +1422,10 @@ class AutomationEngine(FileActions, WebActions):
         from core.provider_registry import provider_of
         model = _chosen(get_config().get_model("file"))
         if not provider_of(model).local:
+            # Com API ou assinatura a ordem vale igual: quem relê a fala é o modelo deste computador
+            from core.chat_response import platform_model
+            model = platform_model(get_config())
+        if not model or not provider_of(model).local:
             return ""
         for path in paths:
             name = os.path.basename(path.rstrip("\\/"))

@@ -188,7 +188,6 @@ def browser_plan(text):
                           "params": {"app": "navegador padrão", "action_type": "open"}}]}
 
 
-_WEBMAIL = ("mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "mail.yahoo.com")
 _MAIL_WORDS = {"email", "emails", "mail"}
 _PICK_WORDS = {"clica", "clique", "clicar", "abre", "abra", "abrir", "entra", "entre", "entrar"}
 
@@ -205,7 +204,8 @@ def open_mail_target(session, text) -> str:
     window = browser_uia.browser_window()
     url = browser_uia.current_url(window) if window is not None else ""
     host = urlsplit(url).hostname or ""
-    if host not in _WEBMAIL or ("outlook" in words and "outlook" not in host):
+    from core.action_risk import WEBMAIL
+    if host not in WEBMAIL or ("outlook" in words and "outlook" not in host):
         return ""
     session.remember_web(window.handle, url, browser_uia.page_title(window), [])
     return "web"

@@ -253,13 +253,13 @@ def _fell_short(said: str, path: str) -> bool:
 
 
 def _past_index() -> Index:
-    """Índice das experiências (chamar com _lock)."""
+    """Índice das experiências (chamar com _lock). "Deu certo" é o que o último resultado diz."""
     global _loaded
     data = _load()
     if data is _loaded[1] and _loaded[2] is not None:
         return _loaded[2]
     index = Index([{"said": e["said"], "path": e["path"], "agent": e["agent"], "kind": "experiencia",
-                    "worked": e.get("ok", 0) >= e.get("fail", 0)} for e in data["entries"].values()
+                    "worked": not e.get("fail", 0)} for e in data["entries"].values()
                    if e.get("said") and not _fell_short(e["said"], e["path"])])
     if data is _loaded[1]:
         _loaded = (_loaded[0], data, index)

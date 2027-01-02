@@ -1,6 +1,7 @@
 """Avaliação semântica e editorial das fontes lidas, sem chamada extra ao modelo.
 
-O julgamento (relevância, tipo de fonte) vem junto da síntese e é DECLARAÇÃO do modelo. O host confere o que dá
+O julgamento de relevância vem junto da síntese e é DECLARAÇÃO do modelo. O tipo de fonte ele também declarava, e
+chamava reportagem e página de biografia de "fonte primária": deixou de ser pedido e mostrado. O host confere o que dá
 para conferir: o trecho citado existe na página, o domínio é o pedido ou é público/acadêmico, há data declarada.
 Sem trecho conferido, a relevância fica "não comprovada". Nada aqui atesta que a fonte está certa.
 """
@@ -13,13 +14,12 @@ from urllib.parse import urlsplit
 
 MARK = "<<<FONTES>>>"
 RELEVANCE = ("alta", "media", "baixa", "nenhuma")
-KINDS = ("oficial", "primaria", "imprensa", "comercial", "comunidade", "opiniao")
-_LABELS = {"media": "média", "primaria": "primária", "opiniao": "opinião"}
+_LABELS = {"media": "média"}
 _PUBLIC = re.compile(r"\.(?:gov|edu|jus|leg|mil)(?:\.[a-z]{2})?$")
 
 INSTRUCTION = f"""
 Depois da resposta, escreva em uma linha separada {MARK} e, em seguida, um array JSON com um item por fonte:
-{{"id":"P1","relevancia":"alta|media|baixa|nenhuma","tipo":"{'|'.join(KINDS)}","trecho":"..."}}
+{{"id":"P1","relevancia":"alta|media|baixa|nenhuma","trecho":"..."}}
 "trecho" é uma cópia LITERAL, de 20 a 200 caracteres, do texto da fonte que responde ao pedido; sem um trecho que
 responda, use relevancia "nenhuma" e trecho vazio. O bloco é metadado: não o mencione na resposta."""
 
@@ -50,12 +50,10 @@ def assess(documents: list, rows: list, domain: str = "") -> dict:
         row = declared.get(doc["id"]) or {}
         host = (urlsplit(doc["url"]).hostname or "").rstrip(".")
         relevance = str(row.get("relevancia", "")).lower().replace("é", "e")
-        kind = unicodedata.normalize("NFKD", str(row.get("tipo", "")).lower()).encode("ascii", "ignore").decode()
         quote = row.get("trecho") if isinstance(row.get("trecho"), str) else ""
         confirmed = len(quote.strip()) >= 20 and _plain(quote) in _plain(doc["text"])
         result[doc["id"]] = {
             "relevance": relevance if relevance in RELEVANCE else "",
-            "kind": kind if kind in KINDS else "",
             "quote": quote.strip()[:200] if confirmed else "",
             "quote_confirmed": confirmed,
             "requested_domain": bool(domain) and (host == domain or host.endswith("." + domain)),
@@ -80,5 +78,4 @@ def describe(value: dict) -> str:
         name = "não comprovada (o trecho citado pelo modelo não está na página)"
     elif value["quote_confirmed"]:
         checked.append("trecho conferido na página")
-    kind = f", fonte {_LABELS.get(value['kind'], value['kind'])}" if value["kind"] else ""
-    return f"Avaliação: relevância {name}{kind} (julgamento do modelo); " + ", ".join(checked) + "."
+    return f"Avaliação: relevância {name} (julgamento do modelo); " + ", ".join(checked) + "."

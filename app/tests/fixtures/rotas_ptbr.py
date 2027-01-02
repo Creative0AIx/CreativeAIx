@@ -56,4 +56,8 @@ CASOS = [
     ("C3", "conversa", (("pesquisa passagem para Recife", "WEB"),), "quanto é 15% de 480?", {"conversa"}),
     ("C4i", "conversa", (("cria a pasta projeto", "FILE"),), "muda o nome dela pra compras", {"FILE"}),
     ("C5i", "conversa", (("abre a calculadora", "DESKTOP"),), "fechei sem querer, abre de novo", {"DESKTOP"}),
+    # 02/01: pergunta sobre o que acabou de ser mostrado é conversa; pedido educado continua ordem
+    ("C6", "conversa", (("quais arquivos mais pesados no meu computador", "conversa"),), "qual é o maior deles?", {"conversa"}),
+    ("C7", "conversa", (("separa minhas fotos por mês", "FILE"),), "quantas ficaram em cada um?", {"conversa"}),
+    ("C8i", "conversa", (("abre o spotify", "DESKTOP"),), "quando puder, fecha ele pra mim?", {"DESKTOP"}),
 ]

@@ -358,7 +358,14 @@ class LiteralWriteTests(unittest.TestCase):
 
 class GateTests(unittest.TestCase):
     def test_message_row_is_content_and_opens_without_confirmation(self):
-        self.assertIsNone(ui_risk("click", BANK_ROW, web=True, role="linha"))
+        self.assertIsNone(ui_risk("click", BANK_ROW, web=True, role="linha",
+                                  window="https://mail.google.com/mail/u/0/#inbox"))
+        self.assertIsNone(ui_risk("click", BANK_ROW, app=True, role="linha", window="Caixa de Entrada - Outlook"))
+
+    def test_the_same_long_row_outside_a_mailbox_asks(self):
+        """A exceção era pelo tamanho do rótulo: numa loja, uma linha longa com "pagar" era clicada sem perguntar."""
+        for window in ("https://loja.exemplo/pedidos", "https://loja.exemplo/gmail", "", "Banco Exemplo"):
+            self.assertEqual(ui_risk("click", BANK_ROW, web=True, role="linha", window=window), "pagar", window)
 
     def test_controls_and_short_rows_keep_the_confirmation(self):
         self.assertEqual(ui_risk("click", BANK_ROW, web=True, role="botao"), "pagar")

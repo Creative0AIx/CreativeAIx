@@ -407,7 +407,14 @@ class Snapshot:
         return "\n".join(lines)
 
 
-def _find_visible(doc):
+def _spoken_id(automation_id: str) -> str:
+    """"btnSalvarCopia" -> "btn Salvar Copia": o nome de um controle que o programa não rotulou; "" para número ou
+    código. As palavras separadas contam no risco: "DeleteButton" pede confirmação como "Delete"."""
+    text = " ".join(re.sub(r"(?<=[a-zà-ÿ])(?=[A-ZÀ-Ý])|[_.\-]+", " ", automation_id or "").split())
+    return text if re.fullmatch(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ ]{2,40}", text) else ""
+
+
+def _find_visible(doc, unnamed_by_id: bool = False):
     """Uma unica consulta UIA em lote: controles interativos + textos NAO fora da tela.
     Percorrer a arvore elemento a elemento levava ~6 s na Wikipedia; assim ~0,3 s."""
     from pywinauto.uia_defines import IUIA
@@ -415,7 +422,7 @@ def _find_visible(doc):
     iuia, dll = u.iuia, u.UIA_dll
     cr = iuia.CreateCacheRequest()
     for pid in (dll.UIA_NamePropertyId, dll.UIA_ControlTypePropertyId,
-                dll.UIA_BoundingRectanglePropertyId, dll.UIA_ValueValuePropertyId):
+                dll.UIA_BoundingRectanglePropertyId, dll.UIA_ValueValuePropertyId, dll.UIA_AutomationIdPropertyId):
         cr.AddProperty(pid)
     ids = {getattr(dll, f"UIA_{ct}ControlTypeId"): ct for ct in list(INTERACTIVE) + ["Text", "Image"]}
     kinds = iuia.CreateOrConditionFromArray(
@@ -432,7 +439,10 @@ def _find_visible(doc):
                 val = e.GetCachedPropertyValue(dll.UIA_ValueValuePropertyId) or ""
             except Exception:
                 val = ""
-            out.append((ids.get(e.CachedControlType, ""), e.CachedName or "",
+            kind, name = ids.get(e.CachedControlType, ""), e.CachedName or ""
+            if unnamed_by_id and not name.strip() and kind in INTERACTIVE:
+                name = _spoken_id(e.CachedAutomationId)
+            out.append((kind, name,
                         str(val) if isinstance(val, str) else "",
                         (rc.left, rc.top, rc.right, rc.bottom), e))
         except Exception:
@@ -507,7 +517,7 @@ def snapshot(win=None, max_elems: int = 160, text_chars: int = 1500,
         return Snapshot(title, url, [], "", 0, blocked_reason(url, title), win)
     r = doc.rectangle()
     try:
-        found = _find_visible(doc)
+        found = _find_visible(doc, unnamed_by_id=app)
     except Exception:
         found = []
     drect = (r.left, r.top, r.right, r.bottom)

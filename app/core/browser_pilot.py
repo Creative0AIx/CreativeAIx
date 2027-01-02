@@ -433,7 +433,7 @@ class BrowserPilot:
             if (el.role, el.name) in self.inert:
                 return "já cliquei neste elemento e a página não trocou: escolha outro caminho", label
             state = B.element_state(el.elem)
-            sensitive = self._check("click", el.name, role=el.role,
+            sensitive = self._check("click", el.name, role=el.role, window=getattr(snap, "url", ""),
                                     target=lambda: binding(lambda: B.element_state(el.elem)))
             if state is None or not same_page() or B.element_state(el.elem) != state:
                 raise NeedsConfirmation("O alvo do clique mudou antes da execução.")
@@ -596,11 +596,11 @@ class BrowserPilot:
             self.allowed_sites.add(site)            # aprovado: o resto da tarefa navega nele sem perguntar
 
     def _check(self, act: str, label: str, submit: bool = False, key: str = "", *, target=None,
-               role: str = "") -> bool:
+               role: str = "", window: str = "") -> bool:
         if self.authorize_ui is None:
             return False
         from core.action_risk import ui_risk
-        kind = ui_risk(act, label, submit=submit, key=key, web=True, role=role)
+        kind = ui_risk(act, label, submit=submit, key=key, web=True, role=role, window=window)
         waited = time.time()
         binding = {"target": target} if target is not None else {}
         message = self.authorize_ui(kind, act, label, **binding) if kind else ""

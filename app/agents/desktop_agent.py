@@ -90,7 +90,9 @@ def _build_steps(app, params):
         # isto o texto caia no documento que o usuario ja estava editando.
         add("blank_document", {"app": "notepad"}, "Garantir documento em branco")
         if text and text.strip():
-            add("app_type", {"window_title": "Notas", "text": text, "require_untitled": True}, "Digitar")
+            # O Bloco de Notas deixa reler: o que entrou é conferido, como na janela já aberta
+            add("app_type", {"window_title": "Notas", "text": text, "require_untitled": True,
+                             "verify_literal": True}, "Digitar")
         return steps
 
     if app in ("word", "microsoft word"):

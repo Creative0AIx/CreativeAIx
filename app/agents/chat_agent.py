@@ -224,7 +224,9 @@ TOOLS = [
      "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
     {"name": "info_do_computador", "eager_input_streaming": True,
      "description": "Estado deste computador agora: espaço livre em cada disco, memória, bateria e há quanto tempo "
-                    "está ligado. Para \"quanto espaço tenho\", \"quanta bateria\" ou \"está com pouca memória?\".",
+                    "está ligado; no modelo local, também os programas abertos e os que mais usam memória. Para "
+                    "\"quanto espaço tenho\", \"quanta bateria\", \"o que está aberto?\" ou \"o que está pesando "
+                    "na memória?\".",
      "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
     {"name": BIG_FILES, "eager_input_streaming": True,
      "description": "Os arquivos que mais ocupam espaço nas pastas pessoais (Downloads, Documentos, Área de Trabalho, "
@@ -659,7 +661,8 @@ class ChatAgent:
         if name == "ver_imagem":
             return chat_tools.read_image(scope, args["caminho"])
         if name == "info_do_computador":
-            return chat_tools.computer_info()
+            from core.ai_client import local_brain
+            return chat_tools.computer_info(programs=bool(local_brain()))    # nomes de programas não saem da máquina
         if name == BIG_FILES:
             return chat_tools.largest_files()
         if name == "buscar_arquivos":

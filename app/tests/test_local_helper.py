@@ -363,6 +363,20 @@ class RoutingTheWholeRequest(unittest.TestCase):
             sub = Maestro.__new__(Maestro)._ask("quanto tá o dólar hoje?")["subtasks"][0]
         self.assertEqual(sub["params"], {"action_type": "research", "query": "quanto tá o dólar hoje"})
 
+    def test_a_question_about_what_was_just_shown_stays_here(self):
+        """02/01: "qual é o maior deles?", depois da lista de arquivos, era reescrita e ia para a busca na internet."""
+        for past, said, kind in (
+                ((("quais arquivos mais pesados", "conversa"),), "qual é o maior deles?", "conversa"),
+                ((("quais arquivos mais pesados", "conversa"),), "quanto tá o dólar agora?", "acao"),
+                ((("quem é o presidente da França?", "WEB"),), "quantos anos ele tem?", "acao"),
+                ((), "quanto eles cobram de frete nos Correios?", "acao")):
+            token = local_helper.talking.set(past)
+            try:
+                with self.decided({}, order=False), patch.object(local_helper, "_public_and_changing", return_value=True):
+                    self.assertEqual(local_helper.route(said).kind, kind, said)
+            finally:
+                local_helper.talking.reset(token)
+
     def test_what_was_found_is_what_gets_written(self):
         from agents.maestro import Maestro
         with self.decided({"cotação": "WEB", "bloco": "DESKTOP"},

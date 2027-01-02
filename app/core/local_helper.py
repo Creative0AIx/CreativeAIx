@@ -50,7 +50,7 @@ KINDS = ("continue", "new", "question", "clarify", "chat", "undo")
 
 _ROUTE = """Você decide quem atende um pedido feito a um assistente que opera o computador. Responda só o JSON.
 
-conversa: responder em texto (explicação, opinião, conselho, ideias, contas de cabeça, tradução, cumprimento, anotar no Diário do app e perguntas, inclusive sobre o que o assistente sabe fazer, sobre o que está escrito num arquivo de texto ou PDF e sobre este computador: espaço em disco, memória, bateria).
+conversa: responder em texto (explicação, opinião, conselho, ideias, contas de cabeça, tradução, cumprimento, anotar no Diário do app e perguntas, inclusive sobre o que o assistente sabe fazer, sobre o que está escrito num arquivo de texto ou PDF e sobre este computador: espaço em disco, memória, bateria e quais arquivos mais pesam ou ocupam espaço).
 DATA: criar planilha, controle com valores, tabela do Excel ou gráfico, mesmo com dados de um arquivo que já existe.
 CODE: criar ou consertar código, programa, site, jogo; criar documento, relatório, apresentação ou currículo.
 DESKTOP: abrir ou usar um programa instalado, inclusive escrever nele (bloco de notas, Word, calculadora, spotify).
@@ -358,11 +358,12 @@ def changes_itself(said: str, model: str) -> bool:
 _FACT = """A pessoa fez uma pergunta. De onde vem a resposta certa? Responda só o JSON.
 fixo: conhecimento que não muda: história, ciência, conceitos, contas, como fazer, opinião, conversa.
 mundo: fato público que muda com o tempo: cargo, preço, cotação, versão, recorde, placar, lançamento, clima.
-pessoal: a vida, o dinheiro, os contatos, os arquivos ou o computador de quem pergunta, ou algo dito antes nesta conversa.
+pessoal: a vida, o dinheiro, os contatos, os arquivos ou o computador de quem pergunta (inclusive a hora e a data de agora), ou algo dito antes nesta conversa.
 
 "quem é o governador do Ceará?" -> {"vem":"mundo"}
 "quem escreveu Dom Casmurro?" -> {"vem":"fixo"}
 "quanto eu gastei esse mês?" -> {"vem":"pessoal"}
+"que horas são?" -> {"vem":"pessoal"}
 "qual o celular mais vendido?" -> {"vem":"mundo"}
 "minha bateria está boa?" -> {"vem":"pessoal"}
 "como faço um bolo de milho?" -> {"vem":"fixo"}"""
@@ -388,6 +389,18 @@ opiniao: depende do gosto ou da memória dela: velho, inútil, feio, sem import�
 "apaga os maiores que 5 mb de C:/x" -> {"como":"regra"}"""
 _TASTE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["como"],
                  "properties": {"como": {"type": "string", "enum": ["regra", "opiniao"]}}}
+
+
+# Terceira pessoa e demonstrativo no plural apontam para algo já dito
+_SAID_BEFORE = re.compile(r"\b(?:(?:n|d|naqu|daqu|aqu)?el[ea]s?|[nd]?(?:ess|est)[ea]s)\b")
+
+
+def _about_this_talk(said: str, past: tuple) -> bool:
+    """"qual é o maior deles?", depois de uma lista de arquivos: reescrita sem a conversa, a pergunta parecia um fato
+    público e ia para a busca na internet. Apontando para o que foi dito, sem nenhum pedido recente à web, o assunto
+    está aqui."""
+    from core.lexicon import norm
+    return bool(past) and all(agent != "WEB" for _, agent in past) and bool(_SAID_BEFORE.search(norm(said)))
 
 
 def _public_and_changing(model: str, said: str) -> bool:
@@ -441,6 +454,9 @@ def bare_complement(said: str) -> bool:
         written, words = written[1:], words[1:]
     # a primeira como foi escrita: sem o acento, o verbo de "dá um zoom" vira a preposição "da"
     first = written[0] if words else ""
+    # "Este Computador" é o nome que o Windows dá ao lugar: sem a preposição, continua dizendo só onde
+    if re.fullmatch(r"(?:(?:este|esse|meu) )?(?:computador|pc)", " ".join(words)):
+        return True
     return 0 < len(words) <= 6 and first in ("em", "no", "na", "nos", "nas", "de", "do", "da", "dos", "das") \
         and not any(_REQUEST_VERB.match(w) for w in words)
 
@@ -462,7 +478,8 @@ def route(said: str, model: str = "") -> Route:
         who = _choose(key)
         ordered = bool(who) and _is_order(key)
         # Com a fonte em API ou MCP (model informado), quem responde é ela
-        if not who and not model and "?" in said and len(said) <= 300 and _public_and_changing(key[0], whole(said)):
+        if not who and not model and "?" in said and len(said) <= 300 and not _about_this_talk(said, key[2]) \
+                and _public_and_changing(key[0], whole(said)):
             who = "WEB"
     except Exception as error:
         logger.info("Sem decisão local sobre o pedido (%s)", type(error).__name__)
