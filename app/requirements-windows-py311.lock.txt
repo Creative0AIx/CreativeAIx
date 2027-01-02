@@ -30,7 +30,7 @@ onnxruntime==1.31.1
 openpyxl==3.1.5
 packaging==26.3
 pathvalidate==3.3.1
-pillow==13.0.0
+pillow==13.1.0
 pip==26.2.2
 piper-tts==1.8.0
 protobuf==7.36.2
