@@ -193,14 +193,15 @@ def tools(places: list) -> list:
 
 
 def media_keys() -> list:
-    """Som e música são teclas do teclado: não abrem programa nem clicam na tela."""
-    keys = [("pula essa faixa|passa essa música|vai para a próxima", "nexttrack"),
-            ("volta para a música de antes|repete a faixa anterior", "prevtrack"),
-            ("pausa o que está tocando|dá play de novo|para a música um instante", "playpause"),
-            ("som mais alto|sobe o volume|deixa mais alto", "volumeup"),
-            ("som mais baixo|abaixa um pouco o som|deixa mais baixo", "volumedown"),
-            ("tira o som|deixa sem áudio", "volumemute")]
-    return [(f"{phrase}{tail}", f"hotkey keys={combo}")
+    """Volume é tecla e música é comando ao player: não abrem programa nem clicam na tela."""
+    keys = [("pula essa faixa|passa essa música|vai para a próxima", "media do=next"),
+            ("volta para a música de antes|repete a faixa anterior", "media do=previous"),
+            ("pausa o que está tocando|para a música um instante", "media do=pause"),
+            ("dá play de novo", "media do=play"),
+            ("som mais alto|sobe o volume|deixa mais alto", "hotkey keys=volumeup"),
+            ("som mais baixo|abaixa um pouco o som|deixa mais baixo", "hotkey keys=volumedown"),
+            ("tira o som|deixa sem áudio", "hotkey keys=volumemute")]
+    return [(f"{phrase}{tail}", combo)
             for phrases, combo in keys for phrase in phrases.split("|") for tail in TAILS[:4]]
 
 

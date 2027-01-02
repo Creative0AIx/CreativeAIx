@@ -60,7 +60,14 @@ class Contract(unittest.TestCase):
 
     def test_missing_model_low_memory_server_error_and_strict_offline_change_nothing(self):
         self.assertIsNone(helper(installed=False).rank("saldo", NOTES))
-        self.assertIsNone(helper(free=1.0).rank("saldo", NOTES))
+        self.assertIsNone(helper(free=1.0, loaded=False).rank("saldo", NOTES))
+        # É o único modelo do pedido: o passo seguinte o carregaria de qualquer jeito
+        only = helper(free=1.0, loaded=False)
+        with patch("core.ai_client.local_brain", return_value=f"ollama:{only._tag()}"), \
+                patch.object(only, "_load", return_value=True):
+            self.assertEqual(only.rank("saldo", NOTES), [1, 0])
+        # A memória "ocupada" é o próprio modelo: já carregado, ele responde
+        self.assertEqual(helper(free=1.0).rank("saldo", NOTES), [1, 0])
         self.assertIsNone(helper(status=500).rank("saldo", NOTES))
         self.assertIsNone(helper(config={"privacy.offline": True}).rank("saldo", NOTES))
         allowed = helper(config={"privacy.offline": True, "privacy.allow_local_models": True})
@@ -245,6 +252,16 @@ class ChoosingWithTheConversation(unittest.TestCase):
             local_helper.talking.reset(token)
         self.assertLess(seen[0].index('"tchau" -> conversa'), seen[0].index(local_helper._ROUTE_AFTER))
 
+    def test_a_request_that_failed_does_not_teach_the_route(self):
+        """31/12: a pergunta sobre disco falhou uma vez na Janela e passou a ir para lá sem perguntar ao modelo."""
+        asked = "quanto espaço livre tem no meu disco?"
+        failed = [{"said": asked, "agent": "DESKTOP", "score": 1.0, "worked": False}]
+        with patch.object(local_helper, "_decide", return_value={"quem": "conversa"}) as decide, \
+                patch("core.recall.neighbors", return_value=failed), \
+                patch.dict(local_helper._chosen_agents, clear=True):
+            self.assertEqual(local_helper.local_agent(asked, "ollama:teste"), "")
+        self.assertNotIn(f'"{asked}" -> DESKTOP', decide.call_args.args[1])
+
     def test_the_agent_that_plans_blind_gets_a_whole_request(self):
         from agents.maestro import Maestro
         asked = []
@@ -267,10 +284,182 @@ class ChoosingWithTheConversation(unittest.TestCase):
                 local_helper.talking.reset(token)
         token = local_helper.talking.set((("abra a calculadora", "DESKTOP"),))
         try:
-            with patch.object(local_helper, "_decide", side_effect=ValueError("sem JSON")):
+            with patch.dict(local_helper._completed, clear=True), \
+                    patch.object(local_helper, "_decide", side_effect=ValueError("sem JSON")):
                 self.assertEqual(local_helper.whole(said, "ollama:teste"), said)
         finally:
             local_helper.talking.reset(token)
+
+
+class RoutingTheWholeRequest(unittest.TestCase):
+    """Conversa, ação e modelo indisponível são saídas diferentes, e nenhuma parte do pedido some no caminho."""
+
+    def setUp(self):
+        for cache in (local_helper._chosen_agents, local_helper._ordered, local_helper._split):
+            started = patch.dict(cache, clear=True)
+            started.start()
+            self.addCleanup(started.stop)
+        for started in (patch("core.recall.neighbors", return_value=[]),
+                        patch("core.ai_client.local_brain", return_value="ollama:teste")):
+            started.start()
+            self.addCleanup(started.stop)
+
+    def decided(self, agents, steps=(), order=True):
+        """agents: {trecho da fala: agente}; vale o primeiro trecho que aparece no pedido."""
+        def decide(model, system, said, schema, max_tokens):
+            if schema is local_helper._STEPS_SCHEMA:
+                return {"tarefas": [{"pedido": text, "quem": agent} for agent, text in steps]}
+            if schema is local_helper._ORDERS_SCHEMA:
+                return {"fazer": order}
+            return {"quem": next((agent for piece, agent in agents.items() if piece in said), "conversa")}
+        return patch.object(local_helper, "_decide", decide)
+
+    def test_silence_from_the_model_is_not_conversation(self):
+        with patch.object(local_helper, "_decide", side_effect=ConnectionError()):
+            self.assertEqual(local_helper.route("abre o paint").kind, "indisponivel")
+        with self.decided({}):
+            self.assertEqual(local_helper.route("abre o paint").kind, "conversa", "a falha não fica guardada")
+
+    def test_the_planner_says_the_model_did_not_answer(self):
+        from agents.maestro import Maestro
+        with patch.object(local_helper, "_decide", side_effect=ConnectionError()), \
+                patch("core.ollama_server.problem", return_value=""):
+            plan = Maestro.__new__(Maestro)._ask("abre o paint")
+        self.assertEqual((plan["route"], plan["subtasks"]), ("indisponivel", []))
+        self.assertIn("não respondeu", plan["message"])
+
+    def test_two_agents_become_two_steps_with_the_words_of_the_person(self):
+        said = "abre a calculadora e cria a pasta viagem"
+        with self.decided({"calculadora": "DESKTOP", "pasta": "FILE"},
+                          [("DESKTOP", "abre a calculadora"), ("CODE", "cria a pasta viagem")]):
+            self.assertEqual(local_helper.route(said).steps,
+                             (("DESKTOP", "abre a calculadora"), ("FILE", "cria a pasta viagem")))
+
+    def test_a_split_that_changes_the_request_is_refused(self):
+        said = "abre a calculadora e cria a pasta viagem"
+        for why, steps in (("perdeu", [("DESKTOP", "abre a calculadora"), ("FILE", "cria a pasta")]),
+                           ("inventou", [("DESKTOP", "abre a calculadora"), ("FILE", "cria a pasta viagem nova")]),
+                           ("trocou a ordem", [("FILE", "cria a pasta viagem"), ("DESKTOP", "abre a calculadora")])):
+            local_helper._split.clear()
+            with self.decided({"cria": "FILE", "abre": "DESKTOP"}, steps):
+                self.assertEqual(len(local_helper.route(said).steps), 1, why)
+
+    def test_dictated_text_never_becomes_an_order(self):
+        for said, inside in (("cria tarefas.txt com: ligar para a Ana, abrir o banco", "abrir o banco"),
+                             ('escreve "oi, abrir o banco" no recado.txt', 'abrir o banco" no recado.txt')):
+            first = said.split(", abrir")[0]
+            with self.decided({"abrir o banco": "WEB", first[:6]: "FILE"}, [("FILE", first), ("WEB", inside)]):
+                self.assertEqual(len(local_helper.route(said).steps), 1, said)
+
+    def test_searching_to_save_stays_with_who_saves(self):
+        said = "pesquisa os feriados e salva em feriados.txt"
+        with self.decided({"pesquisa": "WEB", "salva": "FILE"},
+                          [("WEB", "pesquisa os feriados"), ("FILE", "salva em feriados.txt")]):
+            self.assertEqual([agent for agent, _ in local_helper.route(said).steps], ["FILE"])
+
+    def test_a_question_for_the_web_is_only_read(self):
+        from agents.maestro import Maestro
+        with self.decided({"dólar": "WEB"}, order=False):
+            sub = Maestro.__new__(Maestro)._ask("quanto tá o dólar hoje?")["subtasks"][0]
+        self.assertEqual(sub["params"], {"action_type": "research", "query": "quanto tá o dólar hoje"})
+
+    def test_what_was_found_is_what_gets_written(self):
+        from agents.maestro import Maestro
+        with self.decided({"cotação": "WEB", "bloco": "DESKTOP"},
+                          [("WEB", "pesquisa a cotação do euro"), ("DESKTOP", "escreve no bloco de notas")]), \
+                patch("agents.desktop_agent._dictated", return_value=""):
+            web, desk = Maestro.__new__(Maestro)._ask("pesquisa a cotação do euro e escreve no bloco de notas")["subtasks"]
+        self.assertEqual(web["params"]["action_type"], "research")
+        self.assertEqual((desk["depends_on"], desk["params"]["text"]), (1, "{output_summary_1}"))
+
+    def test_the_order_itself_is_not_dictated_text(self):
+        """31/12: o modelo devolvia o comando inteiro, e "escreve no bloco de notas" ia parar dentro da janela."""
+        import json as js
+        from agents import desktop_agent
+        for said, copied, expected in (("escreve no bloco de notas", "escreve no bloco de notas", ""),
+                                       ("escreve oi mundo no bloco de notas", "oi mundo", "oi mundo")):
+            with patch.object(desktop_agent, "get_client") as client:
+                client.return_value.message.return_value = js.dumps({"texto": copied})
+                self.assertEqual(desktop_agent._dictated(said), expected, said)
+
+    def test_an_open_app_only_gets_what_is_its_own(self):
+        from types import SimpleNamespace
+        from agents.maestro import continue_plan
+        session = SimpleNamespace(target=lambda key: {"key": key})
+        with self.decided({"música": "DESKTOP", "gmail": "WEB"},
+                          [("DESKTOP", "pausa a música"), ("WEB", "abre o gmail")]):
+            self.assertIsNone(continue_plan("pausa a música e abre o gmail", "continue", "app:spotify", session))
+            self.assertIsNotNone(continue_plan("pausa a música", "continue", "app:spotify", session))
+
+    def test_a_learned_search_does_not_swallow_the_second_order(self):
+        from core.learned_plans import extract
+        self.assertNotEqual(extract("pesquisa bolo no google")[0], extract("pesquisa bolo e salva em bolo.txt no google")[0])
+        self.assertEqual(extract("pesquisa bolo no google")[0], extract("pesquisa pão de queijo no google")[0])
+
+    def test_the_reader_only_searches_what_the_person_said(self):
+        from core.automation import AutomationEngine
+        said = "quanto tá o dólar hoje?"
+        self.assertTrue(AutomationEngine._own_words("quanto tá o dólar hoje", said))
+        for other in ("", "senha do banco", "quanto tá o dólar hoje e o saldo", None):
+            self.assertFalse(AutomationEngine._own_words(other, said), other)
+        self.assertFalse(AutomationEngine._own_words("tem recado no meu gmail", "tem recado no meu gmail?"))
+
+
+class FilesAreNotWindows(unittest.TestCase):
+    def test_a_cited_file_without_a_program_does_not_go_to_the_window_agent(self):
+        """31/12: "transforma o letra.txt em mp3" ia para a Janela, que planejava dez cliques às cegas."""
+        import tempfile
+        from pathlib import Path
+        from core import installed_apps
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "letra.txt")
+            path.write_text("la", encoding="utf-8")
+            for said, apps, agent in ((f"transforma o {path} em mp3", [("Audacity", "a")], "FILE"),
+                                      (f"abre o {path} no audacity", [("Audacity", "a")], "DESKTOP"),
+                                      (f"transforma o {path} em mp3", None, "DESKTOP"),
+                                      (f"transforma o {path.with_name('nada.txt')} em mp3", [("Audacity", "a")], "DESKTOP")):
+                source = installed_apps.Catalog(loader=lambda found=apps: found or [])
+                with self.subTest(said=said, apps=apps), patch.dict(local_helper._chosen_agents, clear=True), \
+                     patch("core.recall.neighbors", return_value=[]), \
+                     patch.object(installed_apps, "_catalog", source), \
+                     patch.object(local_helper, "_decide", return_value={"quem": "DESKTOP"}):
+                    self.assertEqual(local_helper._choose(("ollama:x", said, ())), agent)
+
+
+class AnsweringTheWholeRequest(unittest.TestCase):
+    """Pedido separado por agente: a resposta fala de cada parte, com o estado dela."""
+    ASKED = ["abre a calculadora", "cria a pasta viagem", "abre o gmail"]
+
+    def test_each_part_is_told_with_its_own_state(self):
+        from core.composed_runtime import StageOutcome
+        from desktop.controller_reply import part_finished, whole_reply
+        turn = {"say": "Pronto, Calculadora está aberto."}
+        part_finished(turn, 0, None)
+        part_finished(turn, 1, StageOutcome.FAILED, "❌ Já existe uma pasta com esse nome.")
+        text = whole_reply(turn, self.ASKED)
+        self.assertEqual(text.splitlines(), [
+            "- Pronto, Calculadora está aberto.",
+            "- Cria a pasta viagem: não consegui concluir. Já existe uma pasta com esse nome.",
+            "- Não cheguei a fazer: abre o gmail."])
+
+    def test_unproven_is_not_told_as_failure(self):
+        from core.composed_runtime import StageOutcome
+        from desktop.controller_reply import part_finished, whole_reply
+        turn = {"say": "Cliquei, mas não consegui conferir."}
+        part_finished(turn, 0, StageOutcome.HALTED)
+        self.assertIn("cliquei, mas não consegui conferir", whole_reply(turn, self.ASKED))
+        self.assertNotIn("não consegui concluir", whole_reply(turn, self.ASKED).lower())
+
+    def test_the_writer_knows_what_nobody_checked(self):
+        from core.reply import compose
+        asked = []
+
+        def llm(system, user):
+            asked.append(user)
+            return "ok"
+        for state, expected in (("executado", "CONFERIDO: não"), ("conferido", "CONFERIDO: sim")):
+            compose("abre o x", "abre o x", "feito", True, llm=llm, state=state)
+            self.assertIn(expected, asked[-1])
 
 
 if __name__ == "__main__":

@@ -163,6 +163,13 @@ def _inside_an_app(query: str) -> bool:
     return any(get_lexicon().apps_in(where) for where in _INSIDE.findall(query) if where.lower() not in ("internet", "web"))
 
 
+def own_words_query(said):
+    """O que pesquisar numa pergunta: a própria fala da pessoa. "" quando ela aponta um endereço, um app ou algo dela
+    (a sessão aberta), que a leitura pública não alcança."""
+    text = " ".join(said.split()).strip(" .!?")
+    return "" if not text or urls_in(text) or _inside_an_app(text) else text[:1000]
+
+
 def literal_research_plan(task):
     """Pesquisa de fontes ou comparação de links, sempre só leitura; criação/envio seguem o Maestro."""
     text = task.strip()

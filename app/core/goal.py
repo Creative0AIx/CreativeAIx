@@ -141,6 +141,7 @@ class Goal:
 
 def quoted_roles(task: str) -> tuple[list, str]:
     """Caminhos absolutos entre aspas no pedido: (origens a ler, pasta de entrega)."""
+    from core.document_artifact import requested_formats
     sources, destination = [], ''
     for match in re.finditer(r'"([^"\r\n]+)"', task or ''):
         value = match[1]
@@ -152,6 +153,9 @@ def quoted_roles(task: str) -> tuple[list, str]:
         elif re.search(r'\b(?:na|em|para\s+a|pra|dentro\s+da|crie\s+a|cria\s+a)\s+pasta\s*$', before, re.I):
             # "crie X na pasta "C:\..."": pasta de entrega, não origem a ler. "da pasta" segue origem.
             destination = destination or value
+        elif (Path(value).suffix.lower().lstrip('.') in requested_formats(before) and not Path(value).exists()
+              and re.search(r'\b(?:em|como|para|pra)\s*$', before, re.I)):
+            destination = destination or value          # 'cria um Word em "C:\...\ata.docx"': o arquivo a criar
         else:
             sources.append(value)
     return sources, destination

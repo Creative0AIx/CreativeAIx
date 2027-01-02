@@ -32,6 +32,7 @@ from typing import Optional
 MAX_TURNS = 200          # conversa inteira (o contexto do modelo usa so as ultimas)
 from core.runtime_paths import state_path
 SESSIONS_DIR = state_path("memory/sessions", Path(__file__).resolve().parent.parent / "memory" / "sessions")
+_LASTING = re.compile(r"\b(?:nunca|jamais)\b", re.I)
 
 
 def _alive(hwnd) -> bool:
@@ -326,11 +327,21 @@ class Session:
             turns.pop(0)                         # sai o pedido mais antigo
         return prompt_text(tail)[:max_chars]
 
-    def work_messages(self, limit: int = 8, max_chars: int = 6000) -> list[dict]:
+    def work_messages(self, limit: int = 8, max_chars: int = 6000, request: str = "") -> list[dict]:
         """A conversa como mensagens para o agente que trabalha em arquivos, com o que foi FEITO em cada pedido
-        (caminhos exatos, do registro do app). Só a frase solta não diz o que é "ela" em "agora renomeia ela"."""
+        (caminhos exatos, do registro do app). Só a frase solta não diz o que é "ela" em "agora renomeia ela".
+        Com `request`, voltam também as falas mais antigas que tratam do mesmo assunto: um "nunca mexa no contrato"
+        dito dez pedidos antes saía da janela e era desobedecido."""
         rows, size = [], 0
-        for turn in reversed(self.prompt_turns()[-limit:]):
+        turns = self.prompt_turns()
+        older = []
+        if request and len(turns) > limit:
+            from core.context_engine import ConversationIndex, RememberedTurn
+            index = ConversationIndex([RememberedTurn(i, t.said, t.reply or t.summary or "")
+                                       for i, t in enumerate(turns[:-limit])])
+            older = [turns[found.turn] for found in sorted(index.select(request, limit=2, budget_bytes=2000),
+                                                           key=lambda found: found.turn)]
+        for turn in [*reversed(turns[-limit:]), *reversed(older)]:
             did = (turn.artifacts or {}).get("did") or []
             answer = (turn.reply or turn.summary or ("feito" if turn.success else "não consegui")).strip()[:700]
             if did:
@@ -511,6 +522,24 @@ class Session:
                 _write_json(base / f"{sid}.json", data)
                 return True
         return False
+
+    @staticmethod
+    def lasting_orders(skip: str, base: Optional[Path] = None) -> list[str]:
+        """Falas de outras conversas com "nunca" ou "jamais", da mais antiga à mais nova: a conversa respondia "a partir
+        de agora não farei" e a conversa seguinte mexia no arquivo. Apagar a conversa apaga a ordem."""
+        found = []
+        for path in (base or SESSIONS_DIR).glob("*.json"):
+            try:
+                raw = path.read_bytes()
+            except OSError:
+                continue
+            if path.stem == skip or not (b"unca" in raw or b"amais" in raw):
+                continue
+            data = Session.read_saved(path.stem, base)
+            if data:
+                found += [(turn.get("at") or data.get("started_at") or 0, turn["said"])
+                          for turn in data["turns"] if _LASTING.search(turn["said"])]
+        return [said for _, said in sorted(found, key=lambda row: row[0])][-40:]
 
     @staticmethod
     def delete_saved(sid: str, base: Optional[Path] = None) -> bool:

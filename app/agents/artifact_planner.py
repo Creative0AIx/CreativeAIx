@@ -70,6 +70,8 @@ def _plain_cells(manifest) -> None:
 
 
 DOCUMENT = '''Produza o conteúdo final de um documento profissional, usando somente dados disponíveis no pedido e no CONTEXTO.
+Se a pessoa já disse o texto ou os itens do documento, escreva exatamente eles e mais nada: sem introdução, resumo,
+seções ou explicação a mais. Se ela disse só o assunto, escreva o documento completo.
 JSON: name (ASCII curto), title, subtitle, author, header, footer (vazios quando não houver), toc (true para documentos
 com 3+ seções), blocks e references. Blocos: heading (level 1-3, text), paragraph (text), list (items, ordered), table (header, rows,
 caption), quote, note (destaque), chart (title, labels, values numéricos REAIS do contexto, unit), page_break.
@@ -128,6 +130,17 @@ def _sum_totals(manifest) -> None:
 
 
 _SLIDES = re.compile(r'\b(\d{1,2})\s+(?:slides?|l[âa]minas?)\b', re.I)
+
+
+def _drop_unasked_frame(manifest, said: str) -> None:
+    """Autor, cabeçalho e rodapé que não estão no pedido são inventados ("IA Assistente"); sumário só com 3 seções."""
+    if not isinstance(manifest, dict):
+        return
+    for key in ('author', 'header', 'footer'):
+        if not re.search(rf"(?<!\w){re.escape(str(manifest.get(key) or ''))}(?!\w)", said, re.I):
+            manifest[key] = ''
+    headings = [b for b in manifest.get('blocks') or [] if isinstance(b, dict) and b.get('type') == 'heading']
+    manifest['toc'] = manifest.get('toc') is True and len(headings) >= 3
 
 
 def _drop_invented_sources(manifest, said: str) -> None:
@@ -232,6 +245,27 @@ def dictated_workbook(said: str):
     return {'name': name, 'sheets': [sheet]}
 
 
+def dictated_document(said: str, found: tuple) -> dict:
+    """O texto ditado já é o documento: entra como a pessoa disse, sem passar pelo modelo, que trocava as palavras
+    ("Decidimos adiar" virou "Decisão de adiamento") ou acrescentava seções."""
+    from core.external_plan import safe_name
+    title, *rest = found if len(found) > 1 else (None, *found)
+    blocks = []
+    for text in rest:
+        items = [item.strip() for item in text.split(',')]
+        listed = len(items) > 2 and all(items) and re.search(r'\b(?:lista|itens)\b', said, re.I)
+        blocks.append({'type': 'list', 'ordered': False, 'items': items} if listed else {'type': 'paragraph', 'text': text})
+    return {'name': safe_name(' '.join((title or rest[0]).split()[:6])), 'title': title, 'blocks': blocks}
+
+
+def _keep_dictated(manifest, found: tuple) -> None:
+    """O modelo escreveu o resto do documento; o que foi ditado precisa estar lá, palavra por palavra."""
+    from core.dictated import carries
+    from core.document_model import normalize, texts
+    words = ' '.join(texts(normalize(manifest)))
+    manifest['blocks'][:0] = [{'type': 'paragraph', 'text': part} for part in found if not carries(words, part)]
+
+
 def plan_artifact(agent, task, context=None, *, lab=None):
     kind = agent.name.upper()
     task_text = agent._extract_task_text(task)
@@ -291,6 +325,16 @@ def plan_artifact(agent, task, context=None, *, lab=None):
     if lab is None:
         from core.tables import context_for
         request += context_for(original or task_text, code=action == 'create_project')
+        from core.followup import CHANGED
+        if action != 'create_project' and CHANGED not in request:
+            from core.document_artifact import source_files, sources_text
+            missing = source_files(original or task_text)[1]
+            if missing:
+                return {'agent': kind, 'steps': [], 'error': f"Não encontrei {', '.join(missing)}. Nada foi criado."}
+            try:
+                request += sources_text(original or task_text)
+            except ValueError as error:
+                return {'agent': kind, 'steps': [], 'error': f"{error} Nada foi criado."}
     slides = _SLIDES.search(request) if 'pptx' in formats_of(document_format) else None
     if slides:
         total = max(2, int(slides[1]))
@@ -308,8 +352,20 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             return {'agent': kind, 'attempts': 0, 'attempt_errors': [],
                     'steps': [{'step': 1, 'agent': kind, 'action': action, 'params': {'manifest': manifest},
                                'description': 'Criar e conferir ' + manifest['name']}]}
+    found = ()
     if local and action == 'create_document':
         schema = _bounded(schema)
+        from core.followup import CHANGED
+        said = original or task_text
+        if set(formats_of(document_format)) <= {'pdf', 'docx'} and CHANGED not in request:
+            from core.dictated import parts, wants_more
+            found = parts(said)
+            if found and not wants_more(said, found):
+                manifest = validator(dictated_document(said, found))
+                return {'agent': kind, 'attempts': 0, 'attempt_errors': [], 'steps': [
+                    {'step': n, 'agent': kind, 'action': action, 'params': {'manifest': manifest, 'format': fmt},
+                     'description': f'Criar e conferir {manifest["name"]}.{fmt}'}
+                    for n, fmt in enumerate(formats_of(document_format) or ['pdf'], 1)]}
     # Planilha local é curta; o teto geral das respostas locais está no provedor (OllamaProvider.MAX_OUTPUT)
     limit = lab['max_tokens'] if lab is not None else 16000
     if local and action == 'create_workbook':
@@ -343,6 +399,7 @@ def plan_artifact(agent, task, context=None, *, lab=None):
             if local and action == 'create_document':
                 _plain_cells(manifest)
                 _drop_invented_sources(manifest, request + json.dumps(context or {}, ensure_ascii=False))
+                _drop_unasked_frame(manifest, request)
                 if slides:
                     _fit_slides(manifest, total, retry=attempt == 0)
             if action == 'create_workbook':
@@ -356,6 +413,8 @@ def plan_artifact(agent, task, context=None, *, lab=None):
                 missing = _missing_values(manifest, original or task_text)
                 if missing:
                     raise ValueError('Faltam na planilha estes itens do pedido, uma linha para cada: ' + '; '.join(missing))
+            if found:
+                _keep_dictated(manifest, found)
             if action == 'create_document':
                 # Um manifesto, um arquivo conferido por formato pedido ("PDF e Word" = dois passos)
                 steps = [{'step': n, 'agent': kind, 'action': action,

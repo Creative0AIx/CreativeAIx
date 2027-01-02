@@ -135,7 +135,8 @@ def recorded_runs(history):
             break
     return out
 
-_FAST = {"abrir": "atalho", "pesquisar": "atalho", "extcode": "atalho", "continuar": "continuar"}
+_FAST = {"abrir": "atalho", "pesquisar": "atalho", "extcode": "atalho", "continuar": "continuar",
+         "separado": "maestro"}
 _HANDED = "conversa→"
 MAX_RUNS = 200
 MAX_PLANS = 40

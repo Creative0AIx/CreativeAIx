@@ -15,11 +15,14 @@ config.yaml:
 from __future__ import annotations
 
 import json
+import os
 import logging
+import re
 import threading
 import time
 from collections import OrderedDict
 from contextvars import ContextVar
+from typing import NamedTuple
 
 import httpx
 
@@ -35,6 +38,7 @@ CONTEXT_TOKENS = 4096
 OUTPUT_TOKENS = 128
 TIMEOUT_S = 8.0
 KEEP_ALIVE = "2m"                  # parado, o Ollama descarrega o modelo e devolve a memória
+LOAD_ONLY_BRAIN_S = 40.0           # sem outro modelo para responder, vale esperar a carga (cerca de 30 s a frio)
 LOAD_WAIT_S = 5.0                  # quanto um pedido espera a carga; ela segue sozinha se demorar mais
 LOAD_TIMEOUT_S = 180.0
 MIN_FREE_GB = 2.5                  # um 2B Q4 ocupa cerca de 2 GB; sem folga, não carrega
@@ -111,6 +115,36 @@ Antes: "liga o som" (feito por DESKTOP). Agora: "manda um oi para a Bia no teams
 _WHOLE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["pedido"],
                  "properties": {"pedido": {"type": "string"}}}
 _MAKES_CHANGES = ("DATA", "CODE", "DESKTOP", "FILE")   # FILE move e apaga: "tem como organizar?" movia
+_STEPS = """O pedido tem mais de uma parte. Separe em tarefas, na ordem, e diga quem faz cada uma. Responda só o JSON.
+
+DATA: criar planilha ou gráfico.
+CODE: criar programa, site, jogo, documento ou apresentação.
+DESKTOP: abrir ou usar um programa instalado, inclusive escrever nele.
+FILE: criar, ler, organizar, juntar, compactar ou apagar arquivos e pastas; também pesquisa na internet para guardar em arquivo.
+WEB: abrir site, vídeo ou e-mail, pesquisar na internet.
+
+Copie as palavras da pessoa em cada tarefa, sem trocar nem acrescentar. Fica tudo numa tarefa só:
+- o texto que ela manda escrever ou salvar, mesmo que tenha verbos;
+- salvar em arquivo, abrir, somar ou contar o que a própria tarefa acabou de achar ou criar;
+- abrir um site ou programa e agir dentro dele.
+
+"liga o paint e renomeia a foto.png para capa.png" -> {"tarefas":[{"pedido":"liga o paint","quem":"DESKTOP"},{"pedido":"renomeia a foto.png para capa.png","quem":"FILE"}]}
+"procura hotéis em Natal e guarda em hoteis.txt" -> {"tarefas":[{"pedido":"procura hotéis em Natal e guarda em hoteis.txt","quem":"FILE"}]}
+"põe no recado.txt: comprar gás, ligar o forno" -> {"tarefas":[{"pedido":"põe no recado.txt: comprar gás, ligar o forno","quem":"FILE"}]}
+"vê a previsão do tempo e digita no word" -> {"tarefas":[{"pedido":"vê a previsão do tempo","quem":"WEB"},{"pedido":"digita no word","quem":"DESKTOP"}]}
+"entra na wikipedia e procura baleia" -> {"tarefas":[{"pedido":"entra na wikipedia e procura baleia","quem":"WEB"}]}"""
+_STEPS_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["tarefas"], "properties": {"tarefas": {
+    "type": "array", "minItems": 1, "maxItems": 5, "items": {
+        "type": "object", "additionalProperties": False, "required": ["pedido", "quem"],
+        "properties": {"pedido": {"type": "string"}, "quem": {"type": "string", "enum": list(_AGENTS)}}}}}}
+_split: dict = {}
+
+
+class Route(NamedTuple):
+    """Para onde vai a fala. "acao" traz as etapas; "indisponivel" é o modelo sem responder, e nunca vale como conversa."""
+    kind: str                       # acao | conversa | indisponivel
+    steps: tuple = ()               # ((agente, pedido nas palavras da pessoa), ...)
+    asks: bool = False              # pergunta: a Web responde lendo, sem mexer no navegador da pessoa
 
 
 def _decide(model: str, system: str, said: str, schema: dict, max_tokens: int) -> dict:
@@ -132,59 +166,344 @@ def after(said: str, past: tuple = ()) -> str:
     return f'Antes:\n{before}\nAgora: "{said}"'
 
 
+def _remember(cache: dict, key: tuple, value):
+    if len(cache) > 64:
+        cache.clear()
+    cache[key] = value
+    return value
+
+
+def _is_order(key: tuple) -> bool:
+    _model, said, past = key
+    if key in _ordered:
+        return _ordered[key]
+    return _remember(_ordered, key, _decide(key[0], _ORDERS + (_ORDERS_AFTER if past else ""), after(said, past),
+                                            _ORDERS_SCHEMA, 12)["fazer"] is True)
+
+
 def orders(said: str, model: str = "") -> bool:
     """A pessoa mandou fazer algo? Sem resposta do modelo, não: nada muda o computador por palpite."""
     from core.ai_client import local_brain
-    past = talking.get()
-    key = (model or local_brain(), said, past)
-    if not key[0]:
+    key = (model or local_brain(), said, talking.get())
+    try:
+        return bool(key[0]) and _is_order(key)
+    except Exception as error:
+        logger.info("Sem decisão local se é ordem (%s)", type(error).__name__)
         return False
-    if key not in _ordered:
-        try:
-            answer = _decide(key[0], _ORDERS + (_ORDERS_AFTER if past else ""), after(said, past), _ORDERS_SCHEMA, 12)["fazer"] is True
-        except Exception as error:
-            logger.info("Sem decisão local se é ordem (%s)", type(error).__name__)
-            return False
-        if len(_ordered) > 64:
-            _ordered.clear()
-        _ordered[key] = answer
-    return _ordered[key]
+
+
+def _choose(key: tuple) -> str:
+    """O agente do pedido ("" = conversa), com os pedidos mais parecidos (core/recall.py) como norte; quando eles são
+    quase iguais e concordam, nem precisa do modelo."""
+    model, said, past = key
+    if key in _chosen_agents:
+        return _chosen_agents[key]
+    from core.recall import neighbors
+    # O que falhou não ensina a rota: "quanto espaço livre no disco?" voltava para a Janela porque falhou lá ontem
+    similar = [row for row in neighbors(said, limit=5) if row.get("worked") is not False]
+    # Parecido com outro número de tarefas não é o mesmo pedido: a tarefa a mais sumia
+    sure = similar and similar[0]["score"] >= 0.85 and several(similar[0]["said"]) == several(said) and len(
+        {row["agent"] for row in similar if row["score"] >= similar[0]["score"] - 0.15}) == 1
+    if sure:
+        who = similar[0]["agent"]
+    else:
+        lines = "".join(f'\n"{row["said"]}" -> {row["agent"] or "conversa"}' for row in similar if row["score"] >= 0.45)
+        # A conversa vem por último: "tchau" parecido com "não, era pra ser tchau" virava papo
+        system = _ROUTE + ("\n\nPedidos parecidos com o de agora:" + lines if lines else "") + (
+            _ROUTE_AFTER if past else "")
+        who = _decide(model, system, after(said, past), _ROUTE_SCHEMA, 24)["quem"]
+    if who == "DESKTOP" and not past and _only_a_file(said):
+        who = "FILE"
+    return _remember(_chosen_agents, key, who if who in _AGENTS else "")
+
+
+def _only_a_file(said: str) -> bool:
+    """O pedido cita um arquivo que existe e nenhum programa deste PC: não há janela onde agir. "Transforma o letra.txt em
+    mp3" ia para a Janela em 3 de 5 vezes, e ela planejava dez cliques às cegas."""
+    from agents.desktop_agent import _NAMED_APPS
+    from core import installed_apps
+    from core.lexicon import norm
+    from core.paths import existing_prefix, extract_path
+    cited = existing_prefix(extract_path(said) or "", reading=True)
+    if not cited or not os.path.isfile(cited):
+        return False
+    installed = installed_apps.catalog().apps()
+    if not installed:
+        return False                                              # sem a lista do Windows não dá para afirmar
+    said_words = {w for part in said.split() if "\\" not in part and "/" not in part for w in _words(part)}
+    programs = {w for name in (*_NAMED_APPS, *(app[0] for app in installed)) for w in norm(name).split() if len(w) >= 4}
+    return not said_words & programs
+
+
+def _words(text: str) -> list:
+    from core.lexicon import norm
+    return [w.strip(".-+/:") for w in norm(text).split() if w.strip(".-+/:")]
+
+
+def several(said: str) -> bool:
+    """Parece ter mais de uma ordem? Só decide se vale perguntar ao modelo; quem separa é ele."""
+    from core.lexicon import norm
+    from core.pilot_proof import parts
+    from core.recall import _CANON
+    joined = re.findall(r"(?:[,;]|\b(?:e|depois|entao))\s+(?:(?:e|depois|entao|tambem|ai|me)\s+)*([a-z]+)",
+                        norm(re.sub(r"\s*[,;]\s*", " depois ", said)))
+    return len(parts(said)) > 1 or any(word in _CANON for word in joined)
+
+
+def searches(said: str) -> bool:
+    """A etapa só busca uma informação (não abre nem mexe em nada para a pessoa)."""
+    from core.recall import tokens
+    return tokens(said)[:1] == ["buscar"]
+
+
+def _separate(key: tuple, who: str) -> tuple:
+    """Um pedido para agentes diferentes vira etapas; o modelo separa, o código confere. As etapas precisam ser a fala
+    da pessoa, inteira e na ordem: palavra trocada, inventada ou perdida desfaz a separação. O que vem depois de dois
+    pontos ou entre aspas é texto ditado e não vira tarefa."""
+    model, said, _past = key
+    if key in _split:
+        return _split[key]
+    whole_request = ((who, said),)
+    rows = [(row["quem"], row["pedido"].strip()) for row in _decide(model, _STEPS, said, _STEPS_SCHEMA, 400)["tarefas"]]
+    if len({agent for agent, _text in rows}) > 1:
+        # Separar é uma pergunta, escolher o agente é outra: quem escolhe é a mesma decisão de um pedido sozinho
+        rows = [(_choose((model, text, ())) or agent, text) for agent, text in rows]
+    merged: list = []
+    for agent, text in rows:
+        if merged and agent in ("FILE", "CODE") and merged[-1][0] == "WEB" and searches(merged[-1][1][-1]):
+            merged[-1] = (agent, merged[-1][1])         # o laço de Arquivos e Código pesquisa e usa o que achou
+            whole_request = ((agent, said),)
+        if merged and merged[-1][0] == agent:
+            merged[-1][1].append(text)
+        else:
+            merged.append((agent, [text]))
+    if len(merged) < 2:
+        return _remember(_split, key, whole_request)
+    steps = tuple((agent, "; ".join(texts)) for agent, texts in merged)
+    glue = {"e", "depois", "entao", "tambem", "em", "seguida", "ai", "agora", "por", "fim"}
+    told, kept = _words(said), [w for _agent, text in steps for w in _words(text.replace(";", " "))]
+    rest = iter(told)
+    verbatim = all(word in rest for word in kept)
+    lost = [w for w in told if w not in glue and told.count(w) > kept.count(w)]
+    dictated = re.search(r":\s|[\"“”]", said)
+    inside = dictated and any(said.find(text.split(";")[0][:20]) > dictated.start() for _agent, text in steps[1:])
+    return _remember(_split, key, whole_request if not verbatim or lost or inside else steps)
+
+
+_KEEP = """Você lê uma fala antiga da pessoa sobre um arquivo ou pasta e diz o que ela decidiu sobre mudanças nele.
+proibe: mandou não mexer, não mudar, não apagar, preservar, deixar como está ou manter no lugar.
+libera: disse que agora pode mexer, mudar ou apagar.
+nada: perguntou, comentou, contou algo ou pediu uma tarefa."""
+_KEEP_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["decisao"],
+                "properties": {"decisao": {"enum": ["proibe", "libera", "nada"]}}}
+_kept: dict = {}
+
+
+def standing_order(name: str, earlier, model: str) -> tuple:
+    """O que vale hoje sobre este arquivo, pelas falas anteriores que o citam: ("", ""), ("proibe", fala) ou
+    ("duvida", fala). O modelo julga uma fala de cada vez, o código cuida da ordem. Liberar depois de proibir é dúvida:
+    ele às vezes lê um comentário como liberação (6 de 21 na medição de 31/12), e o erro aí mexeria no que foi preservado."""
+    from core.file_contracts import named
+    stem = name.rpartition(".")[0]
+    lifted = False
+    for said in reversed([s for s in earlier if named(name, s) or (len(stem) > 3 and named(stem, s))]):
+        key = (model, said, name)
+        if key not in _kept:
+            _remember(_kept, key, _decide(model, _KEEP, f"ARQUIVO: {name}\nFALA: {said}", _KEEP_SCHEMA, 30)["decisao"])
+        if _kept[key] == "proibe":
+            return ("duvida" if lifted else "proibe"), said
+        lifted = lifted or _kept[key] == "libera"
+    return "", ""
+
+
+_FAILED = """Esta é a saída de um programa de teste. Algum teste falhou ou deu erro que não era esperado? Responda só o JSON.
+
+"soma: ok\\nsub: FALHOU" -> {"falhou":true}
+"valor negativo recusado, como devia. 4 testes, tudo certo" -> {"falhou":false}"""
+_FAILED_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["falhou"],
+                  "properties": {"falhou": {"type": "boolean"}}}
+_ITSELF = """A pessoa falou de um arquivo que já existe. Ela quer que esse arquivo mude, ou quer um arquivo novo feito a partir dele? Responda só o JSON.
+
+"corrige os acentos do carta.txt" -> {"quer":"mudar"}
+"faz um resumo do carta.txt" -> {"quer":"novo"}
+"apaga as linhas vazias do lista.csv" -> {"quer":"mudar"}
+"soma os valores do lista.csv e guarda o resultado" -> {"quer":"novo"}"""
+_ITSELF_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["quer"],
+                  "properties": {"quer": {"type": "string", "enum": ["mudar", "novo"]}}}
+
+
+_COUNT = (
+    "Que conta o pedido quer fazer com as linhas dos dados? contar = quantas linhas ou ocorrências existem. somar = juntar os "
+    "valores de uma coluna (total em dinheiro, quantidade vendida). outra = média, maior, lista ou nenhuma conta. Responda só "
+    "o JSON.\n\"quantos pedidos por cliente\" -> {\"conta\":\"contar\"}\n\"quanto cada cliente gastou\" -> {\"conta\":\"somar\"}")
+
+
+def counts_rows(said: str, model: str) -> bool:
+    """O pedido é contar ocorrências? (31/12: 11 de 12; o erro trocou "maior valor" por soma.)"""
+    return _decide(model, _COUNT, f'"{said}"', {
+        "type": "object", "additionalProperties": False, "required": ["conta"],
+        "properties": {"conta": {"type": "string", "enum": ["contar", "somar", "outra"]}}}, 12)["conta"] == "contar"
+
+
+def shows_failure(output: str, model: str) -> bool:
+    """A saída de um teste mostra falha? Um teste que captura o próprio erro termina sem código de falha."""
+    return _decide(model, _FAILED, output[-1500:], _FAILED_SCHEMA, 12)["falhou"] is True
+
+
+def changes_itself(said: str, model: str) -> bool:
+    """O pedido é para mudar o próprio arquivo citado, e não para criar outro?"""
+    return _decide(model, _ITSELF, said, _ITSELF_SCHEMA, 12)["quer"] == "mudar"
+
+
+_FACT = """A pessoa fez uma pergunta. De onde vem a resposta certa? Responda só o JSON.
+fixo: conhecimento que não muda: história, ciência, conceitos, contas, como fazer, opinião, conversa.
+mundo: fato público que muda com o tempo: cargo, preço, cotação, versão, recorde, placar, lançamento, clima.
+pessoal: a vida, o dinheiro, os contatos, os arquivos ou o computador de quem pergunta, ou algo dito antes nesta conversa.
+
+"quem é o governador do Ceará?" -> {"vem":"mundo"}
+"quem escreveu Dom Casmurro?" -> {"vem":"fixo"}
+"quanto eu gastei esse mês?" -> {"vem":"pessoal"}
+"qual o celular mais vendido?" -> {"vem":"mundo"}
+"minha bateria está boa?" -> {"vem":"pessoal"}
+"como faço um bolo de milho?" -> {"vem":"fixo"}"""
+_FACT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["vem"],
+                "properties": {"vem": {"type": "string", "enum": ["fixo", "mundo", "pessoal"]}}}
+_facts: dict = {}
+_NEEDS = """Um pedido tem duas partes. A primeira não deu certo. A segunda usa o que a primeira faria (o arquivo, o programa, a página ou a informação dela), ou dá para fazer a segunda mesmo assim? Responda só o JSON.
+
+1: "abre o paint". 2: "cria a pasta C:/fotos/praia" -> {"usa":false}
+1: "abre o paint". 2: "desenha um círculo" -> {"usa":true}
+1: "cria o arquivo C:/x/lista.txt com três frutas". 2: "abre no bloco de notas" -> {"usa":true}
+1: "pesquisa o preço do dólar". 2: "abre a câmera" -> {"usa":false}"""
+_NEEDS_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["usa"],
+                 "properties": {"usa": {"type": "boolean"}}}
+_TASTE = """A pessoa pediu para apagar arquivos. Como ela disse quais são? Responda só o JSON.
+regra: nome, tipo, tamanho, data, começo do nome, repetidos, vazios: um programa consegue conferir arquivo por arquivo.
+opiniao: depende do gosto ou da memória dela: velho, inútil, feio, sem importância, o que não usa.
+
+"apaga os .log de C:/x" -> {"como":"regra"}
+"apaga o que não presta em C:/x" -> {"como":"opiniao"}
+"apaga os arquivos iguais de C:/x" -> {"como":"regra"}
+"limpa as coisas antigas de C:/x" -> {"como":"opiniao"}
+"apaga os maiores que 5 mb de C:/x" -> {"como":"regra"}"""
+_TASTE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["como"],
+                 "properties": {"como": {"type": "string", "enum": ["regra", "opiniao"]}}}
+
+
+def _public_and_changing(model: str, said: str) -> bool:
+    """A resposta é um fato público que muda com o tempo? De memória, o modelo dizia o valor do ano em que foi treinado
+    como se fosse o de hoje. Pergunta sobre a própria pessoa nunca vira busca na internet."""
+    if (model, said) not in _facts:
+        _remember(_facts, (model, said), _decide(model, _FACT, f'"{said}"', _FACT_SCHEMA, 12)["vem"])
+    return _facts[model, said] == "mundo"
+
+
+def uses_previous(first: str, then: str) -> bool:
+    """A etapa seguinte depende da que não deu certo? Sem resposta do modelo, sim: nada roda em cima de dúvida."""
+    from core.ai_client import local_brain
+    try:
+        return _decide(local_brain(), _NEEDS, f'1: "{first}". 2: "{then}"', _NEEDS_SCHEMA, 12)["usa"] is not False
+    except Exception as error:
+        logger.info("Sem decisão sobre a etapa seguinte (%s)", type(error).__name__)
+        return True
+
+
+def by_taste(said: str) -> bool:
+    """O que apagar depende da opinião da pessoa ("o que for velho"), e não de algo que se confere no arquivo?"""
+    from core.ai_client import local_brain
+    try:
+        return bool(local_brain()) and _decide(local_brain(), _TASTE, f'"{said}"', _TASTE_SCHEMA, 12)["como"] == "opiniao"
+    except Exception as error:
+        logger.info("Sem decisão sobre o que apagar (%s)", type(error).__name__)
+        return False
+
+
+def steps_of(said: str, who: str, model: str = "") -> tuple:
+    """As etapas do pedido; uma só quando ele inteiro é de um agente ou o modelo não respondeu."""
+    from core.ai_client import local_brain
+    key = (model or local_brain(), said, talking.get())
+    if not key[0] or not several(said):
+        return ((who, said),)
+    try:
+        return _separate(key, who)
+    except Exception as error:
+        logger.info("Pedido segue inteiro (%s)", type(error).__name__)
+        return ((who, said),)
+
+
+def bare_complement(said: str) -> bool:
+    """"em Este Computador", "na pasta Downloads": diz onde, não o que fazer."""
+    from core.lexicon import norm
+    from core.voice.understand import _REQUEST_VERB
+    words = [w.strip(",.;:") for w in norm(said).strip(" .!?").split()]
+    written = [w.casefold().strip(",.;:") for w in said.split()]
+    if written[:1] == ["e"]:                                      # "e em meu computador": o "e" só emenda
+        written, words = written[1:], words[1:]
+    # a primeira como foi escrita: sem o acento, o verbo de "dá um zoom" vira a preposição "da"
+    first = written[0] if words else ""
+    return 0 < len(words) <= 6 and first in ("em", "no", "na", "nos", "nas", "de", "do", "da", "dos", "das") \
+        and not any(_REQUEST_VERB.match(w) for w in words)
+
+
+def route(said: str, model: str = "") -> Route:
+    """Modo local: conversa, ação (com as etapas e quem faz cada uma) ou modelo indisponível.
+
+    O modelo pequeno não planeja o pedido: inventa etapas, abre programa que não precisa e diz que fez. Ele escolhe o
+    agente, e o agente planeja com as palavras da pessoa."""
+    from core.ai_client import local_brain
+    key = (model or local_brain(), said, talking.get())
+    if not key[0]:
+        return Route("indisponivel")
+    # Quem completa uma frase é a conversa, que vê o que foi dito e passa a ação adiante se for o caso: como ordem,
+    # o modelo pequeno inventava a ação ("em Este Computador" virou bloquear a tela)
+    if bare_complement(said):
+        return Route("conversa")
+    try:
+        who = _choose(key)
+        ordered = bool(who) and _is_order(key)
+        # Com a fonte em API ou MCP (model informado), quem responde é ela
+        if not who and not model and "?" in said and len(said) <= 300 and _public_and_changing(key[0], whole(said)):
+            who = "WEB"
+    except Exception as error:
+        logger.info("Sem decisão local sobre o pedido (%s)", type(error).__name__)
+        return Route("indisponivel")
+    if not who or who in _MAKES_CHANGES and not ordered:
+        return Route("conversa")
+    return Route("acao", steps_of(said, who, key[0]) if ordered else ((who, said),), asks=not ordered)
+
+
+def unavailable(model: str = "") -> str:
+    """Por que o modelo local não respondeu, e o que a pessoa faz."""
+    from core.ai_client import local_brain
+    from core.ollama_server import problem
+    return problem(model or local_brain()) or ("O modelo local não respondeu a tempo. Não fiz nada; pode pedir de novo "
+                                               "daqui a pouco.")
 
 
 def local_agent(said: str, model: str = "") -> str:
-    """Modo local: qual agente executa o pedido ("" = é conversa, ou o modelo não respondeu).
+    """O agente que começa o pedido ("" = nenhum: é conversa ou o modelo não respondeu; `route` diz qual)."""
+    chosen = route(said, model)
+    return chosen.steps[0][0] if chosen.steps else ""
 
-    O modelo pequeno não planeja o pedido inteiro: inventa etapas, abre programa que não precisa e diz que fez. Ele
-    escolhe o agente, com os pedidos mais parecidos (core/recall.py) como norte; quando eles são quase iguais e
-    concordam, nem precisa do modelo. O agente planeja com as palavras da pessoa."""
-    from core.ai_client import local_brain
-    past = talking.get()
-    key = (model or local_brain(), said, past)
-    if not key[0]:
-        return ""
-    if key not in _chosen_agents:
-        from core.recall import neighbors
-        similar = neighbors(said, limit=5)
-        sure = similar and similar[0]["score"] >= 0.85 and len(
-            {row["agent"] for row in similar if row["score"] >= similar[0]["score"] - 0.15}) == 1
-        try:
-            if sure:
-                who = similar[0]["agent"]
-            else:
-                lines = "".join(f'\n"{row["said"]}" -> {row["agent"] or "conversa"}'
-                                for row in similar if row["score"] >= 0.45)
-                # A conversa vem por último: "tchau" parecido com "não, era pra ser tchau" virava papo
-                system = _ROUTE + ("\n\nPedidos parecidos com o de agora:" + lines if lines else "") + (
-                    _ROUTE_AFTER if past else "")
-                who = _decide(key[0], system, after(said, past), _ROUTE_SCHEMA, 24)["quem"]
-        except Exception as error:
-            logger.info("Sem decisão local sobre o pedido (%s)", type(error).__name__)
-            return ""
-        if len(_chosen_agents) > 64:
-            _chosen_agents.clear()
-        _chosen_agents[key] = who if who in _AGENTS else ""
-    who = _chosen_agents[key]
-    return "" if who in _MAKES_CHANGES and not orders(said, key[0]) else who
+
+_POINTS_TO = re.compile(r"(?:n|d|naqu|daqu|aqu)?el[ea]s?|[nd]?ess[ea]s?|[nd]?iss?t?o|[nd]?est[ea]s?|outr[oa]s?|agora|dentro|tambem|entao")
+_AGAIN = re.compile(r"\b(?:de novo|novamente|outra vez|denovo|repet\w*|refa[zc]\w*|mesm[oa]s?)\b")
+
+
+def _completes(said: str, asked: str, past: tuple) -> bool:
+    """O modelo só pode completar a fala, nunca trocá-la: "clique no e-mail do banco" voltou como o pedido anterior
+    ("abra meu gmail"). Repetir um pedido de antes vale quando a pessoa pediu para repetir."""
+    from core.lexicon import norm
+    new = norm(asked).strip(" .!?")
+    if not new:
+        return False
+    if _AGAIN.search(norm(said)):
+        return True
+    kept = all(word[:4] in new for word in re.findall(r"\w{4,}", norm(said)) if not _POINTS_TO.fullmatch(word))
+    return kept and (new == norm(said).strip(" .!?") or all(new != norm(line).strip(" .!?") for line, _agent in past))
+
+
+_completed: dict = {}
 
 
 def whole(said: str, model: str = "") -> str:
@@ -196,7 +515,10 @@ def whole(said: str, model: str = "") -> str:
     if not past or not model or len(said) > 300:
         return said
     try:
-        return _decide(model, _WHOLE, after(said, past), _WHOLE_SCHEMA, 200)["pedido"].strip() or said
+        if (model, said, past) not in _completed:
+            asked = _decide(model, _WHOLE, after(said, past), _WHOLE_SCHEMA, 200)["pedido"].strip()
+            _remember(_completed, (model, said, past), asked if _completes(said, asked, past) else said)
+        return _completed[model, said, past]
     except Exception as error:
         logger.info("Pedido segue como foi dito (%s)", type(error).__name__)
         return said
@@ -349,6 +671,12 @@ class LocalHelper:
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             return False
 
+    def _only_brain(self) -> bool:
+        """O ajudante é o próprio modelo que vai atender o pedido? Então desistir dele não poupa memória nem tempo:
+        o passo seguinte carrega o mesmo modelo, só que já sem saber qual janela está aberta."""
+        from core.ai_client import local_brain
+        return local_brain() == f"ollama:{self._tag()}"
+
     def _load(self) -> bool:
         """O Ollama aborta a carga quando quem pediu desiste; com o prazo de uma resposta, depois de religar o
         computador o modelo nunca carregava. A carga vai em separado, e o pedido espera só um pouco por ela."""
@@ -359,7 +687,8 @@ class LocalHelper:
                 self._loading = threading.Thread(target=self._warm, name="ajudante-local", daemon=True)
                 self._loading.start()
             loading = self._loading
-        loading.join(float(self._setting("local_helper.load_wait_s", LOAD_WAIT_S)))
+        wait = LOAD_ONLY_BRAIN_S if self._only_brain() else LOAD_WAIT_S
+        loading.join(float(self._setting("local_helper.load_wait_s", wait)))
         return self._loaded()
 
     def _warm(self) -> None:
@@ -373,8 +702,11 @@ class LocalHelper:
 
     def _ready(self) -> bool:
         """Há memória, o modelo está carregado e livre? Quem recebe True libera self._busy depois."""
-        if (self._free_gb() < float(self._setting("local_helper.min_free_gb", MIN_FREE_GB)) or not self._load()
-                or not self._busy.acquire(timeout=1.0)):
+        # A folga é para CARREGAR. Com o modelo dos agentes já na memória sobrava 1 GB, e o ajudante se calava em todo
+        # pedido: "clique no e-mail" com o Gmail aberto virava pedido novo (testes de 31/12/2026).
+        room = (self._free_gb() >= float(self._setting("local_helper.min_free_gb", MIN_FREE_GB))
+                or self._loaded() or self._only_brain())
+        if not room or not self._load() or not self._busy.acquire(timeout=1.0):
             self.stats["skipped"] += 1
             return False
         return True

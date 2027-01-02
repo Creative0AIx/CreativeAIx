@@ -213,7 +213,8 @@ class FileActions:
         if local_path(str(target)) != target or not target.is_dir() or target.resolve(strict=True) != expected:
             return {"success": False, "status": "uncertain", "effect_started": True,
                     "result": "Criação solicitada, destino não confirmado. Não repeti a operação."}
-        return {"success": True, "verified": True, "result": f"Pasta confirmada em {target}",
+        return {"success": True, "verified": True,
+                "result": f"A pasta já existia em {target}" if existed else f"Pasta confirmada em {target}",
                 "undo": [] if existed else undo_files.folder(str(target)),
                 "evidence": {"verifier": "filesystem", "directory": str(target)}}
 

@@ -16,9 +16,11 @@ import os
 from pathlib import Path
 import re
 
-from core.paths import _ALIASES, _norm, is_network_path, known_folder
+from core.paths import _ALIASES, _norm, is_network_path, known_folder, unquoted_path
 
 MAX_SUFFIX = 20
+# Até 60 caracteres da mesma frase: o ponto de "compras.pdf" não termina a frase
+_SAME = r"(?:[^.;\n\"]|\.(?=\w)){0,60}?"
 _VERB = r"(?:salv|grav|export|coloc|guard|deix|entreg|mand)\w*"
 # "crie a planilha na pasta Documentos": verbo de criação só vale com "pasta", caminho absoluto ou área de trabalho
 # ("crie um relatório em documentos fiscais" não é destino). Antes a planilha ficava só nos arquivos gerados (/claude).
@@ -32,15 +34,32 @@ class ExportRefused(ValueError):
 
 
 def requested_destination(task: str, quoted: str = "") -> str:
-    """Pasta pedida pela pessoa. `quoted` é o caminho absoluto já extraído pelo contrato (core/goal.py)."""
+    """Pasta pedida pela pessoa. `quoted` é o caminho absoluto já extraído pelo contrato (core/goal.py).
+    "Cria um Word em C:\\x\\ata.docx": a pasta é C:\\x, e o nome sai de `requested_name`."""
+    path = _requested_path(task, quoted)
+    return str(Path(path).parent) if _names_document(path) else path
+
+
+def requested_name(task: str, quoted: str = "") -> str:
+    """Nome que a pessoa deu ao documento ("ata.docx"); "" quando ela só disse a pasta."""
+    path = _requested_path(task, quoted)
+    return Path(path).name if _names_document(path) else ""
+
+
+def _names_document(path: str) -> bool:
+    from core.document_artifact import DOCUMENT_FORMATS
+    return bool(path) and Path(path).suffix.lower().lstrip(".") in {*DOCUMENT_FORMATS, "xlsx"} and not os.path.isdir(path)
+
+
+def _requested_path(task: str, quoted: str) -> str:
     if quoted:
         return str(Path(quoted))
-    # Caminho absoluto sem aspas logo depois do verbo ("salve em C:\Relatorios\2026"): vai até o primeiro espaço;
-    # pasta com espaço no nome precisa de aspas (senão "C:\Meus" viraria o destino).
-    bare = re.search(rf"\b(?:{_VERB}|{_CREATE})\b[^.;\n\"]{{0,60}}?\b(?:na|no|em|para|pra|pro)\s+(?:a\s+)?(?:pasta\s+)?"
-                     r"([A-Za-z]:[\\/][^\s\"'<>|;,?*]*)", task or "", re.I)
+    # Caminho absoluto sem aspas logo depois do verbo ("salve em C:\Relatorios\2026"), com o nome inteiro mesmo com
+    # espaços: "…\site teste claude" cortado no primeiro espaço gravava o projeto na pasta vizinha "site" (01/01/2027)
+    bare = re.search(rf"\b(?:{_VERB}|{_CREATE})\b{_SAME}\b(?:na|no|em|para|pra|pro)\s+(?:a\s+)?(?:pasta\s+)?"
+                     r"([A-Za-z]:[\\/](?:(?![A-Za-z]:[\\/])[^\"'<>|;,?*\n])*)", task or "", re.I)
     if bare:
-        return str(Path(bare[1].rstrip(".")))
+        return str(Path(unquoted_path(bare[1])))
     text = _norm(task or "")
     for alias in sorted(_ALIASES, key=len, reverse=True):
         # "salve na área de trabalho", "e grava em documentos", "exporta pra pasta downloads"
@@ -52,6 +71,18 @@ def requested_destination(task: str, quoted: str = "") -> str:
                      if alias not in ("area de trabalho", "desktop") else
                      rf"\b{_CREATE}\b[^.;\n]{{0,60}}?\b(?:na|no|em)\s+(?:minha\s+)?{re.escape(alias)}\b", text):
             return known_folder(_ALIASES[alias])
+    return _new_document(task or "")
+
+
+def _new_document(task: str) -> str:
+    """"Cria C:\\x\\agenda.xlsx com as colunas...": o caminho que não existe e é a única menção ao formato é o que criar.
+    Com o formato dito também fora dele ("leia C:\\x\\falta.docx e crie um Word"), pode ser uma origem que falta."""
+    from core.document_artifact import requested_formats
+    for match in re.finditer(r"(?<![\w\"])[A-Za-z]:[\\/][^\s\"'<>|;,?*]+", task):
+        path = Path(match[0].rstrip("."))
+        if (_names_document(str(path)) and not path.exists() and path.parent.is_dir()
+                and path.suffix.lower().lstrip(".") not in requested_formats(task[:match.start()] + task[match.end():])):
+            return str(path)
     return ""
 
 
@@ -83,7 +114,8 @@ def _digest(path: Path) -> tuple[int, str]:
     return size, digest.hexdigest()
 
 
-def export(source: str, folder: str, record: dict, *, should_stop=lambda: False, on_allocate=lambda proof: None) -> dict:
+def export(source: str, folder: str, record: dict, *, name: str = "", should_stop=lambda: False,
+           on_allocate=lambda proof: None) -> dict:
     """Copia o artefato gerenciado para a pasta pedida. -> prova da entrega (caminho, tamanho, sha256)."""
     target_dir = check_destination(folder)
     from core.verification import file_identity
@@ -93,7 +125,7 @@ def export(source: str, folder: str, record: dict, *, should_stop=lambda: False,
     size, digest = _digest(source)
     if size != record.get("size") or digest != record.get("sha256"):
         raise ExportRefused("O artefato gerenciado não confere com o recibo; nada foi copiado.")
-    stem, suffix = source.stem, source.suffix
+    stem, suffix = Path(name).stem if name else source.stem, source.suffix
     for attempt in range(1, MAX_SUFFIX + 1):
         name = f"{stem}{suffix}" if attempt == 1 else f"{stem} ({attempt}){suffix}"
         target = target_dir / name
@@ -156,6 +188,9 @@ def deliver(run, artifacts: dict, *, ledger, task_id: str, should_stop=lambda: F
     if inventory and (len(documents) != 1 or Path(folder) != inventory.root):
         raise ExportRefused("Destino ou quantidade de artefatos divergente.")
     proofs = []
+    from core.goal import quoted_roles
+    original = getattr(run.contract, "original", "")
+    asked = requested_name(original, quoted_roles(original)[1])
     for record in documents:
         if not isinstance(record, dict) or not str(record.get("name", "")).lower().endswith(expected):
             continue
@@ -186,7 +221,9 @@ def deliver(run, artifacts: dict, *, ledger, task_id: str, should_stop=lambda: F
                       kind="write", session_id=record["session"], policy="destino pedido; criação exclusiva")
         def allocated(proof):
             ledger._write(task_id, {'type': 'note', 'kind': 'artifact_export_allocated', **proof}, required=True)
-        proof = export(str(source), folder, record, should_stop=should_stop, on_allocate=allocated)
+        named = Path(asked).suffix.lower() == Path(source).suffix.lower()
+        proof = export(str(source), folder, record, name=asked if named else "", should_stop=should_stop,
+                       on_allocate=allocated)
         ledger.note(task_id, "artifact_exported", required=bool(inventory), **proof)
         proofs.append(proof)
     if inventory and len(proofs) == 1:
@@ -221,6 +258,26 @@ def reconcile(ledger, task_id: str, folder: str, record: dict):
         raise ExportRefused('Exportação incerta sem identidade e conteúdo íntegros; nenhuma cópia repetida.')
     return {**{k: allocation[k] for k in ('path', 'size', 'sha256', 'artifact_id', 'file_identity', 'directory_identity')},
             'method': 'reconciled_after_crash'}
+
+
+def made_in_place(run) -> list[dict]:
+    """O laço grava direto na pasta pedida: o comprovante é o arquivo que a conferência dele acabou de reler no disco."""
+    from core.document_artifact import formats_of
+    from core.goal import quoted_roles
+    original = getattr(run.contract, "original", "")
+    asked, proofs = requested_name(original, quoted_roles(original)[1]).casefold(), []
+    for row in run.evidence:
+        if row.get("action") != "work_task" or row.get("success") is not True \
+                or (row.get("independent_check") or {}).get("ok") is not True:
+            continue
+        for name in (row.get("artifacts") or {}).get("files") or []:
+            path = Path(name)
+            if (path.suffix.lower().lstrip(".") in formats_of(run.contract.expected) and path.is_file()
+                    and os.path.normcase(path.resolve().parent) == os.path.normcase(Path(run.contract.destination).resolve())
+                    and asked in ("", path.name.casefold())):
+                size, digest = _digest(path)
+                proofs.append({"path": str(path), "size": size, "sha256": digest, "method": "work_task"})
+    return proofs
 
 
 def proven(run) -> bool:

@@ -21,6 +21,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional
@@ -48,7 +49,10 @@ _SECRET_TEXT = re.compile(
     r"(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|"
     r"(?i:api[_-]?key|token|secret|password|passwd|senha)[\"']?\s*[:=]\s*[\"'][^\s\"']{8,}[\"']|"
     r"(?m:^[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*\s*=\s*\S{8,})|"
-    r"(?im:\b(?:senha|password|passwd)\s*[:=]\s*(?![A-Za-z_]\w*\s*\()[^\s\"'()]+))")
+    r"(?im:\b(?:senha|password|passwd)\s*[:=]\s*(?![A-Za-z_]\w*\s*\(|(?:true|false|none|null)\b)[^\s\"'()]+))")
+# Linguagens em que texto sem aspas é nome, nunca o valor da senha. .sh, .bat, .env, .yml e .json ficam de fora: lá é valor.
+_CODE_EXT = (".py", ".pyw", ".js", ".mjs", ".jsx", ".ts", ".tsx", ".java", ".cs", ".c", ".cpp", ".h", ".go", ".rs", ".kt", ".swift")
+_NAME_IN_CODE = re.compile(r"=\S*|[A-Za-z_][A-Za-z_.]*(?:[(\[].*|[^\w\s\"'-]*)", re.S)
 OFFICE_EXT = (".xlsx", ".xlsm", ".docx", ".pdf", ".pptx")
 # Imagens que o modelo vê (API: até 5 MB por imagem em base64, ~3,7 MB de arquivo)
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".webp")
@@ -59,8 +63,18 @@ class ToolError(Exception):
     """Erro que volta ao modelo como resultado da ferramenta (ele corrige e tenta de novo)."""
 
 
-def mask_secrets(text: str) -> str:
-    return _SECRET_TEXT.sub("[omitido]", text or "")
+def mask_secrets(text: str, path: str = "") -> str:
+    """Esconde segredos. Num programa (path), `if x in senha: return` e `senha: str` são código: escondê-los entregava ao
+    agente um arquivo que parecia corrompido, e ele "consertava" o que estava certo."""
+    code = str(path).lower().endswith(_CODE_EXT)
+
+    def hide(found) -> str:
+        line = found.string[found.string.rfind("\n", 0, found.start()) + 1:found.start()]
+        value = re.split(r"[:=]", found.group(), maxsplit=1)[1:]
+        if code and value and not re.search(r"#|//|/\*", line) and _NAME_IN_CODE.fullmatch(value[0].strip()):
+            return found.group()
+        return "[omitido]"
+    return _SECRET_TEXT.sub(hide, text or "")
 
 
 def _windows_dir() -> Optional[Path]:
@@ -87,7 +101,7 @@ class ReadScope:
         """Raizes = pasta do usuario + pastas que a pessoa citou ou anexou (nunca as que o modelo inventa).
         include_home=False: so o que a pessoa citou/anexou (escopo para abrir conteudo ativo).
         reading=True: escopo só de leitura, que entende a frase que continua depois do caminho."""
-        from core.paths import existing_prefix, extract_path, is_network_path
+        from core.paths import existing_prefix, extract_path, is_network_path, other_cited
         roots: list[Path] = []
 
         def add(p: Optional[str]) -> None:
@@ -109,6 +123,8 @@ class ReadScope:
             cited = extract_path(text or "")
             if cited:
                 add(existing_prefix(cited, reading=reading))
+            for path in other_cited(text) if reading else ():
+                add(path)
         for f in attached:
             add(f)
         return cls(roots)
@@ -205,8 +221,9 @@ def list_folder(scope: ReadScope, path: str, depth: int = 1) -> str:
                     walk(entry, level + 1)
             else:
                 try:
-                    size = _size(entry.stat().st_size)
-                except OSError:
+                    info = entry.stat()
+                    size = f"{_size(info.st_size)}, {time.strftime('%d/%m/%Y', time.localtime(info.st_mtime))}"
+                except (OSError, ValueError):
                     size = "?"
                 lines.append(f"{pad}{entry.name}  ({size})")
 
@@ -257,6 +274,15 @@ def read_image(scope: ReadScope, path: str) -> list:
             {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}}]
 
 
+_READER_NOTE = re.compile(r"Janela \d+–\d+ de \d+; extração textual (?:PARCIAL|das unidades selecionadas; sem OCR)"
+                          r"|^\s*\[p[áa]gina \d+\]\s*$|^.* — trecho extraído pelo leitor do formato.*$", re.M)
+
+
+def without_reader_notes(text: str) -> str:
+    """O texto sem os avisos que `read_text` põe em volta dele: o modelo pequeno os copiava para o documento novo."""
+    return _READER_NOTE.sub("", text or "").strip()
+
+
 def read_text(scope: ReadScope, path: str, start: int = 1, max_lines: int = 400, *,
               page_start=None, max_pages=None, slide_start=None, max_slides=None,
               numbered: bool = True, max_chars: int = 0) -> str:
@@ -297,6 +323,16 @@ def read_text(scope: ReadScope, path: str, start: int = 1, max_lines: int = 400,
         text = f'Janela {first}–{first + len(window.units) - 1} de {window.total}; extração textual ' + (
             'PARCIAL' if window.partial else 'das unidades selecionadas; sem OCR') + '\n' + text
         extracted = True
+    elif extension == '.docx':
+        from core.chat_document_windows import docx_text, DocumentWindowError
+        try:
+            text = docx_text(raw)
+        except DocumentWindowError as error:
+            raise ToolError(f'{target.name}: {error}. O arquivo existe, mas está danificado ou fora do padrão; '
+                            'ler de novo não muda isso') from None
+        if not text.strip():
+            raise ToolError(f'{target.name} não tem texto para ler (pode ter só imagens)')
+        extracted = True
     elif extension in OFFICE_EXT:
         from core.artifact_qa import read_file as read_office
         from tempfile import TemporaryDirectory
@@ -317,7 +353,8 @@ def read_text(scope: ReadScope, path: str, start: int = 1, max_lines: int = 400,
         except BadZipFile:
             raise ToolError(f"{target.name}: documento compactado inválido") from None
         except Exception as exc:
-            raise ToolError(f"nao consegui ler {target.name}: {type(exc).__name__}") from None
+            raise ToolError(f"nao consegui ler {target.name}: o arquivo existe, mas está danificado ou fora do padrão; "
+                            f"ler de novo não muda isso ({type(exc).__name__})") from None
         if not text.strip():
             raise ToolError(f"{target.name}: formato sem leitor de texto instalado")
         extracted = True
@@ -340,7 +377,7 @@ def read_text(scope: ReadScope, path: str, start: int = 1, max_lines: int = 400,
     shown_end = start + len(out) - 1
     if total > shown_end:
         head += f" — mostrando {start}-{shown_end}; peca linha_inicial={shown_end + 1} para continuar"
-    return head + "\n" + mask_secrets("\n".join(out))
+    return head + "\n" + mask_secrets("\n".join(out), path)
 
 
 def search_files(scope: ReadScope, folder: str, name: str = "", text: str = "", limit: int = 40) -> str:
@@ -418,7 +455,7 @@ def search_files(scope: ReadScope, folder: str, name: str = "", text: str = "", 
                         from core.file_egress import track
                         import hashlib
                         track(str(path), identity=identity, content_digest=hashlib.sha256(raw).hexdigest())
-                        hits.append(f"{path}:{n}: {mask_secrets(line.strip()[:200])}")
+                        hits.append(f"{path}:{n}: {mask_secrets(line.strip()[:200], path)}")
                         if len(hits) >= limit:
                             break
             except OSError:
@@ -436,6 +473,50 @@ def search_files(scope: ReadScope, folder: str, name: str = "", text: str = "", 
     if partial_office:
         tail.append('(busca documental PARCIAL; use páginas/slides ou uma subpasta para aprofundar)')
     return "\n".join(hits + tail)
+
+
+LARGEST_TITLE = "Maiores arquivos em "
+
+
+def largest_files(limit: int = 12, seconds: float = 8.0, folders=None) -> str:
+    """Os maiores arquivos das pastas pessoais: só nome, tamanho e data, nada é aberto. Pastas protegidas, segredos,
+    links e junções ficam de fora. `folders` é para os testes; o modelo não escolhe onde procurar."""
+    from core.paths import known_folder
+    from core.resumable_reads import _plain_source
+    if folders is None:
+        folders = [known_folder(key) for key in ("Downloads", "Documents", "Desktop", "Videos", "Pictures", "Music")]
+    roots: list[Path] = []
+    for folder in (Path(f) for f in folders if f):
+        if folder.is_dir() and not any(_inside(folder, root) for root in roots):
+            roots.append(folder)
+    started, found, partial = time.monotonic(), [], False
+    for root in roots:
+        for dirpath, dirnames, filenames in os.walk(root):
+            if time.monotonic() - started > seconds:
+                partial = True
+                break
+            dirnames[:] = [d for d in dirnames if d.lower() not in SKIP_DIRS and d.lower() not in DENIED_DIRS
+                           and _plain_source(Path(dirpath) / d)]
+            for name in filenames:
+                if _SECRET_FILE.match(name):
+                    continue
+                path = os.path.join(dirpath, name)
+                try:
+                    info = os.stat(path, follow_symlinks=False)
+                except (OSError, ValueError):
+                    continue
+                cloud = getattr(info, "st_file_attributes", 0) & 0x400000          # OneDrive: só na nuvem
+                found.append((info.st_size, info.st_mtime, os.path.relpath(path, root.parent), bool(cloud)))
+            if len(found) > 5000:
+                found = sorted(found, reverse=True)[:limit * 4]
+    if not found:
+        return "Não achei arquivos nas pastas pessoais."
+    rows = sorted(found, reverse=True)[:limit]
+    lines = [f"- **{_size(size)}** · `{path}` · {time.strftime('%d/%m/%Y', time.localtime(when))}"
+             + (" · só na nuvem, não ocupa o disco" if cloud else "") for size, when, path, cloud in rows]
+    seen = ", ".join(root.name for root in roots)
+    return (f"{LARGEST_TITLE}{seen} (só essas pastas; programas e sistema não entram):\n\n" + "\n".join(lines)
+            + ("\n\n(Busca parcial: parei pelo tempo.)" if partial else ""))
 
 
 def computer_info() -> str:

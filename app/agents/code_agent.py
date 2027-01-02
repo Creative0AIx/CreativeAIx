@@ -130,6 +130,14 @@ def _works_in_place(said: str, project: str = "") -> bool:
     return not analyze(said)["project_type"].endswith(("_site", "_web", "web_app"))
 
 
+def _existing_folder(said: str) -> bool:
+    """Cita uma pasta ou arquivo que existe e não é um site (esse tem editor próprio)."""
+    import os
+    from core.file_contracts import request_roots
+    roots = [root if os.path.isdir(root) else os.path.dirname(root) for root in request_roots(said) if os.path.exists(root)]
+    return bool(roots) and not any(name.lower().endswith((".html", ".htm")) for root in roots for name in os.listdir(root))
+
+
 def _asks_to(pattern: str, text: str) -> bool:
     from core.lexicon import norm
     return bool(re.search(pattern, norm(text or "")))
@@ -161,6 +169,9 @@ class CodeAgent(BaseAgent):
             from core.work_loop import step
             return {"steps": [step(self._extract_task_text(task))], "agent": "CODE"}
         if not _asks_to(_CHANGE if editing else _CREATE, said):
+            if not editing and _asks_to(_CHANGE, said) and _existing_folder(said):
+                from core.work_loop import step                    # a escolha do agente errou, não o pedido
+                return {"steps": [step(self._extract_task_text(task))], "agent": "CODE"}
             return {"steps": [], "agent": "CODE", "error": NOT_A_CODE_CHANGE}
         if editing:
             from core.chat_targets import identity

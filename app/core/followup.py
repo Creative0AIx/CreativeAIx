@@ -345,6 +345,35 @@ def _trusted_local(data: dict, n: str, context: str = "", items: tuple = ()) -> 
     return False                                      # esclarecer e desfazer ficam com o modelo principal
 
 
+CHANGED = "Mudança pedida depois"
+
+
+_HERS, _HIS = "a|uma|na|numa|da|essa|esta|nessa|nesta|minha", "o|um|no|num|do|esse|este|nesse|neste|meu"
+# "a pasta C:/x/obra", "um arquivo lista.txt": o artigo que a pessoa usou diz o gênero da coisa
+_INTRODUCED = re.compile(rf"\b({_HERS}|{_HIS})\s+([a-zà-ÿ]+)\s+(?:chamad[oa]\s+)?"
+                         r"([a-z]:[\\/][^\s,;\"]+|[\w-]+\.[a-z]\w{1,4}\b)", re.I)
+_PRONOUN = re.compile(r"\b([dn]?)(el[ae])\b", re.I)
+
+
+def _antecedent(said: str, session: Session) -> str:
+    """A fala com o nome do que "ela" ou "ele" aponta, quando a última coisa citada é do outro gênero. Depois de "a pasta
+    obra" e "um arquivo lista.txt", "muda o nome dela" é a pasta, e o modelo pequeno ficava com o mais recente. Nos
+    outros casos não mexe: o mais recente já é o certo."""
+    found = list(_PRONOUN.finditer(said))
+    if len(found) != 1:
+        return ""
+    wanted = _HERS if found[0][2].lower() == "ela" else _HIS
+    told = [turn.said for turn in reversed(session.prompt_turns()[-6:])]
+    things = [list(reversed(_INTRODUCED.findall(line))) for line in told]
+    if not things or not things[0] or things[0][0][0].lower() in wanted.split("|"):
+        return ""
+    for article, noun, name in (row for line in things for row in line):
+        if article.lower() in wanted.split("|") and (os.path.lexists(name) or not re.match(r"[a-z]:", name, re.I)):
+            named = f"{found[0][1]}{found[0][2][-1].replace('e', 'o')} {noun} {name}"
+            return said[:found[0].start()] + named + said[found[0].end():]
+    return ""
+
+
 def _revision(said: str, n: str, session: Session) -> str:
     """O pedido original mais a mudança, quando a fala ajusta o documento que acabou de sair. Sem isto a fala solta
     caía no agente de arquivos, que só listava a pasta e a planilha ficava como estava."""
@@ -365,7 +394,7 @@ def _revision(said: str, n: str, session: Session) -> str:
         if old and len(folded) == len(original):
             # sem nota no fim: a lista ditada continua legível para o app montar a planilha sem modelo
             return original[:old.start(1)] + change["value"] + original[old.end(1):]
-    return f"{original}. Mudança pedida depois, que vale no lugar do que foi dito antes: {said}"
+    return f"{original}. {CHANGED}, que vale no lugar do que foi dito antes: {said}"
 
 
 def resolve(said: str, session: Session,
@@ -470,6 +499,17 @@ def resolve(said: str, session: Session,
     revised = "" if session.pending else _revision(said, n, session)
     if revised:
         return {**base, "task": revised, "via": "revisao"}
+
+    pointed = "" if session.pending else _antecedent(said, session)
+    if pointed:
+        return {**base, "task": pointed, "via": "referente"}
+
+    # Resposta que só diz onde, depois de uma resposta em texto: é a conversa. O modelo de continuação completava com
+    # um verbo que a pessoa não disse ("em Este Computador" virou "abrir o arquivo aviso.docx")
+    if chat_enabled and not session.pending and session.turns:
+        from core.local_helper import bare_complement
+        if bare_complement(said) and getattr(session.turns[-1], "kind", "") == "question":
+            return {**base, "kind": "question", "via": "chat", "sem_verbo": True}
 
     # Cita um app/site que NAO esta aberto na conversa -> pedido novo. Ex.: com o
     # YouTube aberto, "abra a configuracao do windows" nao e a config do YouTube.

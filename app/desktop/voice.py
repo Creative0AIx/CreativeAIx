@@ -46,6 +46,7 @@ STOP_LISTENING = re.compile(r"\b(?:para|pare|pode parar|parar) de (?:ouvir|escut
 
 VOICE_CONTEXT_CHARS = 4800   # ultimos pedidos detalhados + o que foi feito na conversa inteira (Session.done_log)
 from core.runtime_paths import state_path
+ECHO_WINDOW_S = 8.0           # quanto tempo a própria fala ainda pode voltar pelo microfone, já transcrita
 VOICE_LATENCY_PATH = state_path("memory/voice_latency.jsonl", Path(__file__).resolve().parent.parent / "memory" / "voice_latency.jsonl")
 REPLY_WINDOW_S = 6.0     # fala completa sem resposta por esse tempo: o app responde. Antes disso e pausa para pensar
 DISPATCH_RETRY_S = 1.5   # a tela pode ter recusado o pedido (ainda fechando o anterior): tenta de novo
@@ -434,6 +435,7 @@ class VoiceController:
     def _conv_agent_turn(self, text: str, from_result: bool) -> None:
         """Mostra o que o agente falou. Resultado de tarefa ja aparece pelo controller. A resposta
         pode chegar antes de o app decidir o que a fala era: nesse caso espera a decisao."""
+        self._heard_self = (time.monotonic(), text or "")
         if from_result or not text or _BACKCHANNEL.match(_norm(text)):
             return
         self._recent = (self._recent + [text])[-6:]
@@ -520,6 +522,20 @@ class VoiceController:
                 self._conv_decided("chat")
                 bus.emit("log", {"level": "ERROR", "agent": "VOZ", "msg": f"falha ao processar fala: {e}"})
 
+    def _is_echo(self, heard: str) -> bool:
+        """O microfone devolveu um pedaço da fala do próprio app? "Gmail aberto" voltou como "gmail is an" e virou
+        pergunta. Só vale para um caco curto, sem verbo de pedido nem pergunta, com as palavras que o app acabou de
+        dizer: na dúvida, a fala é da pessoa."""
+        from core.followup import _QUESTION, _asks_action
+        from core.voice.understand import confirms, yes_no
+        at, spoken = getattr(self, "_heard_self", (0.0, ""))
+        said, now = _norm(heard), time.monotonic()
+        words = re.findall(r"\w{4,}", said)
+        last = spoken if now - at < ECHO_WINDOW_S else ""
+        last += " " + (self._recent[-1] if self._recent and now - getattr(self, "_said_at", 0.0) < ECHO_WINDOW_S else "")
+        return (bool(words) and len(said.split()) <= 4 and all(word in _norm(last) for word in words)
+                and not (_asks_action(said) or _QUESTION.search(said) or confirms(heard) or yes_no(heard) is not None))
+
     def _conv_turn(self, heard: str, understand_fn=None, trace=None) -> dict:
         """O app decide o que vira tarefa, com a mesma regra da conversa local: o modelo responde
         por conta propria e pode nao delegar, ou delegar uma fala que nao e pedido."""
@@ -531,6 +547,9 @@ class VoiceController:
         if STOP_LISTENING.search(_norm(heard)):
             self.set_live(False)
             return {"kind": "stop_listening"}
+        if not (trace or {}).get("delegated") and self._is_echo(heard):
+            self._conv_decided("noise")
+            return {"kind": "noise", "reason": "echo"}
         if self._confirm_reply(heard):
             self._conv_decided("command")
             return {"kind": "command", "command": heard, "via": "confirm"}
@@ -1012,6 +1031,7 @@ class VoiceController:
         if not text:
             return
         self._recent = (self._recent + [text])[-6:]
+        self._said_at = time.monotonic()
         if show:
             bus.emit("voice_reply", {"text": text})
         conv = getattr(self, "conv", None)

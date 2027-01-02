@@ -60,6 +60,14 @@ def _brain_hints(agent: str, goal: str) -> str:
         return ""
 
 
+def _speaks_of(said: str, path: str) -> bool:
+    """Ordem vinda de outra conversa: se citava uma pasta, só vale dentro dela."""
+    from core.paths import existing_prefix, extract_path
+    cited = extract_path(said)
+    folder = existing_prefix(cited, reading=True) if cited else ""
+    return not folder or os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(folder) + os.sep)
+
+
 def human_move(x, y):
     sw, sh = pyautogui.size()
     x, y = max(10, min(int(x), sw-10)), max(10, min(int(y), sh-10))
@@ -136,6 +144,11 @@ _UNSAFE_APP_NAME = re.compile(r"[\\/:*?\"<>|&^%;`$]|\s[-/]\w|\.(?:exe|bat|cmd|ps
 _SYSTEM_HOTKEYS = ({"win", "d"}, {"win", "e"}, {"win", "l"}, {"alt", "tab"},
                    {"volumeup"}, {"volumedown"}, {"volumemute"},
                    {"playpause"}, {"nexttrack"}, {"prevtrack"})
+
+
+_SOUND_KEYS = ("volumeup", "volumedown", "volumemute")
+_MEDIA_SAID = {"play": ("Tocando.", "Já estava tocando."), "pause": ("Pausei.", "Já estava pausado."),
+               "next": ("Passei para a próxima.", ""), "previous": ("Voltei para a anterior.", "")}
 
 
 def _is_blank_doc(title: str) -> bool:
@@ -358,7 +371,8 @@ def _app_windows(name):
     """Janelas visiveis do app: pelo processo quando conhecido, senao pelo titulo."""
     exe = _KNOWN_EXE.get(_norm_name(name))
     hints = _title_hints(name)
-    matches = []
+    wanted = _norm_name(name).replace(" ", "")
+    matches, own = [], []
     for window in gw.getAllWindows():
         if (not window.visible or not window.title or is_our_browser(window.title)
                 or _window_class(window._hWnd) == _TRANSIENT_CLASS):
@@ -366,7 +380,27 @@ def _app_windows(name):
         identity = _process_matches(window._hWnd, exe) if exe and exe.endswith('.exe') else any(h in window.title.lower() for h in hints)
         if identity:
             matches.append(window._hWnd)
-    return matches
+        # O título nem sempre traz o nome do programa: o Cursor aparece como "Grok Build" e o Spotify, tocando, como a
+        # música. Quando o processo tem o nome do programa, é ele quem vale.
+        if not exe and _process_name(window._hWnd) == wanted:
+            own.append(window._hWnd)
+    return own or matches
+
+
+def _process_name(hwnd) -> str:
+    """Nome do programa dono da janela, sem espaços nem .exe ("GitHubDesktop.exe" -> "githubdesktop")."""
+    try:
+        import win32process
+        name = psutil.Process(win32process.GetWindowThreadProcessId(hwnd)[1]).name()
+        return _norm_name(name).removesuffix(".exe").replace(" ", "")
+    except Exception:
+        return ""
+
+
+# Pedir para abrir o que já está aberto traz a janela: abria outro Opera e outro Bloco de Notas a cada pedido.
+# Paint, Office e Explorador ficam de fora: neles a janela aberta é o trabalho da pessoa, e o plano escreve em seguida.
+_ANOTHER = re.compile(r"\b(?:outr[oa]s?|mais uma?|nova (?:janela|instancia)|segund[oa])\b")
+_REUSED_EXE = ("notepad.exe", "calc.exe")
 
 
 def _resolve_app_window(name, known=()):
@@ -514,6 +548,7 @@ def _window_ready(hwnd: int) -> bool:
 class AutomationEngine(FileActions, WebActions):
     def __init__(self, *, headless=False):
         self.executed_steps = []
+        self._freed: set = set()         # (tarefa, arquivo) que a pessoa liberou na hora
         self.dry_run = False
         # Janela em primeiro plano ANTES da ultima acao (base da espera adaptativa)
         self._fg_before = None
@@ -556,7 +591,7 @@ class AutomationEngine(FileActions, WebActions):
             **{name: getattr(self, "_" + name) for name in tool_registry.fields()}, "write_file": self._write_file,
             "open_app":self._app_search,"close_app":self._close_app,"focus_window":self._focus_window,
             "open_in_editor":self._open_in_editor,"ext_code_task":self._ext_code_task,
-            "run_command":self._run_command,"type_text":self._type_text,"hotkey":self._hotkey,
+            "run_command":self._run_command,"type_text":self._type_text,"hotkey":self._hotkey,"media":self._media,
             "click":self._click,"screenshot":self._screenshot,"wait":self._wait,
             "vision_click":lambda p: self._vision_click(p, structured=True),"vision_type":self._vision_type,
             "vision_analyze":self._vision_analyze,"vision_verify":self._vision_verify,
@@ -600,6 +635,9 @@ class AutomationEngine(FileActions, WebActions):
         denied = authorize(getattr(self, 'current_agent', ''), getattr(self, 'authorized_task', ''), action, params)
         if denied:
             return {"success":False,"status":"rejected","verified":False,"action":action,"result":denied,"timestamp":ts}
+        kept = self.kept(action, params)
+        if kept:
+            return {"success":False,"status":"rejected","verified":False,"action":action,"result":kept,"timestamp":ts}
         from core.action_risk import step_risk
         front = _effect_window() if action == "hotkey" else (0, "")
         # Cliques por coordenada são autorizados depois de localizar o alvo.
@@ -763,7 +801,8 @@ class AutomationEngine(FileActions, WebActions):
         elif not webbrowser.open_new_tab(url):
             return {'success': False, 'verified': False, 'result': f'Não consegui abrir {url}.'}
         shown = bool(exe) and user_browser.wait_for_page(url, exe, getattr(self, 'should_stop', None))
-        said = f'{name}: {url} aberto.' if shown else f'Pedi ao {name} para abrir {url}, mas não confirmei a página.'
+        site = user_browser.site_name(url)
+        said = (f'{site} aberto no {name}.' if site else f'{name}: {url} aberto.') if shown else f'Pedi ao {name} para abrir {url}, mas não confirmei a página.'
         return {'success': True, 'verified': False, 'result': said, 'artifacts': {'url': url}}
 
 
@@ -832,11 +871,13 @@ class AutomationEngine(FileActions, WebActions):
             # a busca do Iniciar + Enter EXECUTA o que for digitado: so nome de app, nunca comando/caminho
             return f"⛔ '{name[:40]}' não parece nome de aplicativo (tem caminho, argumento ou símbolo de comando)."
         if self.dry_run: return f"[SIM] {name}"
+        known = _app_windows(name) if exe else []
+        if exe in _REUSED_EXE and self._already_open(known):
+            return f"✅ {name} (já estava aberto)"
         before = _fg_state()
         self._expect = _title_hints(name)
         if exe:
             try:
-                known = _app_windows(name)
                 subprocess.Popen(["cmd", "/c", "start", "", exe], creationflags=0x08000000, **person_popen())
                 self._await_ready(before, 12.0, early=_opened_without_focus(name, known, time.time()))
                 hwnd = self._confirm_app_window(name, exe, known)
@@ -860,6 +901,16 @@ class AutomationEngine(FileActions, WebActions):
             _activate_hwnd(hwnd)
         self._target_hwnd = hwnd
         return f"✅ {name}"
+
+    def _already_open(self, windows) -> bool:
+        """O programa já tem janela: traz a mais recente para a frente, salvo se a pessoa pediu outra."""
+        if _ANOTHER.search(_norm_name(getattr(self, "authorized_task", "") or "")):
+            return False
+        for hwnd in windows[:1]:
+            if _bring_to_front(hwnd) and _is_front(hwnd):
+                self._target_hwnd = hwnd
+                return True
+        return False
 
     def _confirm_app_window(self, name, exe, known):
         """A janela do app que acabou de abrir, ou None. App empacotado monta a moldura aos poucos: a da frente
@@ -899,17 +950,21 @@ class AutomationEngine(FileActions, WebActions):
         title, app_id = found[0]
         if self.dry_run:
             return f"[SIM] {title}"
+        known = _app_windows(title)
+        if self._already_open(known):
+            return f"✅ {title} (já estava aberto)"
         before = _fg_state()
         self._expect = _title_hints(title)
-        known = _app_windows(title)
         if not installed_apps.launch(app_id, source=source):
             return f"❌ Não consegui abrir {title}."
         self._await_ready(before, 12.0, early=_opened_without_focus(title, known, time.time()))
         hwnd, seen = _fg_state()
-        if not any(hint in seen.lower() for hint in self._expect) or is_our_browser(seen):
+        if hwnd not in _app_windows(title) or is_our_browser(seen):
             hwnd = _resolve_app_window(title, known)
             if not hwnd:
-                return f"❌ Pedi ao Windows para abrir {title}, mas a janela não apareceu ainda."
+                return {"success": False, "status": "uncertain", "effect_started": True,
+                        "result": f"Pedi ao Windows para abrir {title}, mas ainda não vi a janela. "
+                                  "Ele pode estar carregando."}
             _activate_hwnd(hwnd)
         self._target_hwnd = hwnd
         return f"✅ {title}"
@@ -1297,6 +1352,9 @@ class AutomationEngine(FileActions, WebActions):
             from core.web_read import literal_research_plan
             original = getattr(self, "authorized_task", "") or ""
             admitted = literal_research_plan(original)
+            if admitted is None and self._own_words(p.get("query"), original):
+                # Pergunta roteada para a Web: o termo é a fala da pessoa, sem nada que o modelo ou uma página pôs
+                admitted = {"subtasks": [{"agent": "WEB", "params": {"action_type": "research", "query": p["query"]}}]}
             if admitted is None:
                 return {"success": False, "verified": False, "status": "rejected",
                         "result": "Esta pesquisa precisa estar especificada no pedido original da pessoa."}
@@ -1317,11 +1375,69 @@ class AutomationEngine(FileActions, WebActions):
         if p.get("read_only") is True:
             return {"success": r.get("ok") is True, "verified": False,
                     "status": "succeeded" if r.get("ok") is True else "cancelled" if r.get("status") == "cancelled" else "failed",
-                    "result": format_result(r), "reading": r.get("reading", {}), "web_sources": r.get("web_sources", [])}
-        if r["status"] in ("needs_confirmation", "uncertain"):
-            return {"success": False, "status": r["status"],
-                    "result": r["result"] if r["status"] == "uncertain" else format_result(r)}
-        return format_result(r)
+                    "result": format_result(r), "reading": r.get("reading", {}), "web_sources": r.get("web_sources", []),
+                    "answer": r.get("answer", ""),                      # o texto sem o relatório de leitura
+                    # Pesquisa lê em navegador próprio: falhar não é "pode ter funcionado" (01/01/2027)
+                    **({"effect_started": False} if p.get("research") is True else {})}
+        return self._pilot_step(r)
+
+    @staticmethod
+    def _own_words(query, original) -> bool:
+        from core.web_read import own_words_query
+        asked = " ".join(str(query or "").split())
+        return bool(asked) and own_words_query(asked) == asked and asked in " ".join(original.split())
+
+    @staticmethod
+    def _pilot_step(r):
+        """Desfecho do piloto -> resultado do passo. O estado vai no campo próprio, nunca só no prefixo do texto."""
+        from core.browser_pilot import format_result
+        status = r["status"]
+        if status in ("done", "fail", "ask_user", "cancelled") and not r.get("user_message"):
+            return format_result(r)
+        told = {"user_message": r["user_message"]} if r.get("user_message") else {}
+        if status in ("uncertain", "partial"):
+            told["effect_started"] = True
+        return {"success": False, "status": "failed" if status == "fail" else status,
+                "result": r["result"] if status in ("uncertain", "partial", "fail") else format_result(r), **told}
+
+    def kept(self, action: str, params: dict) -> str:
+        """Motivo para não mudar um arquivo que a pessoa mandou preservar antes nesta conversa ('' = pode).
+
+        A fala estava na conversa e o modelo pequeno movia o arquivo assim mesmo: quem faz valer é o executor. Citar o
+        arquivo no pedido de agora é a decisão mais nova. Vale no modelo local; o de API recebe as falas na conversa."""
+        from core.file_contracts import named
+        earlier, task = getattr(self, "earlier", None) or (), getattr(self, "authorized_task", "") or ""
+        key = {"move_file": "source", "write_file": "path", "append_text": "path", "replace_text": "path"}.get(action)
+        lasting = getattr(self, "lasting", None) or ()
+        if not (earlier or lasting) or not (key or action == "organize_folder"):
+            return ""
+        path = os.path.expandvars(os.path.expanduser(str(params.get(key or "path") or "")))
+        try:
+            paths = [path] if key else [os.path.join(path, name) for name in os.listdir(path)]
+        except OSError:
+            return ""
+        from core.ai_client import _chosen
+        from core.config import get_config
+        from core.local_helper import standing_order
+        from core.provider_registry import provider_of
+        model = _chosen(get_config().get_model("file"))
+        if not provider_of(model).local:
+            return ""
+        for path in paths:
+            name = os.path.basename(path.rstrip("\\/"))
+            if not os.path.lexists(path) or named(name, task) or (getattr(self, "effect_scope", None), path) in self._freed:
+                continue
+            try:
+                order, said = standing_order(name, [*(s for s in lasting if _speaks_of(s, path)), *earlier], model)
+            except Exception:
+                order, said = "duvida", "(não consegui reler a conversa)"
+            ask = getattr(self, "confirm_effect", None)
+            if order == "duvida" and callable(ask) and ask(f"Você já tinha falado de {name}: «{said[:160]}». Posso mudar esse arquivo?") is True:
+                self._freed.add((getattr(self, "effect_scope", None), path))
+            elif order:
+                return (f"A pessoa pediu antes: «{said[:200]}». {name} fica como está. Faça o resto sem esse arquivo e conte "
+                        "que ele ficou de fora por isso.")
+        return ""
 
     def _work_task(self, p):
         """Arquivos e código: o modelo age um passo de cada vez, vendo o resultado (core/work_loop)."""
@@ -1438,7 +1554,6 @@ class AutomationEngine(FileActions, WebActions):
         if not goal: return "❌ Objetivo vazio"
         from core import persistence
         from core.app_pilot import MAX_SECONDS, MAX_TURNS, AppPilot
-        from core.browser_pilot import format_result
         hwnd, title = p.get("hwnd"), p.get("title", "")
         if not hwnd and p.get("app"):
             # App recem-aberto pela rotina: acha a janela pelo titulo esperado
@@ -1455,6 +1570,7 @@ class AutomationEngine(FileActions, WebActions):
                          should_stop=getattr(self, "should_stop", None),
                          on_progress=getattr(self, "on_progress", None),
                          authorize_ui=self._authorize_ui,
+                         request=getattr(self, "authorized_task", "") or "",
                          persist=persistence.configured(MAX_TURNS, MAX_SECONDS))
         bound = getattr(self, "document_tabs", {}).get(hwnd) if hwnd else None
         before_tab = None
@@ -1468,10 +1584,7 @@ class AutomationEngine(FileActions, WebActions):
             after_tab = selected_tab(hwnd)
             if after_tab and before_tab and after_tab != before_tab:
                 self._rebind_tab(hwnd, after_tab)
-        if r["status"] in ("needs_confirmation", "uncertain"):
-            return {"success": False, "status": r["status"],
-                    "result": r["result"] if r["status"] == "uncertain" else format_result(r)}
-        return format_result(r)
+        return self._pilot_step(r)
 
     def _browser_read(self, p):
         """Le titulo, URL, texto e links da pagina aberta no navegador do usuario."""
@@ -1674,11 +1787,68 @@ class AutomationEngine(FileActions, WebActions):
             return '⛔ Execucao de comandos por digitacao desativada.'
         try:
             from core.clipboard import paste_text
-            paste_text(text)
+            typed = " ".join(str(text).split())
+            return self._seen_step(
+                lambda: paste_text(text), f"Digitado: {text[:60]}",
+                lambda before, after: bool(typed) and after != before and typed in " ".join(str(after[3]).split()))
         except Exception:
             return {"success": False, "status": "uncertain", "effect_started": True,
                     "result": "Colagem tentada. Texto não confirmado. Não repeti a digitação."}
-        return f"Digitado: {text[:60]}"
+
+    @staticmethod
+    def _seen_step(send, said, shows):
+        """Prova do passo de teclado: o elemento em foco antes e depois. Vista, o plano segue; sem ela, o passo
+        fica sem confirmação. Em nenhum caso vira "conferido": isso é de quem relê o resultado pedido."""
+        from core.browser_uia import focused_state
+        before = focused_state()
+        send()
+        time.sleep(0.4)
+        after = focused_state()
+        if before is not None and after is not None and shows(before, after):
+            return {"success": True, "effect_started": True, "seen": True, "result": said}
+        return said
+
+    def _media(self, p):
+        """Tocar, pausar ou trocar de faixa, com o estado conferido no Windows (core/media_session)."""
+        from core import media_session
+        do = str(p.get("do") or "").lower()
+        if do not in _MEDIA_SAID:
+            return self._refuse(f"❌ Comando de mídia desconhecido: {do[:20]}", "Não entendi o que fazer com a música.")
+        try:
+            got = media_session.control(do, str(p.get("app") or ""))
+        except media_session.MediaUnavailable as error:
+            return {"success": False, "status": "uncertain", "effect_started": True,
+                    "result": f"Não consegui falar com o controle de mídia do Windows ({error})."}
+        done, already = _MEDIA_SAID[do]
+        if got["ok"]:
+            return {"success": True, "verified": True, "player": got["app"], "result": done if got["sent"] else already}
+        if got["reason"] == "sem_player":
+            return self._refuse("❌ Nenhum player de mídia aberto.",
+                                "Não encontrei nenhum programa tocando ou com música pausada.")
+        return {"success": False, "status": "uncertain" if got["sent"] else "failed", "effect_started": got["sent"],
+                "result": "Mandei o comando, mas o player não confirmou a mudança." if got["sent"]
+                else "O player recusou o comando."}
+
+    def _sound_key(self, key):
+        """Volume e mudo: aperta a tecla e lê o volume do Windows antes e depois."""
+        from core.media_session import MediaUnavailable, sound
+        try:
+            before = sound()
+        except MediaUnavailable:
+            before = None
+        pyautogui.hotkey(key)
+        if before is None:
+            return f"⌨️ {key}"
+        for _ in range(10):
+            time.sleep(0.05)
+            now = sound()
+            if now != before:
+                break
+        limit = key == "volumeup" and now[0] >= 0.999 or key == "volumedown" and now[0] <= 0.001
+        if now == before and not limit:
+            return f"⌨️ {key}"
+        said = "Sem som" if now[1] else f"Volume em {round(now[0] * 100)}%"
+        return {"success": True, "verified": True, "result": said}
 
     def _hotkey(self, p):
         keys = p.get("keys",[])
@@ -1688,7 +1858,11 @@ class AutomationEngine(FileActions, WebActions):
             expected = getattr(self, "_target_hwnd", None) or self._vision_request_window()
             if not expected or not _is_front(expected):
                 return EFFECT_STOP + "Janela do atalho não confirmada."
-        try: pyautogui.hotkey(*keys); return f"⌨️ {'+'.join(keys)}"
+        if len(keys) == 1 and str(keys[0]).lower() in _SOUND_KEYS:
+            return self._sound_key(str(keys[0]).lower())
+        try:
+            return self._seen_step(lambda: pyautogui.hotkey(*keys), f"⌨️ {'+'.join(keys)}",
+                                   lambda before, after: after != before)
         except Exception as e: return f"❌ {e}"
 
     def _click(self, p):

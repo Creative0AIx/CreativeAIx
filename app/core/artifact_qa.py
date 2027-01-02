@@ -46,7 +46,7 @@ def _has(module: str) -> bool:
         return False
 
 
-# PDF aceita pypdf ou o QtPdf já distribuído com o host. Word exige seu parser instalado.
+# PDF aceita pypdf ou o QtPdf já distribuído com o host. Word tem leitor próprio.
 READABLE = (".xlsx", ".xlsm", ".csv", ".html", ".htm", ".css", ".js", ".ts", ".py", ".ps1", ".json",
             ".md", ".txt", ".docx") + ((".pdf",) if _has("pypdf") or _has("PySide6.QtPdf") else ())
 
@@ -189,12 +189,9 @@ def read_file(path: str) -> str:
         from core.document_formats import read_pptx
         return "\n\n".join(f"## Slide {n}\n{text}" for n, text in enumerate(read_pptx(path), 1))[:MAX_CHARS]
     if low.endswith(".docx"):
-        try:
-            import docx
-            return "\n".join(p.text for p in docx.Document(path).paragraphs if p.text.strip())[:MAX_CHARS]
-        except ImportError:                     # sem python-docx: leitor proprio (core/document_model.read_docx)
-            from core.document_model import read_docx
-            return read_docx(path, MAX_CHARS)
+        from pathlib import Path
+        from core.chat_document_windows import docx_text
+        return docx_text(Path(path).read_bytes())[:MAX_CHARS]
     with open(path, encoding="utf-8", errors="replace") as fh:
         return fh.read(MAX_CHARS)
 

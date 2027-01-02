@@ -365,8 +365,9 @@ class Desktop(unittest.TestCase):
         return steps and steps[0]["params"].get("keys")
 
     def test_media_keys_and_accents(self):
-        self.assertEqual(self.keys("Próxima música"), ["nexttrack"])
-        self.assertEqual(self.keys("pausa a música"), ["playpause"])
+        for said, do in (("Próxima música", "next"), ("pausa a música", "pause"), ("despausa a música", "play")):
+            step = desktop_agent._utility_steps(said)[0]
+            self.assertEqual((step["action"], step["params"]["do"]), ("media", do))
         self.assertEqual(self.keys("aumente o volume"), ["volumeup"])
         self.assertIsNone(self.keys("a reunião mudou para sexta"))
 

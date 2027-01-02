@@ -117,10 +117,12 @@ def step_reply(turn, result, pilot_text):
     said_file = _file_reply(action, result, params) if result.get("success") else ""
     if said_file:
         turn["say"] = _all_deeds(turn, action, said_file)
-    elif action in ("app_search", "open_app") and name and str(result.get("result")).startswith("✅"):
-        turn["say"] = f"Pronto, {name} está aberto."
     elif action in ("app_search", "open_app") and name:
-        turn["say"] = f"Solicitei a abertura de {name}, mas não consegui confirmar a janela."
+        # "Pronto" só com a janela conferida: vale o estado do resultado, não como a frase dele começa
+        turn["say"] = f"Pronto, {name} está aberto." if result.get("verified") \
+            else f"Pedi para abrir {name}, mas não consegui confirmar a janela."
+    elif action == "create_document" and result.get("verified"):
+        turn["say"] = str(result.get("result") or "")[:350]      # "Criei X e reli": o observador só descreve o método dele
     elif action == "open_path" and params.get("path"):
         # O que foi aberto sai do próprio passo: um modelo redigindo a partir do pedido já afirmou ter aberto
         # outra coisa ("GitHub Desktop já está aberto", quando abriu a pasta Área de Trabalho).
@@ -131,7 +133,8 @@ def step_reply(turn, result, pilot_text):
         made = _artifact_reply(action, result) if check.get("method") in _ARTIFACT_CHECKS else ""
         # A conferência de arquivo descreve a si mesma ("3/3 ... manifesto", o nome da aba): a pessoa recebe a entrega
         observed = str(check["observed"])
-        if check.get("version") == "effect-observer-v1":   # frase fixa do observador: vale o que a ação fez
+        # Frase fixa do observador, ou o estado relido do player ("parado"): vale o que a ação fez ("Pausei.")
+        if check.get("version") == "effect-observer-v1" or check.get("method") == "media_playback_status":
             observed = plain_reason(result) or "Feito e conferido."
         turn["say"] = made or {"blank_document_observed": "Abri um documento em branco e conferi que está vazio.",
                                "bound_document_literal": "Escrevi o texto e reli o documento para conferir."}.get(
@@ -139,6 +142,52 @@ def step_reply(turn, result, pilot_text):
     if turn["say"]:
         turn["summary"] = turn["say"]
         turn["_step_summary"] = True
+
+
+def delivered_reply(turn, documents, proofs) -> None:
+    """A entrega acontece depois da fala: o arquivo que a pessoa tem é o do lugar que ela pediu, com o nome que ela deu."""
+    given = {proof.get("artifact_id"): str(proof.get("path") or "") for proof in proofs}
+
+    def placed(text):
+        for record in documents:
+            path, name = given.get(record.get("artifact_id")), str(record.get("name") or "")
+            if path and name and isinstance(text, str):
+                text = text.replace(f"Criei {name}", f"Criei {os.path.basename(path)} em {os.path.dirname(path)}", 1)
+        return text
+    for key in ("say", "summary"):
+        if turn.get(key):
+            turn[key] = placed(turn[key])
+    for index, (state, said, error) in (turn.get("_parts") or {}).items():
+        turn["_parts"][index] = (state, placed(said), error)
+
+
+def part_finished(turn, index, outcome, error="") -> None:
+    """Fim de uma etapa de um pedido separado por agente: guarda o estado e a frase dela."""
+    from core.composed_runtime import StageOutcome
+    state = {None: "feito", StageOutcome.HALTED: "incerto"}.get(outcome, "falhou")
+    turn.setdefault("_parts", {})[index] = (state, turn.get("say") or "", error)
+    turn["say"] = ""
+    turn.pop("_step_summary", None)
+    turn.pop("_deeds", None)
+
+
+def whole_reply(turn, asked) -> str:
+    """O pedido inteiro, uma linha por etapa na ordem em que foi dito: o que saiu, o que não saiu e o que não começou.
+    Só a frase da última etapa escondia as outras."""
+    from core.reply import failure_text
+    lines = []
+    for index, said in enumerate(asked):
+        state, sentence, error = turn.get("_parts", {}).get(index, ("não começou", "", ""))
+        if state == "não começou":
+            lines.append(f"Não cheguei a fazer: {said}.")
+        elif state == "feito":
+            lines.append(sentence or f"Feito: {said}.")
+        else:
+            why = failure_text(sentence or error, state=state) or "Não consegui confirmar."
+            lines.append(f"{said[:1].upper()}{said[1:]}: {why[:1].lower()}{why[1:]}")
+    if any("\n" in line for line in lines):
+        return "\n\n".join(lines)
+    return "\n".join(f"- {line}" for line in lines)
 
 
 class ReplyMixin:
@@ -149,6 +198,8 @@ class ReplyMixin:
         trocar de conversa nesse meio tempo nao pode apagar o pedido. Devolve (id da conversa, Turn)."""
         if entry.get("success") is False and turn.pop("_step_summary", False):
             turn["summary"] = turn["say"] = entry.get("error") or "Não consegui comprovar o objetivo completo."
+        if turn.get("_parts"):
+            turn["summary"] = turn["say"] = whole_reply(turn, turn["_asked"])
         summary = turn["summary"] or entry.get("error") or ""
         if (entry.get("action_state") or {}).get("efeito") == "desconhecido":
             # A conversa lembra que o efeito pode ter acontecido: "faça de novo" não repete às cegas
@@ -219,7 +270,7 @@ class ReplyMixin:
                 elif turn.get("voice") and kind != "cancel":
                     # O GPT-Live já conversa e formula a fala: recebe o resultado diretamente,
                     # sem outra chamada ao modelo apenas para reescrever a mesma informação.
-                    reply = noted(str((err if not entry.get("success") else "") or turn.get("say")
+                    reply = noted(str((err if not entry.get("success") and not turn.get("_parts") else "") or turn.get("say")
                                       or turn.get("summary") or err or "Não consegui confirmar o resultado da ação."))
                     bus.emit("assistant_message", {"said": said, "text": reply, "speak": True,
                              "success": bool(entry.get("success")), "verified": bool(entry.get("verified")),
@@ -239,7 +290,9 @@ class ReplyMixin:
                         recent = [t.reply for t in self.session.turns[-4:] if t.reply]
                     from core.usage_meter import metering
                     with metering() as usage:           # mede só as chamadas desta resposta
-                        r = compose(said, task, turn.get("summary", ""), bool(entry.get("success")), err, recent)
+                        from core.action_result import status_of
+                        r = compose(said, task, turn.get("summary", ""), bool(entry.get("success")), err, recent,
+                                    state=status_of(entry))
                     reply, speak = noted(r["text"]), r["speak"] or bool(note)
                     self._record_reply_usage(entry, usage)
                     bus.emit("assistant_message", {"said": said, "text": reply, "speak": speak,

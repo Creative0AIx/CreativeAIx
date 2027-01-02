@@ -91,6 +91,8 @@ def _instructions(extra: str = "") -> str:
             "the computer, in files, in the browser or in spreadsheets, or for current information from the "
             "internet, or asks about the current screen, a visible address, a result or an element they point at. "
             "Do not generate <|SpawnThinking|> for greetings or small talk.\n"
+            "When the user tells you to click, open or write something, it is a task, never a question about that "
+            "site or app: do not explain what it is, delegate and wait.\n"
             "Say only something brief like \"deixa comigo\" and do not guess the result while waiting. Never say "
             "something was done, opened or clicked before the system's result arrives. When it arrives, report "
             "it faithfully, without changing names or numbers. Keep talking normally while a task runs.\n"

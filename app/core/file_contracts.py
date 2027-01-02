@@ -85,22 +85,9 @@ def _cited_root(task, cited):
     return os.path.dirname(found) if os.path.isfile(found) and _TRANSFER_VERB.search(without_paths(task)) else found
 
 
-_DRIVE_START = re.compile(r'(?<![A-Za-z0-9])[A-Za-z]:[\\/]')
-
-
-def _other_cited(task) -> list:
-    """Do segundo caminho em diante, os que existem: "move X para Y" e "compara X com Y" citam dois lugares, e só o
-    primeiro entrava no escopo."""
-    from core.paths import existing_prefix
-    text = task or ''
-    starts = [m.start() for m in _DRIVE_START.finditer(text)]
-    pieces = [re.split(r'["\n“”]', text[a:b])[0] for a, b in zip(starts[1:], [*starts[2:], len(text)])]
-    return [_cited_root(task, found) for found in (existing_prefix(piece, reading=True) for piece in pieces) if found]
-
-
 def request_roots(task):
     from agents.subagents import PathResolver
-    from core.paths import extract_path
+    from core.paths import extract_path, other_cited
     from core.file_objective import parse
     selection = parse(task)
     if selection:
@@ -112,7 +99,7 @@ def request_roots(task):
         # Copiar/mover explícito: as duas pastas citadas; o item movido não vira raiz (mover a raiz é proibido).
         return sorted({os.path.realpath(p) for p in transfer + list(CONVERSATION_ROOTS.get()) if p})
     if explicit:
-        roots += [_cited_root(task, explicit), *_other_cited(task)]
+        roots += [_cited_root(task, explicit), *(_cited_root(task, found) for found in other_cited(task))]
     # Lote explícito de leitura: cada arquivo citado concede somente seu próprio caminho.
     from core.resumable_reads import parse as parse_reads
     batch = parse_reads(task)

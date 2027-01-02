@@ -32,7 +32,7 @@ class RealManifestBuilds(unittest.TestCase):
 
     def test_same_manifest_as_docx(self):
         result = build_document(self.manifest, session="s", run="r", root=self.root, fmt="docx")
-        self.assertIn("DOCX criado", result["result"])
+        self.assertIn(".docx e reli o arquivo", result["result"])
 
     def test_real_manifest_matches_the_schema_shape(self):
         from agents.artifact_planner import DOCUMENT_SCHEMA

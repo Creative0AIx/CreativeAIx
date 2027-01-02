@@ -67,9 +67,12 @@ _FALSE_INCAPACITY = re.compile(
     r"|(?:I\s+(?:don't|do\s+not|cannot|can't)\s+(?:have\s+)?access\s+(?:to\s+)?(?:your\s+)?(?:files|computer|file\s*system))",
     re.I)
 LOCAL_READS = frozenset({"listar_pasta", "ler_arquivo", "ver_imagem", "buscar_arquivos", "buscar_no_cerebro",
-                         "ler_nota_do_cerebro", "ler_do_diario", "tarefas_recentes", "info_do_computador", "somar_tabela", RECALL})
+                         "ler_nota_do_cerebro", "ler_do_diario", "tarefas_recentes", "info_do_computador", "maiores_arquivos",
+                         "somar_tabela", RECALL})
 # Diário: ver é na tela, sem enviar nada (DIARY); entender o texto pede a permissão da pessoa (DIARY_READ)
+DISK = frozenset({"listar_pasta", "buscar_arquivos", "ler_arquivo", "ver_imagem", "somar_tabela"})
 DIARY = "consultar_diario"
+BIG_FILES = "maiores_arquivos"
 DIARY_READ = "ler_do_diario"
 DIARY_WRITE = "anotar_no_diario"
 # Texto do app, não do modelo: depois de uma ação recusada ele já respondeu "a planilha foi salva"
@@ -222,6 +225,11 @@ TOOLS = [
     {"name": "info_do_computador", "eager_input_streaming": True,
      "description": "Estado deste computador agora: espaço livre em cada disco, memória, bateria e há quanto tempo "
                     "está ligado. Para \"quanto espaço tenho\", \"quanta bateria\" ou \"está com pouca memória?\".",
+     "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
+    {"name": BIG_FILES, "eager_input_streaming": True,
+     "description": "Os arquivos que mais ocupam espaço nas pastas pessoais (Downloads, Documentos, Área de Trabalho, "
+                    "Vídeos, Imagens, Músicas): caminho, tamanho e data, sem abrir nenhum. Não precisa de pasta liberada. "
+                    "Para \"o que mais pesa no meu computador?\" ou \"quais os maiores arquivos?\".",
      "input_schema": {"type": "object", "additionalProperties": False, "properties": {}}},
     {"name": OPEN, "eager_input_streaming": True,
      "description": "Abre na tela da pessoa um arquivo ou pasta que já existe, pelo caminho exato (o mesmo das "
@@ -406,7 +414,7 @@ TOOL_NEEDS = {"ler_pagina_web": "WEB", "pesquisar_na_web": "WEB", "web_search": 
               "buscar_no_cerebro": "BRAIN", "ler_nota_do_cerebro": "BRAIN",
               DIARY_READ: "BRAIN", DIARY: "BRAIN", DIARY_WRITE: "BRAIN"}
 # Só a conversa comum: o histórico de tarefas de outros agentes e os servidores MCP da pessoa
-MAIN_ONLY = ("tarefas_recentes", "info_do_computador", "consultar_mcp")
+MAIN_ONLY = ("tarefas_recentes", "info_do_computador", "maiores_arquivos", "consultar_mcp")
 
 
 def outside_agent(name: str, scope) -> bool:
@@ -652,6 +660,8 @@ class ChatAgent:
             return chat_tools.read_image(scope, args["caminho"])
         if name == "info_do_computador":
             return chat_tools.computer_info()
+        if name == BIG_FILES:
+            return chat_tools.largest_files()
         if name == "buscar_arquivos":
             return chat_tools.search_files(scope, args["pasta"], args.get("nome", ""), args.get("texto", ""),
                                            args.get("limite", 40))
@@ -707,6 +717,7 @@ class ChatAgent:
             "tarefas_recentes": "Consultando as tarefas recentes",
             "calcular": f"Calculando {a.get('expressao', '')}",
             "info_do_computador": "Conferindo disco, memória e bateria",
+            BIG_FILES: "Procurando os maiores arquivos",
             "ler_pagina_web": f"Lendo página e imagens: {a.get('url', '')}",
             "pesquisar_na_web": "Pesquisando e lendo páginas de origem",
             WEB_RECALL: "Conferindo fontes web já lidas",
@@ -737,6 +748,17 @@ class ChatAgent:
             return ChatResult("answer", result, tools_used=["calculo"])
         from core.context_engine import session_allowed, session_turns
         from core.agent_profiles import allowed_tools
+        from core.ai_client import local_brain as brain
+        from core.local_helper import bare_complement
+        # "e em meu computador" logo depois da lista de tamanhos: a mesma consulta de novo, pelo app. Com a lista no
+        # histórico o 4B a reescrevia ("~1 GB") ou pedia o caminho em vez de consultar (medido: 0 de 5)
+        last = session.turns[-1] if session is not None and session.turns else None
+        if (last and not followup and not note and last.reply.startswith(chat_tools.LARGEST_TITLE)
+                and brain() and not allowed_tools(getattr(session, "agent_id", "")) and bare_complement(said)):
+            listed = chat_tools.largest_files()
+            if on_text:
+                on_text(listed)
+            return ChatResult("answer", listed, tools_used=[BIG_FILES])
         from core.ai_client import local_brain
         from core.local_helper import orders
         local = local_brain()
@@ -766,7 +788,9 @@ class ChatAgent:
         context = app_context(session, model=self.model, effort=self.effort or "")
         context += "\nRaízes de leitura autorizadas nesta conversa: " + (
             "; ".join(str(root) for root in scope.roots) if scope.roots else
-            "nenhuma. Peça um anexo ou o caminho da pasta; não busque em Documentos, Desktop ou Downloads.")
+            "nenhuma. Peça um anexo ou o caminho da pasta; não busque em Documentos, Desktop ou Downloads."
+            + (f" Para os arquivos que mais ocupam espaço, use {BIG_FILES}: não precisa de caminho."
+               if local and not scope_of_agent else ""))
         content = f"<contexto_do_app>\n{context}\n</contexto_do_app>\n\n{said}"
         if task and task.strip() != said.strip():
             content += f"\n\n(Entendido pelo app, com a conversa: {task})"
@@ -855,6 +879,8 @@ class ChatAgent:
             if on_text:
                 on_text(piece)
 
+        from core.paths import extract_path
+        cites_disk = bool(scope.roots and extract_path(said))
         rounds = 0
         grounded_retry = False                     # já corrigiu uma falsa incapacidade nesta mensagem
         resumed = False                            # volta que continua a anterior (pause_turn): mesmo paragrafo
@@ -873,11 +899,16 @@ class ChatAgent:
                 if model_reads_diary:              # pediu a análise pela IA: ler, não só mostrar
                     tools = [t for t in tools if t.get("name") != DIARY]
                 if not scope.roots:
-                    tools = [t for t in tools if t.get("name") not in
-                             {"listar_pasta", "buscar_arquivos", "ler_arquivo", "ver_imagem", "somar_tabela", OPEN}]
+                    tools = [t for t in tools if t.get("name") not in {*DISK, OPEN}]
+                if not local:   # nomes de arquivos da pessoa não vão para um modelo de fora sem ela apontar a pasta
+                    tools = [t for t in tools if t.get("name") != BIG_FILES]
                 if local:       # o modelo pequeno troca de ferramenta: gravar e abrir não ficam na mão dele
                     tools = [t for t in tools if t.get("name") != OPEN
-                             and (t.get("name") != DIARY_WRITE or _ASKS_NOTE.search(said))]
+                             and (t.get("name") != DIARY_WRITE or _ASKS_NOTE.search(said))
+                             # Pergunta sobre uma pasta citada: a resposta está no disco, não nas notas ou no diário
+                             and (not cites_disk or t.get("name") in {*DISK, *PUBLIC_WEB, ACT, "calcular"})
+                             # Sem nenhuma fonte lida, ela só responde "nenhuma": o modelo pequeno parava aí
+                             and (t.get("name") != WEB_RECALL or getattr(session, "web_sources", None))]
                 if should_stop is not None and should_stop():
                     return ChatResult("cancelled", "".join(shown).strip(), tools_used=tools_used, stop_reason="cancelled")
                 if self.context_input_tokens > 0:
@@ -1071,9 +1102,11 @@ class ChatAgent:
                     if web_failures >= 2 or str(out).startswith("Nenhuma fonte"):
                         return ChatResult("failed", str(out), tools_used=tools_used, stop_reason="web_unavailable")
                 results.append({"type": "tool_result", "tool_use_id": block.id, "content": out, "is_error": not ok})
-            # Só anotação, e salva: o app confirma com o texto gravado, sem outra chamada ao modelo
-            if all(b.name == DIARY_WRITE for b in uses) and not any(r["is_error"] for r in results):
-                return ChatResult("answer", "\n\n".join(r["content"] for r in results), tools_used=tools_used,
+            # Resultado que já é a resposta (anotação salva, lista de tamanhos): o app entrega o texto, sem o modelo
+            # reescrever. Reescrevendo, o 4B pôs a versão "621.24" do nome no lugar dos 990 MB do arquivo (01/01/2027)
+            if (all(b.name in (DIARY_WRITE, BIG_FILES) for b in uses) and len({b.name for b in uses}) == 1
+                    and not any(r["is_error"] for r in results)):
+                return ChatResult("answer", "\n\n".join(dict.fromkeys(r["content"] for r in results)), tools_used=tools_used,
                                   stop_reason="tool_use")
             messages.append({"role": "assistant", "content": resp.content})
             messages.append({"role": "user", "content": results})

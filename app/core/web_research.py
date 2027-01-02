@@ -67,10 +67,17 @@ _META = {"cite", "doi", "link", "oficiai", "oficial", "site", "liste", "mostre",
          "resumir", "frase", "diz", "dizer", "fala", "procure", "procura", "quem", "foi"}
 
 
+# "pesquisa quem inventou o avião" (ou "esquisa", sem o p): o verbo é o pedido, não o assunto. Só sai na segunda
+# tentativa, porque "pesquisa de mercado" e "busca binária" são assuntos
+_COMMAND = re.compile(r"^(?:e\s+)?(?:p?esquis[ae]r?|busqu[ea]|buscar?|procur[ea]r?)\s+(?:(?:na internet|na web|no google)\s+)?"
+                      r"(?:(?:sobre|por)\s+)?", re.I)
+
+
 def plain_query(query):
     """Segunda tentativa de busca: sem a moldura da pergunta e com os nomes próprios na frente. O Bing respondia
     "qual é a versão mais nova do Python" com dicionários sobre a palavra "versão"."""
-    text = re.sub(r"^(?:qual|quais)\s+(?:é|e|são|sao)\s+(?:a|o|as|os)\s+", "", query.strip().rstrip("?"), flags=re.I)
+    text = _COMMAND.sub("", query.strip().rstrip("?"))
+    text = re.sub(r"^(?:qual|quais)\s+(?:é|e|são|sao)\s+(?:a|o|as|os)\s+", "", text, flags=re.I)
     text = re.sub(r"^(?:melhores?|principais|mais recentes)\s+", "", text, flags=re.I)
     names = [w for i, w in enumerate(text.split()) if i and re.match(r"[A-ZÀ-Ý][\w+#.-]{2,}$", w)]
     return " ".join(names + [w for w in text.split() if w not in names])
@@ -788,7 +795,7 @@ def run_research(request, *, urls=(), query="", should_stop=None, on_progress=No
     if len(urls) > limits.pages:
         report += f"\n- {len(urls)-limits.pages} links ficaram pendentes pelo limite de fontes desta rodada."
     result = answer + "\n\n**Fontes e cobertura da leitura**\n\n" + report
-    return {"ok": True, "status": "done", "result": result, "say": result, "turns": 1, "trail": [],
+    return {"ok": True, "status": "done", "result": result, "say": result, "answer": answer, "turns": 1, "trail": [],
             "title": documents[0]["title"], "url": documents[0]["url"], "web_sources": evidence,
             "reading": {"method": "public_browser_multimodal", "chars": sum(len(d["text"]) for d in documents),
                         "pages": len(documents), "visual_views": sum(len(d["views"]) for d in documents),

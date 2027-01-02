@@ -140,6 +140,14 @@ def independent_check(action: str, params: dict, result: dict) -> dict | None:
 
     p = params if isinstance(params, dict) else {}
     try:
+        if action == 'media':
+            # Nova leitura do player que recebeu o comando. Troca de faixa não tem estado final a reler.
+            if p.get('do') not in ('play', 'pause') or not result.get('player'):
+                return None
+            from core.media_session import states
+            playing = dict(states()).get(result['player'])
+            return record(result['player'], 'media_playback_status', playing is (p['do'] == 'play'),
+                          {True: 'tocando', False: 'parado'}.get(playing, 'player fechado'))
         if action == 'work_task':
             from core.work_loop import check
             return record(*check(result))

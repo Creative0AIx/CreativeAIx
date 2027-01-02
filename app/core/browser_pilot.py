@@ -14,6 +14,7 @@ Visao entra so quando o alvo nao aparece na arvore (canvas, imagem sem texto).
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from typing import Callable, Optional
@@ -42,7 +43,8 @@ AÇÕES:
 - press(key)                      tecla: enter, esc, tab, pagedown, pageup, home, end
 - goto(url)                       abrir endereço. Use quando souber a URL (inclusive busca do
                                   próprio site: youtube.com/results?search_query=...,
-                                  mercadolivre.com.br/<termo>, pt.wikipedia.org/wiki/<termo>).
+                                  mercadolivre.com.br/<termo>, pt.wikipedia.org/wiki/<termo>,
+                                  e-mails do Gmail: mail.google.com/mail/u/0/#search/<termo>).
                                   Site desconhecido: goto na busca do Google/Bing pelo nome.
 - scroll(text="down"|"up")        ver mais da página
 - back()                          voltar
@@ -145,6 +147,11 @@ def _blank(url: str) -> bool:
     return not u or u.startswith(("about:", "edge://", "chrome://")) or "newtab" in u
 
 
+def _view(snap) -> tuple:
+    """O que está na página, para saber se um clique que não trocou de endereço fez alguma coisa."""
+    return tuple(e.name for e in snap.elements), snap.text
+
+
 def _title_check(clicked: str, win) -> str:
     """O titulo da pagina nova bate com o item clicado? Evita o vai-e-volta de 'conferir'."""
     try:
@@ -211,6 +218,10 @@ def local_page_url(url: str) -> str:
 
 
 class BrowserPilot:
+    pages: tuple = ()       # uma tela por turno (pilot_proof.Page)
+    acts: tuple = ()        # o que foi feito e de qual tela (pilot_proof.Act): é daqui que sai a prova
+    inert: tuple = ()       # (papel, nome) cujo clique não trocou de página: não são clicados outra vez
+
     def __init__(self, llm: Optional[Callable[[str, str], str]] = None,
                  vision_click: Optional[Callable[[dict], str]] = None,
                  should_stop: Optional[Callable[[], bool]] = None,
@@ -224,6 +235,7 @@ class BrowserPilot:
         # buscadores conhecidos e o endereco inicial. Outro site pode receber, na URL, dados lidos de uma aba
         # logada (texto injetado manda "abra atacante.com/?q=..."): passa pela porta de efeito.
         self.allowed_sites = set(KNOWN_SITES) | request_sites(request)
+        self.request = request          # fala da pessoa: e contra ela que o "done" e conferido
         self.vision_click = vision_click
         # Porta de efeito (core/action_risk.py): '' segue; texto = parar e perguntar
         self.authorize_ui = authorize_ui
@@ -281,6 +293,8 @@ class BrowserPilot:
                     "result": "Nenhum navegador aberto e nenhum endereço inicial."}
 
         last_sig, repeats, confirmed = None, 0, False
+        self.pages, self.acts, self.inert, refused = (), (), (), 0
+        from core import pilot_proof
         from core.persistence import TAKEOVER_SAY, Persistence
         started = time.time()
         self._paused = 0.0       # tempo esperando a confirmacao da pessoa: nao conta no prazo
@@ -303,6 +317,8 @@ class BrowserPilot:
             if snap.blocked:
                 return {"ok": False, "status": "ask_user", "turns": turn - 1, "trail": trail,
                         "result": snap.blocked}
+            self.pages = (*self.pages, pilot_proof.Page(
+                snap.title, snap.url, tuple(t for _, _, t in getattr(snap, "main_texts", ())[:40])))
             page = snap.render()
             keep.see((snap.url, page))
             stalled = keep.stop_reason(turn, elapsed())
@@ -329,10 +345,16 @@ class BrowserPilot:
                                "site, nao da sua memoria. Use goto para abrir o site pedido.")
                 continue
             if act in ("done", "fail", "ask_user"):
-                res = str(d.get("result") or d.get("reason") or "")
-                return {"ok": act == "done", "status": act, "turns": turn, "trail": trail,
-                        "result": res, "title": snap.title, "url": snap.url,
-                        "say": str(d.get("say") or "")[:300]}
+                res, say = str(d.get("result") or d.get("reason") or ""), str(d.get("say") or "")[:300]
+                end = {"turns": turn, "trail": trail, "title": snap.title, "url": snap.url}
+                if act != "done":
+                    return {"ok": False, "status": act, "result": res, "say": say, **end}
+                proof = pilot_proof.judge(self.request, self.pages, self.acts, goal)
+                if proof["state"] == pilot_proof.MISSING and refused < 2:
+                    refused += 1
+                    history.append(pilot_proof.refusal(proof))
+                    continue
+                return {**pilot_proof.conclude(proof, self.acts, say, res), **end}
 
             # Repeticao = mesma acao com a pagina IGUAL (rolar de novo muda a vista: nao e repeticao)
             view = hash(tuple(e.name for e in snap.elements[:40])) ^ hash(snap.text[:300])
@@ -373,6 +395,12 @@ class BrowserPilot:
                 "result": f"Limite de {self.max_turns} ações atingido sem concluir."}
 
     # ── acoes ─────────────────────────────────────────────────────
+    def _did(self, kind: str, el=None, moved: bool = False) -> None:
+        """Registra um ato que chegou à página. O nome vem do elemento, nunca da frase do modelo."""
+        from core.pilot_proof import Act
+        self.acts = (*self.acts, Act(kind, getattr(el, "role", ""), getattr(el, "name", ""),
+                                     max(0, len(self.pages) - 1), bool(moved)))
+
     def _el(self, snap, d):
         try:
             i = int(d.get("id"))
@@ -402,8 +430,11 @@ class BrowserPilot:
             if el is None:
                 return "id inexistente nesta página", f"click #{d.get('id')}"
             label = f"click {el.role} '{el.name[:50]}'"
+            if (el.role, el.name) in self.inert:
+                return "já cliquei neste elemento e a página não trocou: escolha outro caminho", label
             state = B.element_state(el.elem)
-            sensitive = self._check("click", el.name, target=lambda: binding(lambda: B.element_state(el.elem)))
+            sensitive = self._check("click", el.name, role=el.role,
+                                    target=lambda: binding(lambda: B.element_state(el.elem)))
             if state is None or not same_page() or B.element_state(el.elem) != state:
                 raise NeedsConfirmation("O alvo do clique mudou antes da execução.")
             w = B.wrap(el.elem)
@@ -418,12 +449,22 @@ class BrowserPilot:
                 else:
                     w.click_input()
             except Exception as e:
-                raise UncertainEffect("O clique foi tentado e seu resultado precisa ser conferido.") from e
+                # O Chromium às vezes devolve erro num clique que navegou: a página é quem diz
+                if sensitive or not B.wait_change(win, before, 3.0):
+                    logging.getLogger("browser_pilot").warning("Clique com erro: %s", type(e).__name__)
+                    raise UncertainEffect("O clique foi tentado e seu resultado precisa ser conferido.") from e
             changed = B.wait_change(win, before, 3.0)
             if not changed:
                 if sensitive:
                     raise UncertainEffect("O clique foi tentado e a página não confirmou o resultado.")
-                raise UncertainEffect("Clique enviado. A página não confirmou o efeito. Não repeti o clique.")
+                # Menu, painel ou seção abrem sem mudar título nem endereço: confere o conteúdo antes de desistir
+                after = B.snapshot(win)
+                if after is None or _view(after) == _view(snap):
+                    raise UncertainEffect("Clique enviado. A página não confirmou o efeito. Não repeti o clique.")
+                self.inert = (*self.inert, (el.role, el.name))
+                self._did("click", el)
+                return "o conteúdo mudou sem trocar de página: confira antes de agir", label
+            self._did("click", el, moved=True)
             return "página mudou" + _title_check(el.name, win), label
 
         if act == "type":
@@ -450,6 +491,7 @@ class BrowserPilot:
                     return "digitação bloqueada: o campo perdeu o foco", label
                 pyautogui.hotkey("ctrl", "a")
                 _paste(text)
+                self._did("type", el)
                 if submit:
                     time.sleep(0.2)
                     focus = B.focused_state()
@@ -457,6 +499,7 @@ class BrowserPilot:
                         return "envio bloqueado: o campo perdeu o foco", label
                     pyautogui.press("enter")
                     changed = B.wait_change(win, before, 4.0)
+                    self._did("press", moved=changed)
                     return ("enviado, página mudou" if changed else "enviado"), label
             except Exception as e:
                 return f"erro ao digitar: {str(e)[:60]}", label
@@ -475,12 +518,15 @@ class BrowserPilot:
             else:
                 pyautogui.press(key)
             changed = B.wait_change(win, before, 2.0)
+            self._did("press", moved=changed)
             return ("página mudou" if changed else "ok"), f"press {key}"
 
         if act == "goto":
             url = str(d.get("url") or d.get("text") or "")
             self._check_destination(url)
             ok = self._goto(win, url)
+            if ok:
+                self._did("goto", moved=True)
             return ("carregou" if ok else "não carregou"), f"goto {url[:80]}"
 
         if act == "scroll":
@@ -497,6 +543,8 @@ class BrowserPilot:
         if act == "back":
             pyautogui.hotkey("alt", "left")
             changed = B.wait_change(win, before, 3.0)
+            if changed:
+                self._did("back", moved=True)
             return ("voltou" if changed else "sem mudança"), "back"
 
         if act == "close_tab":
@@ -506,6 +554,8 @@ class BrowserPilot:
                 changed = B.wait_change(win, before, 3.0)
             except Exception:
                 changed = True                  # era a ultima aba: a janela fechou junto
+            if changed:
+                self._did("close_tab", moved=True)
             return ("aba fechada" if changed else "sem mudança"), "close_tab"
 
         if act == "wait":
@@ -520,6 +570,8 @@ class BrowserPilot:
                                      "_still_current": lambda: _is_front(win.handle) and B._signature(win) == before})
             _raise_on_effect_stop(res)
             changed = B.wait_change(win, before, 3.0)
+            if changed:
+                self._did("vision_click", moved=True)
             return (f"{res[:40]}; " + ("página mudou" if changed else "sem mudança")), f"vision_click '{desc[:40]}'"
 
         return f"ação desconhecida '{act}'", act or "?"
@@ -543,11 +595,12 @@ class BrowserPilot:
         if site:
             self.allowed_sites.add(site)            # aprovado: o resto da tarefa navega nele sem perguntar
 
-    def _check(self, act: str, label: str, submit: bool = False, key: str = "", *, target=None) -> bool:
+    def _check(self, act: str, label: str, submit: bool = False, key: str = "", *, target=None,
+               role: str = "") -> bool:
         if self.authorize_ui is None:
             return False
         from core.action_risk import ui_risk
-        kind = ui_risk(act, label, submit=submit, key=key, web=True)
+        kind = ui_risk(act, label, submit=submit, key=key, web=True, role=role)
         waited = time.time()
         binding = {"target": target} if target is not None else {}
         message = self.authorize_ui(kind, act, label, **binding) if kind else ""
@@ -615,6 +668,8 @@ def format_result(r: dict) -> str:
     """Resultado do passo para o log/cerebro (prefixo decide sucesso/falha)."""
     trail = " → ".join(r.get("trail", [])[-10:])
     body = r.get("result", "")
+    if r.get("status") in ("uncertain", "partial"):
+        return f"⚠️ {body}" + (f"\nTrilha: {trail}" if trail else "")
     if r.get("status") == "done":
         return f"✅ {body}\nTrilha ({r.get('turns')} turnos): {trail}"
     if r.get("status") in ("ask_user", "needs_confirmation"):

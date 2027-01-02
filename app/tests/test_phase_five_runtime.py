@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.append(str(Path(__file__).resolve().parents[2]))   # "app.scripts" vem da raiz do repositório
 
 from core.action_policy import authorize
 from core.run_context import RunContext

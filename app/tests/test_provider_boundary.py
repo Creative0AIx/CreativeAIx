@@ -14,9 +14,11 @@ ALLOWED = {'core/ai_client.py', 'core/model_provider.py', 'core/voice/live.py', 
 class ProviderBoundaryTests(unittest.TestCase):
     def test_only_the_gateway_and_justified_live_voice_open_provider_connections(self):
         found = set()
-        for path in APP.rglob('*.py'):
+        # De memory/ só os arquivos da própria pasta: dentro dela há temporários que outro teste apaga no meio da varredura
+        folders = [f for f in APP.iterdir() if f.is_dir() and f.name not in ('tests', '.venv', 'memory', 'logs', '__pycache__')]
+        for path in [*APP.glob('*.py'), *APP.glob('memory/*.py'), *(p for folder in folders for p in folder.rglob('*.py'))]:
             rel = path.relative_to(APP).as_posix()
-            if rel.startswith(('tests/', '.venv/')) or '/__pycache__/' in rel:
+            if '/__pycache__/' in rel:
                 continue
             if DIRECT.search(path.read_text(encoding='utf-8', errors='replace')):
                 found.add(rel)

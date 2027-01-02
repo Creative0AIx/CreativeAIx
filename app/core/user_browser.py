@@ -162,6 +162,15 @@ def site_url(spoken: str) -> str:
     return urls.pop() if len(urls) == 1 else ""
 
 
+def site_name(url: str) -> str:
+    """Nome de um site conhecido pela página inicial ("https://mail.google.com" -> "Gmail"); '' para o resto. O
+    endereço lido em voz alta não é jeito de falar, e o microfone o devolvia como se fosse um pedido."""
+    from agents.web_agent import SITES
+    plain = str(url or "").rstrip("/")
+    name = next((name for name, known in SITES.items() if known.rstrip("/") == plain), "")
+    return {"github": "GitHub", "youtube": "YouTube", "linkedin": "LinkedIn"}.get(name, name.title())
+
+
 def open_site_request(said: str) -> dict | None:
     """Pedido que é só abrir um site: {"url", "browser"}; browser '' quando nenhum foi citado."""
     match = _OPEN_SITE.fullmatch(_plain(said).strip(" .!?"))

@@ -28,7 +28,7 @@ from desktop import history_store
 from desktop.controller_aside import AsideMixin
 from desktop.controller_follow import FollowMixin
 from desktop.controller_gates import GateMixin
-from desktop.controller_reply import ReplyMixin
+from desktop.controller_reply import ReplyMixin, delivered_reply
 from desktop.controller_telemetry import TelemetryMixin
 
 
@@ -37,7 +37,7 @@ from desktop.controller_telemetry import TelemetryMixin
 # modulo em testes.
 
 NO_SCREENSHOT = {
-    "wait", "hotkey", "type_text", "app_type", "app_search", "focus_window",
+    "wait", "hotkey", "media", "type_text", "app_type", "app_search", "focus_window",
     "vision_click", "vision_type", "uia_click", "uia_type", "run_python",
     "run_command", "write_file", "pip_install",
     "excel_write", "wait_for_window", "wait_for_element", "browser_read", "browser_task", "app_task", "work_task", "edit_project",
@@ -578,7 +578,9 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
         engine.authorized_task = said
         engine.effect_scope = task_id      # cada efeito no maximo uma vez nesta tarefa
         engine.effect_session = self.session.id
-        engine.conversation = self.session.work_messages()
+        engine.conversation = self.session.work_messages(request=said)
+        engine.earlier = [turn.said for turn in self.session.prompt_turns()]     # o que ela já mandou preservar
+        engine.lasting = self.session.lasting_orders(self.session.id)           # "nunca mexa": vale entre conversas
         engine.agent_note = prompt_block(getattr(self.session, "agent_id", ""), budget=1400)
         engine.agent_tools = allowed_tools(getattr(self.session, "agent_id", ""))
         engine.document_tabs = {v["hwnd"]: v["tab_identity"] for v in self.session.apps.values()
@@ -873,10 +875,11 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
         chosen = selection()
         if chosen.get("mode") not in ("api", "mcp"):
             return None
-        from core.local_helper import local_agent
-        agent = local_agent(task, model=platform_model(getattr(self, "_config", None)))
+        from core.local_helper import route
+        steps = route(task, model=platform_model(getattr(self, "_config", None))).steps
+        agent = steps[0][0] if steps else ""
         # Pesquisa na web pede ler o resultado no meio: no modo API fica com o agente Web, que usa o mesmo modelo
-        if not agent or (agent == "WEB" and chosen["mode"] == "api"):
+        if not agent or (agent == "WEB" and len(steps) == 1 and chosen["mode"] == "api"):
             return None
         self._tls.planner = {"source": chosen, "task": task, "repaired": False, "done": ""}
         plan = self._remote_plan(task, entry, turn)
@@ -1153,12 +1156,17 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
             from core.ai_client import following_selector
             if res.get("sem_verbo") and following_selector():          # quem decide se é pedido é o modelo local
                 from core.chat_response import platform_model
-                from core.local_helper import local_agent
-                if local_agent(said, model=platform_model(getattr(self, "_config", None))):
+                from core.local_helper import route
+                if route(said, model=platform_model(getattr(self, "_config", None))).kind == "acao":
                     res["kind"] = "new"
             self._emit_usage()
             lap("resolve")
             kind, target = res["kind"], res.get("target")
+            if kind == "new" and not target and external_plan is None and handed is None and not dry_run:
+                from core.chat_targets import open_mail_target
+                if open_mail_target(self.session, res["task"]):
+                    kind = res["kind"] = "continue"
+                    target = res["target"] = "web"
             turn["kind"] = kind
             if res.get("via") == "pending":
                 self.session.clear_pending()
@@ -1283,8 +1291,15 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
             from core.ai_client import local_brain
             if local_brain() and not (plan or direct_command or target or self.session.pending) and kind == "new" \
                     and handed is None:
-                from core.local_helper import local_agent
-                direct_command = bool(local_agent(route_task))
+                from core.local_helper import route, unavailable
+                chosen = route(route_task)
+                if chosen.kind == "indisponivel":       # sem saber se era ordem, conversar no lugar esconderia a falha
+                    entry["error"] = unavailable()
+                    entry["route"] = "indisponivel"
+                    self._emit("error", {"msg": entry["error"]})
+                    turn["kind"] = "question"
+                    return
+                direct_command = chosen.kind == "acao"
             if handed is not None or (not plan and not direct_command and chat_on
                     and (not artifact_format or artifact_waits_for_web) and kind in ("new", "question")):
                 lap("resolve")
@@ -1647,6 +1662,13 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
                     from agents.subagents import summarize
                     self._log("INFO", agent_name, "Subagentes: " + summarize(sub_traces))
 
+                if agent_plan.get("question"):      # o agente precisa que a pessoa escolha: é pergunta, não falha
+                    all_success = False
+                    self._emit("error", {"msg": agent_plan["question"], "kind": "clarification"})
+                    entry["error"] = "clarification_required"
+                    turn["kind"], turn["summary"] = "question", agent_plan["question"]
+                    return StageOutcome.HALTED
+
                 if agent_plan.get("error") or not agent_plan.get("steps"):
                     # Plano vazio/falho = subtask nao executada. Antes isso
                     # nao marcava falha e a tarefa ia para a memoria como
@@ -1700,6 +1722,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
                 authorized = said
                 if citation_plan and not citation_plan.get("needs_clarification") and agent_name == "WEB":
                     authorized = citation_plan["subtasks"][-1]["original_task"]
+                elif plan.get("split"):
+                    authorized = original_task      # cada etapa só tem a autoridade das próprias palavras
                 self._arm_engine(run, agent_name, authorized, task_id, ledger, from_voice, dry_run,
                                  document_parent if not document_parent_missing else None, lambda: step_n)
 
@@ -1806,6 +1830,10 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
                                                 "completed": j + 1, "total": len(agent_steps)}, required=True)
                         raise GraphStopped("paused")
 
+                    # frase final do piloto; so vale se ele foi o ULTIMO passo do pedido
+                    from desktop.controller_reply import step_reply
+                    step_reply(turn, result, getattr(self.engine, "last_say", ""))
+
                     if result.get("status") in ("needs_confirmation", "action_limit", "timeout", "cancelled",
                                                 "uncertain", "partial", "budget_limit"):
                         entry["error"] = ("Leitura parcial. O arquivo ultrapassa 5.000 caracteres."
@@ -1813,10 +1841,6 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
                                           else (result.get("independent_check") or {}).get("observed") or result["result"])
                         self._emit("error", {"msg": entry["error"]})
                         return StageOutcome.HALTED
-
-                    # frase final do piloto; so vale se ele foi o ULTIMO passo do pedido
-                    from desktop.controller_reply import step_reply
-                    step_reply(turn, result, getattr(self.engine, "last_say", ""))
 
                     if not result.get("success", True):
                         all_success = False
@@ -1837,6 +1861,8 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
                     sub_results.append(result.get("result", ""))
                     if action == "read_file" and result.get("verified") is True and isinstance(result.get("result"), str):
                         verified_text.append(result["result"])
+                    elif result.get("answer"):          # o que a pesquisa respondeu é o que a próxima etapa escreve
+                        verified_text.append(str(result["answer"]))
 
                     self._report_step_done(result, agent_name, action, desc, step_n,
                                            total=step_n + len(agent_steps) - j - 1,
@@ -1855,7 +1881,36 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
 
                 return None if sub_ok else StageOutcome.FAILED
 
-            stage_for = lambda i: Stage((lambda _, index=i: execute_subtask(index),))
+            if plan.get("split"):
+                turn["_asked"] = [sub["original_task"] for sub in subtasks]
+                from core.file_contracts import request_roots
+                # A pasta citada numa etapa vale para as outras, como valia com o pedido inteiro
+                CONVERSATION_ROOTS.set(tuple(dict.fromkeys([*run.file_roots, *request_roots(said)])))
+
+            unmet: list = []                         # etapas separadas que não saíram: quem depende delas não roda
+
+            def run_subtask(index):
+                nonlocal all_success, halted
+                from core.local_helper import uses_previous
+                from desktop.controller_reply import part_finished
+                if unmet and any(uses_previous(turn["_asked"][i], turn["_asked"][index]) for i in unmet):
+                    unmet.append(index)
+                    return StageOutcome.FAILED
+                before, seen = entry.get("error"), len(all_records)
+                outcome = execute_subtask(index)
+                if plan.get("split"):
+                    failed = next((row for row in reversed(all_records[seen:]) if not row.get("success", True)), {})
+                    told = entry.get("error") if entry.get("error") != before else ""
+                    part_finished(turn, index, outcome, str(told or failed.get("error") or failed.get("result") or ""))
+                    if outcome is not None:
+                        unmet.append(index)
+                    # Não deu para confirmar esta etapa: as que não dependem dela seguem, e o pedido não fica "feito"
+                    ended = all_records[-1].get("status") if len(all_records) > seen else ""
+                    if outcome is StageOutcome.HALTED and ended in ("uncertain", "partial"):
+                        all_success, halted = False, True
+                        return StageOutcome.FAILED
+                return outcome
+            stage_for = lambda i: Stage((lambda _, index=i: run_subtask(index),))
             # Versões (G7): revisão em continuação vira versão N+1 do último documento do mesmo formato
             from core.document_artifact import revision_parent
             document_parent = (revision_parent(said, self.session, run.contract.expected)
@@ -1924,10 +1979,14 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
                                            should_stop=lambda: not self._alive())
                     if run.exported:
                         entry["artifacts"]["exported"] = run.exported
+                        delivered_reply(turn, entry["artifacts"]["documents"], run.exported)
                         self._log("INFO", "CODE", "Entregue em " + ", ".join(p["path"] for p in run.exported))
                 except Exception as export_error:      # recusa ou falha: o arquivo segue na conversa
                     entry["export_error"] = str(export_error)[:300]
                     self._log("WARN", "CODE", "Entrega no destino não comprovada: " + entry["export_error"])
+            elif run.contract.intent == "deliver_artifact" and run.contract.destination and not dry_run:
+                from core.artifact_export import made_in_place
+                run.exported = run.exported or made_in_place(run)
             if not all_success and superseded and run.schedule is not None:
                 # Recuperação por patch: só vale se TODO nó vivo (não removido, não substituído) terminou bem.
                 # Bloqueio, falha nova ou nó pulado mantêm a falha. A verificação do objetivo continua decidindo.
@@ -1964,7 +2023,9 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
                 all_success = False
                 if checked.outcome == "partial":
                     run.partial_assessment = checked
+                undelivered = entry.get("export_error")
                 entry["error"] = turn["summary"] = entry.get("error") or (
+                    undelivered and f"Criei o arquivo, mas ele não chegou ao destino que você pediu: {undelivered}") or (
                     "Entrega incompleta. Confira os arquivos e o destino solicitado antes de repetir."
                     if run.contract.intent in {"file_selection", "deliver_artifact", "native_file"}
                     else "Não consegui comprovar todos os requisitos do pedido.")
@@ -2075,9 +2136,13 @@ class Controller(ReplyMixin, GateMixin, TelemetryMixin, FollowMixin, AsideMixin)
                 if delivery:
                     entry["artifact_delivery_summary"] = turn["summary"] = turn["say"] = delivery
                 if run.contract.intent == "deliver_artifact" and outcome.success:
-                    names = [os.path.basename(path) for path in entry.get("artifacts", {}).get("files", [])]
-                    entry["artifact_delivery_summary"] = "Arquivos gerados e conferidos: " + ", ".join(names)
-                if run.contract.intent == "deliver_artifact" and not outcome.success:
+                    names = list(dict.fromkeys(os.path.basename(path) for path in (
+                        [proof["path"] for proof in run.exported] or entry.get("artifacts", {}).get("files", []))))
+                    entry["artifact_delivery_summary"] = (
+                        turn["say"] if len(run.exported) == 1 and names[0] in str(turn.get("say") or "")
+                        else "Arquivos gerados e conferidos: " + ", ".join(names))
+                asked_or_refused = str(entry.get("error") or "").startswith(("clarification", "limitation"))
+                if run.contract.intent == "deliver_artifact" and not outcome.success and not asked_or_refused:
                     message = ("O objetivo solicitado em " + run.contract.expected.upper()
                                + " não foi integralmente verificado. " + str(entry.get("error") or "Há requisitos pendentes."))
                     entry["artifact_delivery_error"] = message

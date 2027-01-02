@@ -6,6 +6,7 @@ navegador são apenas registrados. Ler a web é de verdade. Modelo pago é barra
     python app/scripts/placar.py                       # os 30 pedidos (tests/fixtures/placar_ptbr.py)
     python app/scripts/placar.py --conjunto laco       # os 32 de Arquivos e Código (docs/diagnostico-agentes-2026-12-30)
     python app/scripts/placar.py --so D1 D2 --rodadas 3 --saida placar.json
+    python app/scripts/placar.py --conjunto rotas      # só o roteador (tests/fixtures/rotas_ptbr.py); nada é executado
     python app/scripts/placar.py --corretor            # só confere o corretor: gabarito passa, "não fazer nada" reprova
 """
 from __future__ import annotations
@@ -121,6 +122,7 @@ class App:
             if (action == "work_task" or action in self.real and self._inside(params or {})
                     or action == "browser_task" and (params or {}).get("read_only") is True):    # navegador isolado, só lê
                 return real(action, params, dry_run)
+            engine.last_say = ""                                     # como o executor real faz a cada passo
             record = {"action": action, "params": params, "success": True, "verified": True, "result": "ok (simulado)"}
             engine.workspace[f"step_{len(engine.workspace) + 1}"] = record
             return record
@@ -172,7 +174,7 @@ class App:
                            if agent in ("FILE", "CODE", "DATA") else None), \
                 mock.patch("core.user_settings.load", return_value={"plan_review": False,
                                                                    "chat_response": {"mode": "platform"}}), \
-                mock.patch("core.action_logger.log_action"), mock.patch.object(Controller, "_after_turn"), \
+                mock.patch("core.action_logger.log_action"), mock.patch.object(Controller, "_after_turn") as after, \
                 mock.patch("desktop.controller_follow.bus.emit") as emitted, mock.patch("time.sleep"):
             try:
                 c._run(line, False, False, c._run_id)
@@ -182,6 +184,9 @@ class App:
         said = [d.get("msg") or d.get("text") or "" for n, d in shown if n in ("answer", "assistant_message")]
         said += [a.args[1].get("text", "") for a in emitted.call_args_list
                  if len(a.args) > 1 and a.args[0] == "assistant_message" and isinstance(a.args[1], dict)]
+        if not any(said) and after.call_args:                        # a frase que a tela mostraria, como em _after_turn
+            turn, told = after.call_args.args[2:4]
+            said = [told.get("artifact_delivery_error") or told.get("artifact_delivery_summary") or turn.get("say") or ""]
         if not any(said):                                            # só sem resposta final vale o texto das etapas
             said = [str(d.get("result") or "") for n, d in shown if n == "step_done"]
         if c.engine.last_say and c.engine.last_say not in " ".join(map(str, said)):
@@ -192,15 +197,69 @@ class App:
                 "outcome": entry.get("outcome")}
 
 
+def routed(line: str, past: tuple = ()) -> str:
+    """Para quem o modelo local manda o pedido: "conversa", "WEB>DESKTOP", "indisponivel"."""
+    from agents.maestro import Maestro
+    from core import local_helper
+    token = local_helper.talking.set(tuple(past))
+    try:
+        for known in (local_helper._chosen_agents, local_helper._ordered):
+            known.clear()                                             # cada rodada pergunta de novo
+        plan = Maestro._ask(object.__new__(Maestro), line)
+    finally:
+        local_helper.talking.reset(token)
+    if not plan.get("subtasks"):
+        return plan.get("route") or "conversa"
+    return ">".join(s["agent"] + ("?" if s.get("params", {}).get("action_type") == "research" else "")
+                    for s in plan["subtasks"])
+
+
+def routes(only: list, rounds: int, output: Path | None) -> int:
+    """Só o roteador, com o modelo local de verdade."""
+    sys.path[:0] = [str(APP), str(APP / "tests" / "fixtures")]
+    handle, store = tempfile.mkstemp(suffix=".json")
+    os.close(handle)
+    os.environ["CREATIVE_AIX_RECALL"] = store                         # sem a experiência da pessoa: só os exemplos
+    from core import ai_client, chat_response
+    from rotas_ptbr import CASOS
+    rows, groups = [], {}
+    with mock.patch.object(chat_response, "platform_model", lambda config: MODEL):
+        ai_client.follow_selector()
+        for name, group, past, line, accepted in CASOS:
+            if only and name not in only:
+                continue
+            for _ in range(rounds):
+                started = time.monotonic()
+                got = routed(line, past)
+                ok = got in accepted
+                held = "reservado" if name.endswith("i") else "ajuste"
+                for key in (group, held, "TOTAL"):
+                    groups.setdefault(key, [0, 0])
+                    groups[key][0] += ok
+                    groups[key][1] += 1
+                rows.append({"id": name, "ok": ok, "got": got, "s": round(time.monotonic() - started, 2)})
+                if not ok:
+                    print(f"  X {name:4} {got:22} esperado {'/'.join(sorted(accepted)):22}"
+                          + ("" if held == "reservado" else f" {line}"))
+    Path(store).unlink(missing_ok=True)
+    times = sorted(r["s"] for r in rows)
+    print(" | ".join(f"{k} {a}/{b}" for k, (a, b) in groups.items()), f"| mediana {times[len(times) // 2]} s")
+    if output:
+        output.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--conjunto", choices=("pedidos", "laco"), default="pedidos")
+    parser.add_argument("--conjunto", choices=("pedidos", "laco", "rotas"), default="pedidos")
     parser.add_argument("--rodadas", type=int, default=1)
     parser.add_argument("--so", nargs="*", default=[])
     parser.add_argument("--saida", type=Path)
     parser.add_argument("--corretor", action="store_true")
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if args.conjunto == "rotas":
+        return routes(args.so, args.rodadas, args.saida)
     base = Path.home() / f"cax-placar-{os.getpid()}"                 # AppData é recusada pelas regras de leitura do app
     cases = [c for c in cases_of(args.conjunto) if not args.so or c[0] in args.so]
     rows = []

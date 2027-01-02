@@ -92,7 +92,9 @@ def extract(task: str) -> tuple[str, dict]:
     # A normalizacao tira simbolos: os slots atravessam como "qqnomeqq" e voltam a ser ⟨nome⟩
     plain = _FILLER.sub("", _norm(re.sub(r"⟨(\w+)⟩", r"qq\1qq", text)))
     plain = re.sub(r"qq([a-z]+\d+)qq", r"⟨\1⟩", plain)
-    search = _SEARCH.match(plain)
+    # "pesquisa bolo e salva em bolo.txt" não é a consulta "bolo e salva em...": a segunda ordem sumia no molde
+    from core.local_helper import several
+    search = None if several(raw) else _SEARCH.match(plain)
     if search and "⟨" not in search.group("q"):
         query_norm = search.group("q")
         original = _find_original(raw, query_norm)
@@ -130,7 +132,7 @@ def planner_version() -> str:
         from agents.maestro import PROMPT
         directory = Path(__file__).resolve().parent
         # Incremente a revisão ao mudar a semântica de roteamento ou da evidência.
-        source = "verified-routing-v4\n" + PROMPT
+        source = "verified-routing-v5\n" + PROMPT
         for name in ("plan_validator.py", "action_policy.py", "action_risk.py", "file_contracts.py"):
             source += Path(directory / name).read_text(encoding="utf-8")
     except Exception:

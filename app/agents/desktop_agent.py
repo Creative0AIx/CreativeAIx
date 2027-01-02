@@ -236,6 +236,14 @@ _FILLER = frozenset("o a os as um uma no na de do da para pra por favor mim me a
 TYPING_ACTIONS = ("app_type", "type_text", "vision_type", "uia_type", "app_task")
 
 
+def editor_without_text(task: str) -> str:
+    """O editor citado quando a pessoa manda escrever nele sem dizer o quê (o texto vem da etapa anterior)."""
+    from core.lexicon import norm
+    said = norm(task)
+    editor = next((app for name, app in _NAMED_APPS.items() if _said(said, (name,)) and app in TEXT_EDITORS), "")
+    return editor if editor and _DO_MORE.search(said) and not _dictated(task) else ""
+
+
 def _dictated(task: str) -> str:
     """Modo local: o Maestro só escolhe o agente, então ninguém separou o texto a escrever. O modelo local copia
     esse texto do pedido; palavra que não está no pedido não entra (nada de texto inventado na janela da pessoa)."""
@@ -256,7 +264,12 @@ def _dictated(task: str) -> str:
     except Exception:
         return ""
     words = norm(text).split()
-    return text if words and all(word in said.split() for word in words) else ""
+    # "escreve um resumo", "uma lista de compras": pede um texto, não dita essas palavras (só com ":" ou aspas)
+    if words and not re.search(r"[:\"“”]", task) and (
+            words[0] in ("um", "uma") or re.search(rf"\bum[a]? {re.escape(' '.join(words))}\b", said)):
+        return ""
+    # O pedido inteiro devolvido como texto é o comando, não o ditado: "escreve no bloco de notas" ia para a janela
+    return text if words and all(word in said.split() for word in words) and words != said.split() else ""
 
 
 def asks_more_than_open(text: str) -> bool:
@@ -309,7 +322,10 @@ def continue_steps(cont: dict, task_text: str, params: dict) -> list:
     t = norm(task_text)
     # "abre o Excel" com o Excel ja aberto: so trazer para a frente (nada de reabrir).
     # "voltar para a tela anterior" e NAVEGAR dentro do app (piloto), nao trazer a janela.
-    if not text and re.match(r"^(?:abr\w*|mostr\w*|traz\w*|traga|volt\w* (?:pro|para|ao|a)|vai (?:pro|para|no|na)|"
+    from core.chat_targets import blank_document_request, continued_literal
+    blank = blank_document_request(task_text)
+    text = text or (continued_literal(task_text) if key in TEXT_EDITORS or "bloco de notas" in title.lower() else "")
+    if not text and blank is None and re.match(r"^(?:abr\w*|mostr\w*|traz\w*|traga|volt\w* (?:pro|para|ao|a)|vai (?:pro|para|no|na)|"
                              r"foc\w*|ir (?:pro|para))\b", t) \
             and not re.search(r"\b(clic|selecion|digit|escrev|preench|toc|pesquis|procur|marc|aperta)", t) \
             and not re.search(r"\b(anterior|atras|pagina|tela|inicio|menu|aba|item|opcao|secao)\b", t):
@@ -318,8 +334,6 @@ def continue_steps(cont: dict, task_text: str, params: dict) -> list:
     editor = key in TEXT_EDITORS or "bloco de notas" in title.lower() or "word" in title.lower()
     notepad = key in ("notepad", "bloco de notas") or "bloco de notas" in title.lower()
     if editor and not text and cont.get("hwnd"):
-        from core.chat_targets import blank_document_request
-        blank = blank_document_request(task_text)
         if blank is not None:
             # Sem modelo e com prova: o motor cria a aba, confere que as anteriores continuam e vincula a nova
             return [{"step": 1, "action": "focus_window", "params": {"hwnd": cont.get("hwnd"), "title": title},
@@ -358,12 +372,36 @@ _UTILITIES = (
     (("diminuir volume", "diminuir o volume", "diminui o volume", "diminua o volume", "abaixar volume",
       "abaixar o volume", "abaixa o volume", "abaixe o volume"), ["volumedown"], 3, "Vol-"),
     (("mutar", "silenciar", "mudo"), ["volumemute"], 1, "Mutar"),
-    (("proxima musica", "proxima faixa", "pular musica", "pula a musica", "pule a musica"),
-     ["nexttrack"], 1, "Próxima faixa"),
-    (("musica anterior", "faixa anterior", "voltar a musica", "volta a musica"), ["prevtrack"], 1, "Faixa anterior"),
-    (("pausar musica", "pausar a musica", "pausa a musica", "pause a musica", "continuar a musica",
-      "continua a musica", "play pause"), ["playpause"], 1, "Tocar ou pausar"),
 )
+# Som que já está no player: (verbo, ação, descrição). O pedido inteiro precisa ser isso: "toca a música do Queen"
+# escolhe uma música e é do piloto; "volta para a tela anterior" não fala de música.
+_SOUND = r"(?:musica|som|faixa|cancao|podcast|audio|spotify|reproducao)"
+_MEDIA = (
+    (r"(?:pausa\w*|pause|para|pare|parar|interromp\w*)", "pause", "Pausar"),
+    (r"(?:despaus\w*|continu\w*|retom\w*|solt\w*|volt\w* a tocar|(?:da|de|dar|aperta o?) ?play n?|toca\w* de novo)", "play", "Tocar"),
+    (r"(?:pul\w*|avanc\w*|(?:passa\w*|vai|toca\w*|bota|coloca|poe) (?:para |pra )?a? ?proxim[oa]|proxim[oa])", "next", "Próxima faixa"),
+    (r"volt\w*", "previous", "Faixa anterior"),
+)
+_PREVIOUS = re.compile(rf"(?:(?:volt\w*|toca\w*|passa\w*|vai) )?(?:(?:para|pra) )?(?:a )?{_SOUND} anterior")
+_POLITE = re.compile(r"^(?:(?:agora|por favor|ai|entao|e)\s+)+|(?:\s+(?:por favor|pra mim|para mim|ai|agora))+$")
+
+
+def media_step(task: str):
+    """"pause a música" / "no Spotify, despausar a música" -> ação de mídia. None: o pedido é outra coisa."""
+    from core.chat_targets import _CONTINUED
+    said = norm(_CONTINUED.sub("", str(task or "").strip(), count=1)).strip(" .!?")
+    said = re.sub(r"[,.]", "", _POLITE.sub("", said)).strip()
+    app = "spotify" if "spotify" in norm(str(task)) else ""
+    said = re.sub(r"\s+(?:no|do) spotify$", "", said)
+    found = ("previous", "Faixa anterior") if _PREVIOUS.fullmatch(said) else next(
+        ((do, text) for verb, do, text in _MEDIA
+         if re.fullmatch(rf"{verb}(?: ?(?:n?[ao]|ess[ae]|est[ae]|minha))? ?{_SOUND}", said)), None)
+    if found is None:
+        return None
+    return {"step": 1, "action": "media", "params": {"do": found[0], **({"app": app} if app else {})},
+            "description": found[1], "agent": "DESKTOP"}
+
+
 # "feche todas as abas" é outro pedido: só o computador inteiro é recusado
 _CLOSE_ALL = re.compile(r"\b(?:feche|fecha|fechar) (?:tudo\b|(?:todos|todas)(?: os| as)?"
                         r"(?: (?:programas|aplicativos|apps|janelas)\b|$))")
@@ -378,6 +416,9 @@ def _said(text, phrases):
 def _utility_steps(task_lower):
     s = lambda n, a, p, d: {"step": n, "action": a, "params": p, "description": d, "agent": "DESKTOP"}
     said = norm(task_lower)
+    media = media_step(task_lower)
+    if media:
+        return [media]
 
     if _said(said, ("print da tela", "screenshot", "captura de tela", "tire um print", "tirar print")):
         # Acao declarativa (destino fixo no motor): run_python e reprovado pelo validador e pelo motor
@@ -405,8 +446,9 @@ PROMPT_FALLBACK = (
     "app_search(name) | app_type(window_title, text) | focus_window(title)\n"
     "vision_click(description) | vision_type(description, text)\n"
     "type_text(text) | hotkey(keys) | wait(seconds)\n"
-    "Som e musica sao TECLAS, sem abrir programa nem clicar: volumeup, volumedown, volumemute, nexttrack, "
-    "prevtrack, playpause. Ex.: {\"action\":\"hotkey\",\"params\":{\"keys\":[\"nexttrack\"]}}\n"
+    "Volume sao TECLAS, sem abrir programa nem clicar: volumeup, volumedown, volumemute. "
+    "Ex.: {\"action\":\"hotkey\",\"params\":{\"keys\":[\"volumeup\"]}}\n"
+    "Musica que ja esta no player: media(do), com do = play (tocar, despausar), pause, next ou previous.\n"
     "O app recusa estes atalhos (win, win+r, win+x, win+s, win+q, ctrl+esc, ctrl+shift+esc): para abrir um programa "
     "use app_search.\n\n"
 
@@ -519,6 +561,10 @@ class DesktopAgent:
             guard = ScreenGuard().run(steps)
             return {"steps": guard.data["steps"] if guard.ok else [], "agent": "DESKTOP",
                     **({} if guard.ok else {"error": guard.summary})}
+        # Pausar, despausar e trocar de faixa não dependem de achar o botão na janela
+        media = media_step(task_text)
+        if media:
+            return {"agent": "DESKTOP", "steps": [media]}
         # Continuacao da conversa: age na MESMA janela do pedido anterior
         cont = params.get("continue") or {}
         if cont.get("type") == "app":

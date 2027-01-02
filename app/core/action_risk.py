@@ -90,8 +90,11 @@ def label_risk(label: str) -> Optional[str]:
 _DELETE_KEYS = ({"delete"}, {"del"}, {"shift", "delete"}, {"shift", "del"})
 
 
+_RECORD_ROW_CHARS = 60        # rótulo de botão é curto; o de uma mensagem traz remetente, assunto e data
+
+
 def ui_risk(act: str, label: str = "", submit: bool = False, key: str = "", web: bool = False,
-            window: str = "", app: bool = False) -> Optional[str]:
+            window: str = "", app: bool = False, role: str = "") -> Optional[str]:
     """Efeito de uma acao de piloto: clique, digitar com Enter, ou tecla.
 
     No navegador (web=True), digitar com Enter envia o formulario: conta como "enviar" em
@@ -101,6 +104,10 @@ def ui_risk(act: str, label: str = "", submit: bool = False, key: str = "", web:
     sem nome: apps Electron/WebView2 (Slack, Teams, Discord) nao dao nome ao campo de mensagem."""
     act = (act or "").lower()
     if act in ("click", "double_click", "vision_click"):
+        # Linha de uma lista (UIA DataItem) é um registro: clicar abre. O que ela DIZ não é o que o clique faz
+        # (abrir o e-mail "Pagamento de fatura" pedia confirmação para pagar). Botão, link e menu seguem iguais.
+        if role == "linha" and len(label or "") >= _RECORD_ROW_CHARS:
+            return None
         return label_risk(label)
     pressed = set(norm_keys(key)) if key else set()
     if act == "press" and pressed in _DELETE_KEYS:

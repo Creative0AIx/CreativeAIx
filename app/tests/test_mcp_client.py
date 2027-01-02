@@ -31,12 +31,21 @@ for line in sys.stdin:
 class McpClientTests(unittest.TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(self.remove_folder)
         self.root = Path(self.temp.name)
         self.script = self.root / 'server.py'
         self.script.write_text(FAKE, encoding='utf-8')
         self.manager = McpClientManager()
         self.addCleanup(lambda: self.manager.disconnect('fixture'))
+
+    def remove_folder(self):
+        """A pasta é a de trabalho do servidor; o Windows a solta um instante depois de o processo acabar."""
+        for _ in range(40):
+            try:
+                return self.temp.cleanup()
+            except OSError:
+                time.sleep(0.05)
+        self.temp.cleanup()
 
     def register(self, **kwargs):
         permissions = kwargs.pop('permissions', [ToolPermission('read', resources={'path': (str(self.root),)})])

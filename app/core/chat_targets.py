@@ -84,6 +84,10 @@ _SHORT_NOTEPAD = (
 )
 
 
+# "... e depois salva": o que vem a seguir é outra ordem, não texto a escrever
+_THEN_DOES = re.compile(r"\b(?:e depois|(?:e|depois) (?:salv|abr|envi|mand|fech|apag)\w*)\b", re.I)
+
+
 def literal_notepad(text):
     match = re.fullmatch(
         r"(?:abra|abre|abrir|volte ao|volte para o) (?:o )?bloco de notas e (?:escreva|adicione|digite) (?:o )?texto "
@@ -105,7 +109,7 @@ def replace_notepad(text):
     plain = re.fullmatch(
         r"(?:retire|remova|apague|substitua) (?:todo )?(?:o )?texto(?: (?:do|no) bloco de notas)? "
         r"(?:deixando|e deixe) (?:apenas|somente) ([\w -]{1,120})[.]?", text.strip(), re.I)
-    if plain and not re.search(r"\b(?:e depois|(?:e|depois) (?:salv|abr|envi|mand|fech|apag)\w*)\b", plain[1], re.I):
+    if plain and not _THEN_DOES.search(plain[1]):
         # Fala natural termina em cortesia; sem aspas, ela não faz parte do texto pedido.
         return re.sub(r"(?:\s+(?:por favor|por gentileza|pra mim|para mim))+$", "", plain[1].strip(), flags=re.I)
     return None
@@ -115,12 +119,12 @@ def replace_notepad(text):
 _CONTINUED = re.compile(r"^\s*(?:ainda\s+)?(?:no|na)\s+[^,]{2,80},\s*", re.I)
 _BLANK_REQUEST = re.compile(
     r"(?:por favor,? )?(?:abra|abre|abrir|crie|cria|criar|faca|faz|fazer|inicie|iniciar)"
-    r"(?: (?:pra|para) mim)? (?:um |uma )?(?P<new1>novo |nova )?(?:documento|aba|guia|arquivo de texto|texto)"
+    r"(?: (?:pra|para) mim)? (?:um |uma )?(?P<new1>novo |nova )?(?:documento|aba|guia|nota|arquivo de texto|texto)"
     r"(?P<new2> novo| nova)?(?P<blank> em branco| vazio| vazia)?"
-    r"(?: (?:no|na|nele|nela)(?: (?:bloco de notas|notepad|word|editor))?)?(?: por favor)?[.!]?")
+    r"(?: (?:no|na|nele|nela|dentro d(?:ele|ela|o|a))(?: (?:bloco de notas|notepad|word|editor))?)?(?: por favor)?[.!]?")
 _CONTINUED_WRITE = re.compile(
     r"(?:por favor,? )?(?:escreva|escreve|escrever|digite|digita|digitar)(?P<marker> (?:o texto|a frase|a palavra))?"
-    r"(?: (?:no|na) (?:bloco de notas|notepad|documento))?\s*(?P<colon>:)?,?\s+(?P<body>.+?)(?: por favor)?", re.I | re.S)
+    r"(?: (?:(?:no|na) (?:bloco de notas|notepad|documento)|nele|nela))?\s*(?P<colon>:)?,?\s+(?P<body>.+?)(?: por favor)?", re.I | re.S)
 # "escreva um poema", "escreva sobre gatos": é pedido de composição, não texto a repetir
 _COMPOSE = re.compile(r"(?:um|uma|uns|umas|o|a|os|as|algo|alguma?|sobre|me|meus?|minhas?|seus?|suas?|isso|isto|"
                       r"aquilo|mais|outr[oa]s?|tudo|qualquer|como|que)\b", re.I)
@@ -141,7 +145,7 @@ def blank_document_request(text):
 def continued_literal(text):
     """Texto que a pessoa mandou escrever, palavra por palavra ('' se não houver um literal no pedido).
 
-    Serve só para CONFERIR o resultado: o que foi digitado precisa ser exatamente este trecho."""
+    O que foi digitado precisa ser exatamente este trecho: serve para escrever sem modelo e para conferir depois."""
     body = _CONTINUED.sub("", str(text or "").strip(), count=1)
     match = _CONTINUED_WRITE.fullmatch(body)
     if not match:
@@ -152,6 +156,12 @@ def continued_literal(text):
     if not (match["marker"] or match["colon"]) and _COMPOSE.match(literal):
         return ""
     return literal
+
+
+def simple_write(text) -> bool:
+    """Escrever um texto dado, e só isso."""
+    literal = continued_literal(text)
+    return bool(literal) and not _THEN_DOES.search(literal)
 
 
 def desktop_plan(text):
@@ -176,6 +186,29 @@ def browser_plan(text):
     return {"analysis": "Abrir o navegador padrão", "fast_path": "browser_default", "skills": [],
             "subtasks": [{"agent": "DESKTOP", "task": text, "original_task": text,
                           "params": {"app": "navegador padrão", "action_type": "open"}}]}
+
+
+_WEBMAIL = ("mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "mail.yahoo.com")
+_MAIL_WORDS = {"email", "emails", "mail"}
+_PICK_WORDS = {"clica", "clique", "clicar", "abre", "abra", "abrir", "entra", "entre", "entrar"}
+
+
+def open_mail_target(session, text) -> str:
+    """"Clica no e-mail da faculdade" sem alvo na conversa, com o webmail na aba da frente: a ação é nessa aba
+    ('web'; '' se não for o caso). Sem isto o planejador lia "e-mail" e abria o Outlook."""
+    from urllib.parse import urlsplit
+    from core.lexicon import norm
+    words = set(re.findall(r"\w+", norm(text)))
+    if not words & _MAIL_WORDS or not words & _PICK_WORDS:
+        return ""
+    from core import browser_uia
+    window = browser_uia.browser_window()
+    url = browser_uia.current_url(window) if window is not None else ""
+    host = urlsplit(url).hostname or ""
+    if host not in _WEBMAIL or ("outlook" in words and "outlook" not in host):
+        return ""
+    session.remember_web(window.handle, url, browser_uia.page_title(window), [])
+    return "web"
 
 
 def resolve_native(text, session, roots):

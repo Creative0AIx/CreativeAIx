@@ -150,6 +150,32 @@ _CITED = re.compile(r"\{ws\}|\b[A-Za-z]:[\\/]")                          # cada 
 _WHOLE_FOLDER = re.compile(r"\b(?:apag\w+|exclu\w+|delet\w+|remov\w+)\s+(?:(?:a|essa|esta|minha)\s+)?pasta\b", re.I)
 
 
+def _which_ones(said: str, roots) -> str:
+    """"Apaga o que for velho": só a pessoa sabe o que é velho, com ou sem "confirmo". Mostra o que há na pasta e pergunta;
+    confirmar às cegas deixaria a escolha com o modelo. "" quando ela disse quais, por nome ou por uma regra."""
+    from datetime import date
+    from core.file_contracts import named
+    from core.local_helper import by_taste
+    from core.paths import existing_prefix, extract_path
+    # A pasta citada manda: as liberadas trazem as da conversa, e a primeira delas era a pasta de cima
+    cited = extract_path(said)
+    folder = (existing_prefix(cited, reading=True) or "") if cited \
+        else next((root for root in roots or () if os.path.isdir(root)), "")
+    try:
+        files = [row for row in os.scandir(folder) if row.is_file()
+                 and not getattr(row.stat(), "st_file_attributes", 0) & 6] if os.path.isdir(folder) else []   # oculto/sistema
+    except OSError:
+        files = []
+    if not files or any(named(row.name, said) for row in files) or not by_taste(said):
+        return ""
+    files.sort(key=lambda row: row.stat().st_mtime)
+    names = [f"{row.name} ({date.fromtimestamp(row.stat().st_mtime):%d/%m/%Y})" for row in files[:15]]
+    if len(files) > 15:
+        names.append(f"e mais {len(files) - 15}")
+    return ("Nada foi apagado: pelo pedido não dá para saber quais. A pasta tem, do mais antigo para o mais novo: "
+            + "; ".join(names) + ". Quais eu apago? Responda com os nomes, assim: confirmo apaga NOME em " + folder)
+
+
 _NOT_WHOLE_FOLDER = ("organize_folder move todos os arquivos soltos, para subpastas de nomes fixos; este pedido escolhe "
                      "os arquivos ou o destino. Use create_folder e move_file só para o que foi pedido.")
 
@@ -165,9 +191,13 @@ def _keeps_place(steps: list) -> bool:
                == _folder_key(os.path.dirname(step["params"]["destination"])) for step in steps)
 
 
+_ONE_PLACE = re.compile(r"\b(?:numa|em uma|para uma|pra uma|dentro de uma)\s+(?:nova\s+)?(?:sub)?pasta\s+"
+                        r"(?:chamada|de nome|com o nome|s[oó]\b|[\"'“])", re.I)
+
+
 def _sorts_whole_folder(asked: str) -> bool:
     """O pedido é organizar a pasta inteira: nem mover arquivos escolhidos, nem um destino citado além dela."""
-    return _detect_operation(asked) == "organize" and len(_CITED.findall(asked)) <= 1
+    return _detect_operation(asked) == "organize" and len(_CITED.findall(asked)) <= 1 and not _ONE_PLACE.search(asked)
 
 
 def _guessed_sources(steps: list) -> bool:
@@ -369,10 +399,12 @@ class FileAgent(BaseAgent):
             return {"steps": direct, "agent": "FILE", "subagents": self._traces}
 
         # Sem confirmação (ou numa pasta inteira) o plano só podia listar, e a tela mostrava "feito e conferido"
-        refusal = ""
+        refusal = asks = ""
         if op == "delete" and _WHOLE_FOLDER.search(original):
             refusal = ("Não apago uma pasta inteira por pedido; nada foi apagado. Apague pelo Explorador de Arquivos "
                        "ou peça para eu apagar arquivos específicos de dentro dela.")
+        elif op == "delete" and (vague := _which_ones(original, self._allowed_roots)):
+            refusal = asks = vague
         elif op == "delete" and not has_confirm:
             refusal = ("Apagar precisa da sua confirmação; nada foi apagado. "
                        f"Para confirmar, peça de novo começando com \"confirmo\": confirmo {original.strip()}")
@@ -382,7 +414,8 @@ class FileAgent(BaseAgent):
             self._metrics["total_plans"] += 1
             self._metrics["failed_plans"] += 1
             # "final": é a resposta do pedido, não um limite do modelo (o app não sugere um modelo pago para isso)
-            return {"steps": [], "agent": "FILE", "subagents": self._traces, "error": refusal, "final": True}
+            return {"steps": [], "agent": "FILE", "subagents": self._traces, "error": refusal, "final": True,
+                    **({"question": asks} if asks else {})}
         # Daqui em diante o modelo age um passo de cada vez, vendo cada resultado (core/work_loop), em vez de
         # escrever às cegas a lista inteira de operações.
         from core.work_loop import step

@@ -50,6 +50,7 @@ CATALOG: dict[str, dict[str, dict[str, str]]] = {
         "close_app": {"app_name": "nome do programa"},
         "type_text": {"text": "texto"},
         "hotkey": {"keys": "combinação (ex.: ctrl+s)"},
+        "media": {"do": "play | pause | next | previous", "app": "parte do nome do player (opcional)"},
         "uia_click": {"app_name": "programa", "element": "nome do controle"},
         "uia_type": {"app_name": "programa", "field": "nome do campo", "text": "texto"},
         "wait_for_window": {"title": "título", "timeout": "segundos"},

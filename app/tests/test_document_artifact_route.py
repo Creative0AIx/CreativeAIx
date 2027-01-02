@@ -1,9 +1,13 @@
 """Avaliação paga de 16/12/2026: no caminho headless o Maestro mandava pedidos de docx/pdf/markdown ao agente de
 Arquivos, que não propõe passo nenhum (POL-000). A regra do app de desktop agora vale para os dois caminhos."""
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
-from core.document_artifact import artifact_route
+from core.document_artifact import artifact_route, requested_format, source_files, sources_text
 
 
 class ArtifactRouteTests(unittest.TestCase):
@@ -59,6 +63,99 @@ class ArtifactRouteTests(unittest.TestCase):
         from core.headless import _source_copy_route
         goal = 'Leia o arquivo "C:/t/i.txt" e resuma em um documento Markdown na pasta "C:/t"'
         self.assertIsNone(_source_copy_route(goal, Goal.parse(goal)))
+
+
+class Sources(unittest.TestCase):
+    """01/01: "resume o relatorio.docx" criava outro relatorio.docx, com texto inventado, sem ler nada."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "memory")
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        (self.root / "ata.txt").write_text("A compra do caminhão ficou para março.", encoding="utf-8")
+
+    def test_the_file_that_is_read_is_not_what_was_asked_for(self):
+        for said, expected in ((f"resume o {self.root}/relatorio.docx", ""), ("resume o relatorio.pdf em 3 linhas", ""),
+                               (f"faz um resumo do {self.root}/relatorio.docx em {self.root}/resumo.txt", ""),
+                               (f"gera um pdf do {self.root}/relatorio.docx", "pdf"),
+                               ("resume o relatorio.docx em pdf", "pdf"), ("faz uma apresentação em pptx do relatorio.docx", "pptx"),
+                               (f"cria {self.root}/gatos.docx com duas frases", "docx"),
+                               ("ajuste o título do relatorio.docx", "docx")):
+            self.assertEqual(requested_format(said), expected, said)
+
+    def test_sources_without_quotes_are_seen(self):
+        ata = os.path.normpath(self.root / "ata.txt")
+        self.assertEqual(source_files(f"gera um pdf do {self.root}/ata.txt"), ([ata], []))
+        self.assertEqual(source_files(f"gera um pdf do {self.root}/nada.txt")[1], [f"{self.root}/nada.txt"])
+        self.assertEqual(source_files(f"cria {self.root}/novo.docx sobre gatos"), ([], []))
+        with mock.patch("core.ai_client.local_brain", return_value="ollama:x"):
+            self.assertIsNone(artifact_route(f"gera um pdf do {self.root}/ata.txt"))
+            self.assertIsNotNone(artifact_route(f"gera um pdf em {self.root}/novo.pdf sobre gatos"))
+        with mock.patch("core.ai_client.local_brain", return_value=""):
+            self.assertIsNotNone(artifact_route(f"gera um pdf do {self.root}/ata.txt"), "no modo API não há laço")
+
+    def test_a_missing_source_is_told_by_name(self):
+        from agents.maestro import Maestro
+        from core.local_helper import Route
+        said = f"resume o {self.root}/relatorio.docx"
+        with mock.patch("core.local_helper.route", return_value=Route("conversa")):
+            plan = Maestro._local_plan(said)
+            self.assertIn("Não encontrei relatorio.docx em", plan["message"])
+            self.assertTrue(Maestro._local_plan(f"resume o {self.root}/ata.txt").get("needs_clarification"))
+
+    def test_a_question_or_a_refusal_is_not_covered_by_the_delivery_warning(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+        import eval_local_brain as harness
+        from core.local_helper import Route
+        from core.task_ledger import TaskLedger
+        from desktop.controller import Controller
+        missing = "Não encontrei nada.txt em C:/x."
+        for plan, error in (({"limitation": True, "subtasks": [], "message": missing}, "limitation: " + missing),
+                            ({"needs_clarification": True, "subtasks": [], "question": "Qual arquivo?"}, "clarification_required")):
+            with tempfile.TemporaryDirectory(dir=self.root) as folder:
+                c, entries = harness.build(Path(folder)), []
+                c.maestro.analyze = mock.Mock(return_value=plan)
+                with mock.patch.object(Controller, "_emit") as shown, mock.patch.object(Controller, "_after_turn"), \
+                        mock.patch("core.task_ledger.get_ledger", return_value=TaskLedger(Path(folder))), \
+                        mock.patch("desktop.controller.history_store.append", side_effect=entries.append), \
+                        mock.patch("core.session.Session.save"), mock.patch("core.session.Session.remember_active"), \
+                        mock.patch("core.user_settings.load", return_value={"plan_review": False}), \
+                        mock.patch("core.local_helper.route", return_value=Route("acao", (("FILE", "gera um pdf"),))), \
+                        mock.patch("core.ai_client.local_brain", return_value="ollama:x"), \
+                        mock.patch("core.action_logger.log_action"):
+                    c._run(f"gera um pdf do {self.root}/nada.txt", False, False, 1)
+            self.assertEqual(entries[-1]["error"], error)
+            self.assertNotIn("artifact_delivery_error", entries[-1], "a palavra interna aparecia na resposta")
+            self.assertIn(plan.get("message") or plan["question"],
+                          [call.args[1].get("msg") for call in shown.call_args_list if call.args[0] == "error"])
+
+    def test_a_file_the_loop_wrote_in_the_right_place_is_delivered(self):
+        from core.artifact_export import made_in_place, proven
+        from core.goal import Goal
+        made = self.root / "resumo.docx"
+        made.write_bytes(b"PK")
+        from core.file_tools import _digest
+        from core.verification import independent_check
+        receipt = lambda digest: independent_check("work_task", {}, {"expected": {str(made): digest}})
+        row = {"action": "work_task", "success": True, "independent_check": receipt(_digest(made)),
+               "artifacts": {"files": [str(made)]}}
+        ask = lambda said, **change: SimpleNamespace(contract=Goal.parse(said), evidence=[{**row, **change}], exported=[])
+        said = f"quero um resumo do {self.root}/ata.txt em word, salva em {made}"
+        run = ask(said)
+        run.exported = made_in_place(run)
+        self.assertTrue(proven(run), (run.contract, run.exported))
+        self.assertEqual(made_in_place(ask(said, independent_check=receipt("outro"))), [], "sem conferência não há prova")
+        self.assertEqual(made_in_place(ask(said.replace("resumo.docx", "outro.docx"))), [], "outro nome não é a entrega")
+
+    def test_the_planner_that_writes_at_once_receives_the_text(self):
+        self.assertIn("caminhão ficou para março", sources_text(f"faz um pptx do {self.root}/ata.txt"))
+        self.assertEqual(sources_text("faz um pptx sobre gatos"), "")
+        from agents.code_agent import CodeAgent
+        said = f"faz um pptx do {self.root}/nada.txt"
+        plan = CodeAgent().plan({"task": said, "original_task": said})
+        self.assertEqual(plan["steps"], [])
+        self.assertIn("Não encontrei", plan["error"])
 
 
 if __name__ == "__main__":

@@ -95,12 +95,13 @@ def _window_gone(hwnd, wait: float = 1.0) -> bool:
         time.sleep(0.1)
 
 
-def _gone_result(goal: str, turn: int, trail: list) -> dict:
-    """Janela sumiu depois de uma acao: se o objetivo era fechar, deu certo."""
+def _gone_result(goal: str, turn: int, trail: list, request: str = "") -> dict:
+    """Janela sumiu depois de uma acao: se o objetivo era fechar, deu certo (ou essa parte dele)."""
+    from core import pilot_proof
     from core.lexicon import norm
-    done = bool(trail) and bool(_CLOSING.search(norm(goal)))
-    return {"ok": done, "status": "done" if done else "fail", "turns": turn - 1, "trail": trail,
-            "result": "A janela foi fechada.", "say": "Pronto, fechei a janela." if done else ""}
+    if trail and _CLOSING.search(norm(goal)):
+        return {**pilot_proof.closed(request or goal, goal, _CLOSING), "turns": turn - 1, "trail": trail}
+    return {"ok": False, "status": "fail", "turns": turn - 1, "trail": trail, "result": "A janela foi fechada.", "say": ""}
 
 
 def _view(win) -> tuple:
@@ -122,14 +123,18 @@ def _changed(win, before: tuple, timeout: float = 2.5) -> bool:
 
 
 class AppPilot:
+    pages: tuple = ()       # uma tela por turno (pilot_proof.Page)
+    acts: tuple = ()        # o que foi feito e de qual tela (pilot_proof.Act): é daqui que sai a prova
+
     def __init__(self, llm: Optional[Callable[[str, str], str]] = None,
                  vision_click: Optional[Callable[[dict], str]] = None,
                  should_stop: Optional[Callable[[], bool]] = None,
                  on_progress: Optional[Callable[[str], None]] = None,
                  max_turns: int = MAX_TURNS,
                  authorize_ui: Optional[Callable[..., str]] = None,
-                 persist: Optional[Persistence] = None):
+                 persist: Optional[Persistence] = None, request: str = ""):
         self.persist = persist
+        self.request = request          # fala da pessoa: e contra ela que o "done" e conferido
         self.llm = llm or self._default_llm
         # Porta de efeito (core/action_risk.py): '' segue; texto = parar e perguntar
         self.authorize_ui = authorize_ui
@@ -154,6 +159,8 @@ class AppPilot:
             return {"ok": False, "status": "fail", "turns": 0, "trail": trail,
                     "result": f"A janela \"{title[:50]}\" foi fechada."}
         last_sig, repeats = None, 0
+        self.pages, self.acts, refused = (), (), 0
+        from core import pilot_proof
         started = time.time()
         self._paused = 0.0       # tempo esperando a confirmacao da pessoa: nao conta no prazo
         keep = self.persist or Persistence(self.max_turns, MAX_SECONDS)
@@ -170,17 +177,19 @@ class AppPilot:
             from core.automation import _bring_to_front, _is_front
             if not _bring_to_front(hwnd) or not _is_front(hwnd):
                 if _window_gone(hwnd):
-                    return _gone_result(goal, turn, trail)
+                    return _gone_result(goal, turn, trail, self.request)
                 return {'ok': False, 'status': 'fail', 'turns': turn - 1, 'trail': trail,
                         'result': 'Janela alvo nao pode ser confirmada em primeiro plano.'}
             snap = B.snapshot(win, app=True)
             if snap is None:
-                return _gone_result(goal, turn, trail)
+                return _gone_result(goal, turn, trail, self.request)
             from core.automation import _shell_surface
             if _shell_surface(hwnd) or re.search(r'\b(cmd|powershell|terminal|command prompt)\b', snap.title, re.I):
                 return {'ok': False, 'status': 'ask_user', 'turns': turn - 1, 'trail': trail,
                         'result': 'Execucao por terminal exige controle manual.'}
             self._window = snap.title
+            self.pages = (*self.pages, pilot_proof.Page(
+                snap.title, "", tuple(t for _, _, t in getattr(snap, "main_texts", ())[:40])))
             page = snap.render().replace("PAGINA VISIVEL", "JANELA VISIVEL").replace("URL: \n", "")
             if not snap.elements:
                 page += "\n(o app quase não expõe elementos: use vision_click descrevendo o alvo)"
@@ -200,9 +209,16 @@ class AppPilot:
                 return {"ok": False, "status": "cancelled", "turns": turn - 1, "trail": trail, "result": "Cancelado antes da acao."}
             reason = str(d.get("reason", ""))[:120]
             if act in ("done", "fail", "ask_user"):
-                return {"ok": act == "done", "status": act, "turns": turn, "trail": trail,
-                        "result": str(d.get("result") or d.get("reason") or ""),
-                        "say": str(d.get("say") or "")[:300]}
+                res, say = str(d.get("result") or d.get("reason") or ""), str(d.get("say") or "")[:300]
+                end = {"turns": turn, "trail": trail, "title": snap.title}
+                if act != "done":
+                    return {"ok": False, "status": act, "result": res, "say": say, **end}
+                proof = pilot_proof.judge(self.request, self.pages, self.acts, goal, opened_before=True)
+                if proof["state"] == pilot_proof.MISSING and refused < 2:
+                    refused += 1
+                    history.append(pilot_proof.refusal(proof))
+                    continue
+                return {**pilot_proof.conclude(proof, self.acts, say, res), **end}
             view = _view(win)
             sig = (act, d.get("id"), d.get("text"), view)
             repeats = repeats + 1 if sig == last_sig else 0
@@ -229,12 +245,24 @@ class AppPilot:
             history.append(f"{label} (motivo: {reason}) -> {outcome}")
             trail.append(label)
 
-    def _check(self, act: str, label: str, submit: bool = False, key: str = "", *, target=None) -> bool:
+    def _did(self, kind: str, el=None, win=None, before: tuple = ()) -> None:
+        """Registra um ato que chegou à janela. O nome vem do elemento, nunca da frase do modelo."""
+        from core.pilot_proof import Act
+        try:
+            moved = win is not None and bool(before) and win.window_text() != before[0]
+        except Exception:
+            moved = False
+        self.acts = (*self.acts, Act(kind, getattr(el, "role", ""), getattr(el, "name", ""),
+                                     max(0, len(self.pages) - 1), moved))
+
+    def _check(self, act: str, label: str, submit: bool = False, key: str = "", *, target=None,
+               role: str = "") -> bool:
         if self.authorize_ui is None:
             return False
         from core.action_risk import ui_risk
         # Titulo da janela (lido do sistema) e campo sem nome contam: Enter no Slack/Teams envia
-        kind = ui_risk(act, label, submit=submit, key=key, window=getattr(self, "_window", ""), app=True)
+        kind = ui_risk(act, label, submit=submit, key=key, window=getattr(self, "_window", ""), app=True,
+                       role=role)
         waited = time.time()
         binding = {"target": target} if target is not None else {}
         message = self.authorize_ui(kind, act, label, **binding) if kind else ""
@@ -281,7 +309,7 @@ class AppPilot:
             def target():
                 current = B.element_state(el.elem)
                 return (window_identity(), current) if current is not None and same_window() else None
-            sensitive = self._check(act, el.name, target=target)
+            sensitive = self._check(act, el.name, target=target, role=el.role)
             if state is None or not same_window() or B.element_state(el.elem) != state:
                 raise NeedsConfirmation("O alvo do clique mudou antes da execução.")
             w = B.wrap(el.elem)
@@ -307,9 +335,12 @@ class AppPilot:
                     selected = None
                 if selected is not True or not same_window():
                     raise UncertainEffect("Não confirmei a seleção da aba. Confira a janela antes de repetir.")
+                self._did("click", el, win, before)
                 return "aba selecionada por UI Automation", label
             if sensitive and not changed:
                 raise UncertainEffect("O clique foi tentado e a janela não confirmou o resultado.")
+            if changed:
+                self._did("click", el, win, before)
             return ("janela mudou" if changed else "sem mudança visível"), label
         if act == "type":
             el = self._el(snap, d)
@@ -354,6 +385,7 @@ class AppPilot:
                 raise
             except Exception as e:
                 return f"erro: {str(e)[:60]}", label
+            self._did("type", el)
             return ("janela mudou" if _changed(win, before) else "digitado"), label
         if act == "write":
             text = str(d.get("text", ""))
@@ -375,6 +407,7 @@ class AppPilot:
                 elif part:
                     _paste(part)
                     time.sleep(0.05)
+            self._did("type")
             return ("janela mudou" if _changed(win, before, 1.5) else "escrito"), f"write '{text[:40]}'"
         if act == "press":
             key = str(d.get("key") or d.get("text") or "enter").lower().replace(" ", "")
@@ -384,6 +417,7 @@ class AppPilot:
                 check_enter(key)
             keys = [k for k in key.split("+") if k]
             pyautogui.hotkey(*keys) if len(keys) > 1 else pyautogui.press(keys[0] if keys else "enter")
+            self._did("press")
             return ("janela mudou" if _changed(win, before, 1.5) else "ok"), f"press {key}"
         if act == "scroll":
             down = str(d.get("text") or "down").lower() != "up"
@@ -404,6 +438,8 @@ class AppPilot:
                                      "hwnd": win.handle,
                                      "_still_current": same_window})
             _raise_on_effect_stop(res)
-            return (f"{res[:40]}; " + ("janela mudou" if _changed(win, before) else "sem mudança")), \
-                f"vision_click '{desc[:40]}'"
+            changed = _changed(win, before)
+            if changed:
+                self._did("vision_click", None, win, before)
+            return f"{res[:40]}; " + ("janela mudou" if changed else "sem mudança"), f"vision_click '{desc[:40]}'"
         return f"ação desconhecida '{act}'", act or "?"

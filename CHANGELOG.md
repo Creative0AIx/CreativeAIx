@@ -14,6 +14,100 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Agentes: terceira rodada na tela (01/01/2027)
+
+- Pasta com espaços no nome e sem aspas ("…\\site teste claude") é lida inteira. O site era gravado na pasta vizinha "site".
+- A lista dos maiores arquivos sai direto do app, com os tamanhos exatos, e "e em meu computador" logo depois dela consulta de novo.
+- Depois de organizar arquivos, a resposta lista o que foi de fato movido e o que ficou, sem caminhos inteiros.
+- "pesquisa …" que não acha nada tenta de novo sem o verbo. Pesquisa que falha aparece como falha.
+- Pasta que já existia é dita como tal: a resposta não afirma mais que a criou.
+- Dependências: Pillow 13.1.0, que corrige o CVE-2026-137940 apontado pela auditoria do CI.
+
+### Agentes: o que os testes na tela mostraram (01/01/2027)
+
+- Uma resposta que só diz onde ("em Este Computador", "na pasta Downloads") não é mais tratada como ordem. Virava um atalho para bloquear a tela.
+- Bloquear a tela ou fechar uma janela por atalho só acontece quando o pedido fala disso.
+- "Apaga o que for velho" pergunta sobre a pasta citada, sem os arquivos ocultos do Windows, e aparece como pergunta, não como erro.
+- "Guarda os arquivos soltos" move em vez de copiar, e se sobrar algum que ninguém mandou deixar, a resposta diz quais. Antes dizia "Feito e conferido" movendo 2 de 6.
+- "Pesquisa X e escreve um resumo no bloco de notas" lê as páginas e escreve o que achou; "um resumo" não é mais tratado como texto ditado.
+- No modo local, a conversa lista os maiores arquivos das pastas pessoais (nome, tamanho e data, sem abrir nenhum). Antes dizia não ter permissão.
+- Quem pede para juntar os arquivos numa pasta com nome não tem mais a pasta separada por tipo. Os arquivos iam para "Documentos" e a resposta dizia "Feito e conferido".
+- "Nunca mexa nesse arquivo" vale também em conversas novas. Citar o arquivo no pedido libera; apagar a conversa em que a ordem foi dada a remove.
+- Uma resposta que só diz onde não é mais completada com um verbo inventado ("abrir o arquivo") pelo resolvedor de continuação.
+- O texto pesquisado vai inteiro para o Bloco de Notas. Antes iam só os primeiros 400 caracteres, que cortavam um dos lados da resposta.
+- A pergunta sobre o que apagar sai em frase corrida; a lista aparecia embolada.
+
+### Agentes: agir no que já está aberto
+
+- Um pedido sobre a janela aberta ("clique no e-mail do banco", "desce a página") age nela. Antes, com pouca memória livre, o app perdia o contexto e abria tudo de novo.
+- O pedido novo nunca é trocado pelo anterior.
+- Pausar, tocar e trocar de música pedem o estado certo ao Windows e conferem o resultado; "despausar" funciona.
+- "Abra uma nova nota dentro dele" cria a aba no mesmo Bloco de Notas, e "escreva nele" digita no mesmo documento.
+- Abrir um programa que já está aberto traz a janela para a frente; peça "outra janela" para abrir mais uma.
+- Programas com outro nome no título (Cursor, Spotify tocando) são reconhecidos. Falta de confirmação não é mais dita como falha.
+- Na conversa por voz, um pedaço curto da própria fala do app não vira pergunta.
+- "Clique no e-mail …" só conta quando a mensagem certa abre: o endereço precisa ser o de uma mensagem, e o remetente e a data dela precisam bater. Caixa de entrada, busca e marcador não contam. Uma data citada no assunto não vale como a data da mensagem.
+- Num pedido com várias partes ("abre o gmail e clica no e-mail do banco"), cada parte precisa da própria prova. O que faltou aparece na resposta.
+- Janela e Web têm três finais: conferido, incerto e falhou. O incerto não leva mais ✅ nem conta como sucesso, e não ensina o app.
+- "Pronto" só sai com a janela conferida. Quando o item pedido abre, a resposta diz o que abriu; sem essa prova, diz o que fez e o que não conferiu.
+- Uma tentativa que falhou não ensina mais o app: "quanto espaço livre no disco?" voltava a abrir as Configurações.
+- "Escreva nele …" escreve na janela aberta, sem abrir outra nota.
+- Atalho e digitação que mudam o elemento em foco não param mais o pedido no meio.
+- Um menu aberto dentro da página não conta mais como clique sem efeito.
+- Abrir uma mensagem que fala em fatura, pagamento ou envio não pede mais confirmação pelo texto do assunto. Botões, links, menus e Enter continuam pedindo.
+- Com o webmail na aba da frente, "clica no e-mail …" age nele em vez de procurar o Outlook.
+
+### Agentes: o pedido inteiro
+
+- "Abre a calculadora e cria a pasta viagem" chega aos dois agentes certos no modo local. Antes, só um era escolhido e a outra parte sumia.
+- "Pesquisa X e escreve no bloco de notas" lê as fontes e escreve o que achou.
+- Cada etapa só pode fazer o que está nas palavras dela, e a resposta final fala de todas: a que saiu, a que não saiu e a que não começou.
+- Texto ditado com verbos dentro ("cria tarefas.txt com: ligar para a Ana, abrir conta no banco") continua sendo texto.
+- Pergunta que precisa da internet ("quanto tá o dólar hoje?") é lida num navegador isolado, sem mexer nas suas abas.
+- Se o modelo local não responde, o app diz isso. Antes, o pedido virava conversa.
+- Com um programa aberto, "pausa a música e abre o gmail" não vai mais inteiro para o programa.
+- Um plano aprendido de pesquisa não engole mais a segunda ordem ("pesquisa bolo e salva em bolo.txt").
+- "Escreve no bloco de notas", sem dizer o quê, não digita mais o próprio comando na janela.
+- No modelo local, "nunca mexa no contrato.txt" continua valendo dez pedidos depois: o arquivo fica de fora e a resposta diz por quê. Citar o arquivo no pedido novo libera.
+- Quando um arquivo fica de fora por uma ordem antiga sua, a resposta traz a lista do que mudou de verdade. Antes, podia dizer que moveu um arquivo que continuava no lugar.
+- "Guarda tudo, menos o contrato" não para mais no primeiro arquivo: o agente vê o que continua na pasta e decide antes de dizer que terminou.
+- Uma pergunta sobre os seus arquivos não perde mais a resposta quando o agente confere se era para mudar algo.
+- "Resume o relatorio.docx" e "gera um PDF do ata.txt" leem o arquivo. Antes, sem aspas no caminho, o app criava um documento com texto inventado. Se o arquivo não existe, a resposta diz qual e onde procurou.
+- "Leia o fantasma.txt", quando ele não existe, não cria mais um arquivo no lugar.
+- Um documento gravado na pasta pedida não sai mais como "entrega incompleta".
+- Mover ou organizar arquivos que o app não consegue abrir, como PDFs protegidos, não para mais no meio.
+- Quando o app recusa ou pergunta algo sobre um documento, a resposta não mostra mais um código interno.
+- Uma pasta chamada "cópia" não é mais lida como ordem de copiar.
+- Documentos salvos no Word são lidos, com tabelas, links e notas de rodapé. Antes, o app só lia o Word que ele mesmo criava.
+- Um arquivo que só tem o nome do formato (um "letra.mp3" que não é MP3, dois PDFs colados) não é mais gravado nem entregue como pronto.
+- Listas de pasta mostram a data de cada arquivo, e os programas que o agente roda veem a data verdadeira.
+- "Cria C:\...\agenda.xlsx com as colunas..." entrega a planilha nesse lugar.
+- Se o agente termina sem ter mudado nada, ele confere se o pedido era mudar algo antes de responder.
+- Texto ditado ("escrito pronto", "com o título Reunião e o texto Decidimos adiar") entra no arquivo palavra por palavra. Se não entrou, a resposta diz; antes, dizia que conferiu.
+- Teste que mostra falha não sai mais como "todos os testes passaram", mesmo quando o programa esconde o próprio erro. Se o código mudou depois do teste, o app roda o teste de novo.
+- Função ou classe pedida pelo nome, como `forte(s)`, precisa existir com esse nome, no arquivo pedido. Se não existir, a resposta diz.
+- Tabela de contagem com cara de errada vem com aviso: quando um grupo passa do número de linhas dos dados (era soma de valores) ou quando nenhuma linha foi agrupada.
+- Programa com uma variável chamada `senha` não chega mais ao agente com pedaços trocados por "[omitido]". Ele achava que o arquivo estava corrompido e estragava o que estava certo.
+- Programa recusado pelo Python por causa de um caminho como `C:\Users` dentro de um texto: o agente agora sabe qual linha corrigir. Antes, regravava o mesmo erro até o limite de passos.
+- Depois de criar um programa, a resposta diz até onde foi a conferência: ele roda, mas as regras só foram testadas com exemplos do próprio agente.
+- O documento criado aparece na resposta com o nome e a pasta que você pediu. Antes podia citar um nome interno.
+- Junta PDFs de verdade: todas as páginas, na ordem, com a aparência original e o texto pesquisável. Links, formulários e assinaturas não vêm junto, e a resposta avisa.
+- "Tira as repetidas do nomes.txt" muda o próprio arquivo.
+- "Apaga tudo que for velho" mostra o que há na pasta, com as datas, e pergunta quais. Antes pedia um "confirmo" às cegas.
+- "Muda o nome dela", depois de falar de uma pasta e de um arquivo, é a pasta.
+- Quando não dá para confirmar uma parte do pedido, as que não dependem dela continuam. As que dependem esperam, e a resposta diz quais.
+- Pergunta sobre algo que muda com o tempo ("quem é o prefeito de Recife?") é lida na internet, num navegador isolado, em vez de respondida de memória. Pergunta sobre você ou seus arquivos não vira busca.
+- "Transforma em mp3" responde que não dá, sem deixar outro arquivo no lugar.
+- Pedido sobre um arquivo, sem citar programa, não vai mais para o agente que clica na tela.
+- O agente de Arquivos passa um texto para PDF ou Word e relê o arquivo antes de dizer que criou. Se o texto veio de
+  outros PDFs, a resposta avisa que páginas, imagens e formatação não foram copiadas.
+- "Cria um Word em C:\...\ata.docx" entrega com esse nome, nessa pasta. Se não chegar ao destino, a resposta diz.
+- Texto ditado para um documento não ganha mais autor inventado, e sai com muito menos texto a mais.
+- "O que mudou do v1.txt pro v2.txt?" lê os dois arquivos. Antes, só o primeiro citado tinha permissão.
+- Pergunta sobre uma pasta citada é respondida pelos arquivos dela, não pelas notas do Cérebro nem pelo diário.
+- Quando o mesmo erro volta seis vezes, o agente para e conta a causa, em vez de gastar minutos tentando variações.
+- A resposta não tem mais limite fixo de 30 palavras, e a redação sabe quando ninguém conferiu o efeito.
+
 ### Mascotes: um só jeito de montar e um companheiro durante as tarefas
 
 - A janela de personalizar tem duas abas, Agente (montar) e Interação (como ele reage). A galeria de originais saiu; quem usava um continua com o personagem do próprio agente.

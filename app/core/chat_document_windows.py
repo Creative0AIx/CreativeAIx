@@ -131,6 +131,52 @@ def pptx_window(raw, start, count):
         return TextWindow(tuple(units), cut or start != 1 or start - 1 + len(units) < total, total)
 
 
+def _kind(node):
+    return node.tag.rpartition('}')[2] if isinstance(node.tag, str) else ''
+
+
+_NOT_TEXT = {'pPr', 'rPr', 'del', 'moveFrom', 'Fallback'}       # formatação, trecho excluído na revisão e cópia da caixa de texto
+
+
+def _words(node):
+    out = []
+    for child in node:
+        kind = _kind(child)
+        if kind in _NOT_TEXT:
+            continue
+        out.append(child.text or '' if kind == 't' else '\t' if kind == 'tab' else '\n' if kind in ('br', 'cr', 'p')
+                   else '')
+        out.append(_words(child))
+    return ''.join(out)
+
+
+def _blocks(node):
+    for child in node:
+        kind = _kind(child)
+        if kind == 'p':
+            text = _words(child).strip()
+            if text:
+                yield text
+        elif kind == 'tr':                                      # linha de tabela fica numa linha só
+            cells = [' '.join(_blocks(cell)) for cell in child if _kind(cell) == 'tc']
+            if any(cells):
+                yield ' | '.join(cells)
+        elif kind not in _NOT_TEXT:
+            yield from _blocks(child)
+
+
+def docx_text(raw):
+    """Texto de um Word de qualquer origem: parágrafos, tabelas e notas. O leitor de document_model só aceita o que o
+    próprio app cria, para conferir; com ele, um contrato salvo no Word era recusado."""
+    with office_archive(raw) as archive:
+        names, main = set(archive.namelist()), 'word/document.xml'
+        if '_rels/.rels' in names:
+            main = next((item.get('Target', '').lstrip('/') for item in _xml(archive, '_rels/.rels')
+                         if item.get('Type', '').endswith('/officeDocument') and item.get('TargetMode') != 'External'), main)
+        parts = [main] + [name for name in ('word/footnotes.xml', 'word/endnotes.xml') if name in names]
+        return '\n'.join(text for name in parts for text in _blocks(_xml(archive, name)))
+
+
 def search_units(raw, extension):
     """Busca deliberadamente parcial; cada unidade mantém sua fonte lógica."""
     if extension == '.pdf':

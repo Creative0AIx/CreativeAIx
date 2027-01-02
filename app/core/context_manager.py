@@ -182,14 +182,16 @@ class ContextManager:
             if dep not in self._store:
                 continue
             ctx = self._store[dep]
+            # Documento recebe o texto inteiro; o resumo de 400 letras é para mensagem curta
+            whole = ctx.get("text") if (subtask.get("params") or {}).get("action_type") == "write_text" else ""
             fields = {
                 "folder": ctx.get("folder"),
                 "path": ctx.get("primary_path"),
                 "files": next(iter(ctx.get("files") or []), ""),
                 "all_files": ";".join(ctx.get("files") or []),
                 "url": ctx.get("url"),
-                "text": ctx.get("summary") or ctx.get("text"),
-                "summary": ctx.get("summary"),
+                "text": whole or ctx.get("summary") or ctx.get("text"),
+                "summary": whole or ctx.get("summary"),
             }
             for name, value in fields.items():
                 replacements[f"{{output_{name}_{dep}}}"] = _sanitize_for_json(value or "")

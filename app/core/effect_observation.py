@@ -131,6 +131,10 @@ class EffectObserver:
                     entry = installed_apps.catalog().by_id(params["app_id"])
                     if entry:          # sem nome de processo conhecido: vale a janela nova com o título do programa
                         return dict(name=entry[0], exe="", existing=set(_app_windows(entry[0])))
+                elif name:
+                    # Só o nome (Spotify, Opera): a janela do programa pode comprovar a abertura, mas não a ter
+                    # visto não desfaz o que o executor já confirmou
+                    return dict(name=name, exe="", existing=set(_app_windows(name)), proof_only=True)
             if action == "open_url":
                 from core import user_browser
                 key = params.get("browser") or ""
@@ -239,6 +243,8 @@ class EffectObserver:
                     ok = (target in current and (not before["exe"] or _process_matches(target, before["exe"])) and
                           (current - before["existing"] == {target} or _fg_state()[0] == target))
                     method = "window_process_and_target" if before["exe"] else "window_title_and_target"
+                    if before.get("proof_only") and not ok:
+                        return None
             elif action == "open_url":
                 from core import user_browser
                 ok = user_browser.shows(params.get("url", ""), before["exe"])

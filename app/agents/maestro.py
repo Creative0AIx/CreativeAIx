@@ -24,6 +24,7 @@ MUDANÇAS v16:
 """
 
 from contextlib import nullcontext
+import os
 import re
 from typing import Optional
 
@@ -475,7 +476,7 @@ _TARGET_AGENT = {"web": "WEB", "code": "CODE", "folder": "FILE"}
 _INTERACT = re.compile(
     r"^(?:(?:agora|ai|e|entao|por favor)\s+)*(?:(?:no|na|nos|nas|em)\s+[^,]{1,70}?(?:,\s*|\s+))?"
     r"(?:clic|cliqu|apert|pression|selecion|marc|desmarc|abr|entr|ir\b|va\b|vai\b|volt|avanc|pul|paus|"
-    r"toc|continu|rol|desc|sub|maximiz|minimiz|restaur|fech|ampli|diminu|aument|ativ|desativ|lig|deslig|"
+    r"toc|continu|rol|desc|sub|despaus|maximiz|minimiz|restaur|fech|ampli|diminu|aument|ativ|desativ|lig|deslig|"
     r"pesquis|busc|procur|filtr|orden|mostr|exib|copi|recarreg|atualiz|tir|assist|reproduz|silenci|"
     r"mud\w* para|troc\w* para|acess)\w*", re.I)
 _NOT_SIMPLE = re.compile(r"\b(?:cri[ae]r?|ger[ae]r?|escrev\w*|redi[gj]\w*|compo\w*|elabor\w*|resum\w*|"
@@ -541,12 +542,19 @@ def continue_plan(task: str, kind: str, target: Optional[str], session) -> Optio
         t = norm(task).strip(" .!?")
     except Exception:
         t = (task or "").lower().strip(" .!?")
-    if not _INTERACT.match(t) or _NOT_SIMPLE.search(t) or len(t) > 220:
+    # Texto dado para escrever na janela aberta: sem o planejador, que juntava o pedido anterior a este
+    from core.chat_targets import simple_write
+    writes = target.startswith("app:") and simple_write(task)
+    if len(t) > 220 or not writes and (not _INTERACT.match(t) or _NOT_SIMPLE.search(t)):
         return None
     if _detect_ambiguity(task):
         return None
     agent = "DESKTOP" if target.startswith("app:") else _TARGET_AGENT.get(target)
     if not agent:
+        return None
+    # "pausa a música e abre o cursor": só vai direto para o alvo aberto o pedido que é inteiro dele
+    from core.local_helper import steps_of
+    if not writes and len(steps_of(task, agent)) > 1:
         return None
     plan = {"analysis": f"Continuar em {target} (atalho da conversa, sem IA)",
             "subtasks": [{"agent": agent, "task": task, "params": {}, "original_task": task}],
@@ -731,20 +739,52 @@ class Maestro:
                 "message": f"Ainda não consegui fechar o pedido: falta {missing}. "
                            "Me diga o pedido completo numa frase e eu sigo daí."}
 
+    @staticmethod
+    def _local_plan(task: str) -> dict:
+        """O modelo local só escolhe quem faz cada parte; quem planeja os passos é o agente, com o pedido como foi dito."""
+        from core.local_helper import route, unavailable, whole
+        chosen = route(task)
+        if chosen.kind == "indisponivel":
+            return {"error": True, "subtasks": [], "route": "indisponivel", "message": unavailable()}
+        from core.document_artifact import source_files
+        absent = [name for name in source_files(task)[1] if os.path.isabs(name)] if len(chosen.steps) < 2 else []
+        if absent:
+            return {"limitation": True, "subtasks": [], "message": f"Não encontrei {os.path.basename(absent[0])} em "
+                    f"{os.path.dirname(os.path.normpath(absent[0]))}. Confira o nome e a pasta. Nada foi criado."}
+        if chosen.kind == "conversa":
+            # Chegou aqui como ordem e o modelo leu como conversa: os sinais discordam, então a pessoa decide
+            return {"needs_clarification": True, "subtasks": [], "route": "conversa", "why": "ordem ou conversa",
+                    "question": "O que você quer que eu faça no computador? Me diga a ação e onde."}
+        from agents.desktop_agent import editor_without_text
+        subtasks, after = [], [*chosen.steps[1:], ("", "")]
+        for (agent, said), (then, next_said) in zip(chosen.steps, after):
+            # Arquivos e Código trabalham com a conversa na mão; os outros recebem o nome do que a fala aponta
+            sub = {"agent": agent, "task": said if agent in ("FILE", "CODE") else whole(said),
+                   "original_task": said, "params": {}}
+            # Ler as fontes, sem abrir nada: a pessoa perguntou, ou a etapa seguinte escreve o que esta achar
+            if agent == "WEB" and (chosen.asks or then == "DESKTOP" and editor_without_text(next_said)):
+                from core.web_read import own_words_query
+                query = own_words_query(sub["task"])                # "e o da Argentina?" sozinho não se pesquisa
+                if query:
+                    sub["params"] = {"action_type": "research", "query": query}
+            if agent == "DESKTOP" and subtasks and subtasks[-1]["params"].get("action_type") == "research":
+                editor = editor_without_text(said)
+                if editor:                                  # "pesquisa X e escreve no bloco de notas": escreve o que achou
+                    sub["depends_on"] = len(subtasks)
+                    sub["params"] = {"app": editor, "action_type": "write_text",
+                                     "text": "{output_summary_%d}" % len(subtasks)}
+            subtasks.append(sub)
+        print(f"[Maestro] {len(subtasks)} subtask(s), agentes escolhidos pelo modelo local")
+        if len(subtasks) == 1:
+            return {"analysis": "Agente escolhido pelo modelo local", "subtasks": subtasks}
+        # fast_path: separar é barato e depende das palavras de cada pedido, então não vira plano aprendido
+        return {"analysis": "Pedido separado por agente", "subtasks": subtasks, "split": True, "fast_path": "separado"}
+
     def _ask(self, task: str, hint: str = "", feedback: str = "") -> dict:
         """Uma chamada ao LLM + saneamento do plano (sem validacao de politica)."""
         from core.ai_client import local_brain
         if local_brain():
-            # O modelo local só escolhe o agente; quem planeja os passos é o agente, com o pedido como foi dito
-            from core.local_helper import local_agent, whole
-            agent = local_agent(task)
-            if not agent:
-                return {"error": True, "subtasks": [], "message": "Não entendi o que executar"}
-            if agent not in ("FILE", "CODE"):                     # estes dois trabalham com a conversa na mão
-                task = whole(task)
-            print("[Maestro] 1 subtask(s), agente escolhido pelo modelo local")
-            return {"analysis": "Agente escolhido pelo modelo local",
-                    "subtasks": [{"agent": agent, "task": task, "original_task": task, "params": {}}]}
+            return self._local_plan(task)
         try:
             user = f"TAREFA: {task}\n"
             if hint:

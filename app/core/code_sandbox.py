@@ -62,6 +62,8 @@ def _copy(folder: str, work: str) -> None:
             if files > MAX_FILES or size > MAX_BYTES:
                 raise SandboxError("A pasta é grande demais para eu copiar e rodar um programa nela; escolha uma subpasta.")
             shutil.copyfile(source, os.path.join(target, name))
+            when = os.stat(source)                                    # "parado há mais de um ano" depende da data de verdade
+            os.utime(os.path.join(target, name), ns=(when.st_atime_ns, when.st_mtime_ns))
 
 
 def _spellings(path: str) -> list:

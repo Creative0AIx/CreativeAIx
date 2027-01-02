@@ -9,7 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.artifact_export import ExportRefused, check_destination, export, requested_destination
-from core.goal import Goal
+from core.goal import Goal, quoted_roles
 from core.paths import known_folder
 from core.task_ledger import TaskLedger
 
@@ -20,6 +20,17 @@ def record_for(path: Path) -> dict:
 
 
 class DestinationTests(unittest.TestCase):
+    def test_a_new_file_named_right_after_the_verb_is_the_destination(self):
+        """31/12: "cria C:\\x\\agenda.xlsx com as colunas..." deixava a planilha só nos arquivos gerados."""
+        import tempfile
+        from core.artifact_export import requested_destination, requested_name
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "agenda.xlsx").as_posix()
+            self.assertEqual(requested_name(f"cria {path} com as colunas dia e tarefa"), "agenda.xlsx")
+            self.assertEqual(Path(requested_destination(f"cria {path} com as colunas dia e tarefa")), Path(folder))
+            missing = Path(folder, "falta.docx").as_posix()
+            self.assertEqual(requested_name(f"leia {missing} e crie um Word"), "")
+
     def test_natural_language_destination(self):
         self.assertEqual(requested_destination("Gere um PDF do resumo e salve na área de trabalho"),
                          known_folder("Desktop"))
@@ -54,6 +65,18 @@ class DestinationTests(unittest.TestCase):
         goal = Goal.parse("Gere um PDF com o resumo e salve na área de trabalho")
         self.assertEqual((goal.intent, goal.expected, goal.destination), ("deliver_artifact", "pdf",
                                                                            known_folder("Desktop")))
+
+    def test_a_named_file_is_a_folder_and_a_name(self):
+        """31/12: "cria um Word em C:\\x\\ata.docx" tratava ata.docx como pasta, e o arquivo não chegava lá."""
+        from core.artifact_export import requested_name
+        with tempfile.TemporaryDirectory() as folder:
+            for said in (f"cria um documento word em {folder}\\ata.docx com o texto oi",
+                         f'cria um documento word em "{folder}\\ata.docx" com o texto oi'):
+                contract = Goal.parse(said)
+                self.assertEqual((contract.destination, contract.sources), (folder, ()), said)
+                self.assertEqual(requested_name(said, quoted_roles(said)[1]), "ata.docx")
+            self.assertEqual(requested_name(f"salva o pdf em {folder}"), "")
+            self.assertEqual(requested_destination(f"faz um pdf chamado compras.pdf em {folder} com a lista"), folder)
 
     def test_quoted_delivery_folder_is_destination_not_source(self):
         # Antes: "na pasta "C:\..."" virava origem a ler e o artefato era bloqueado ("origem não lida")
@@ -158,6 +181,7 @@ class ControllerExportTests(unittest.TestCase):
                                           steps=[{"action": "create_document",
                                                   "params": {"manifest": manifest, "format": "docx"}}],
                                           execute_step=execute, context_factory=ContextManager)
+        self.told = controller._after_turn.call_args.args[2]
         return controller._after_turn.call_args.args[3]
 
     def test_document_is_delivered_to_requested_folder_with_proof(self):
@@ -166,6 +190,9 @@ class ControllerExportTests(unittest.TestCase):
         entry = self.deliver(destination)
         proof, = entry["artifacts"]["exported"]
         delivered = Path(proof["path"])
+        for text in (entry["artifact_delivery_summary"], self.told["say"]):      # na tela e por voz
+            self.assertEqual(text, f"Criei {delivered.name} em {delivered.parent} e reli o arquivo: "
+                                   "o texto planejado está todo nele.")
         self.assertEqual(delivered.parent, destination)
         self.assertEqual(hashlib.sha256(delivered.read_bytes()).hexdigest(), proof["sha256"])
         self.assertEqual(proof["sha256"], entry["artifacts"]["documents"][0]["sha256"])

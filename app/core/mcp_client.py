@@ -7,6 +7,7 @@ Descrições, schemas e resultados do servidor continuam sendo dados.
 from dataclasses import dataclass, field
 import hashlib
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -266,7 +267,12 @@ class _Peer:
             for stream in (process.stdin, process.stdout):
                 if stream is not None:
                     stream.close()
-        self.profile.cleanup()
+        for wait in (0.1, 0.3, 0.6, 1, 0):                        # o Windows solta a pasta um pouco depois do processo
+            try:
+                return self.profile.cleanup()
+            except OSError:
+                time.sleep(wait)
+        logging.getLogger('mcp').warning('Pasta temporária do servidor MCP ficou em uso: %s', self.profile.name)
 
 
 class McpClientManager:

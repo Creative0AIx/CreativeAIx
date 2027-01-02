@@ -1,4 +1,6 @@
 """Execution-time domain authorization. Model-generated steps cannot choose their owner."""
+import re
+
 from core import tool_registry
 from core.file_contracts import FIELDS, request_roots, validate
 
@@ -9,7 +11,7 @@ TOOLS = {
     'WEB': {'open_url', 'browser_task', 'browser_click', 'browser_read', 'web_goto', 'web_new_tab',
             'web_click', 'web_type', 'web_key', 'web_read', 'wait', 'wait_for_window', 'focus_window'},
     'DESKTOP': {'app_search', 'open_app', 'app_type', 'replace_document_literal', 'blank_document', 'app_task', 'open_path', 'open_in_editor',
-                'close_app', 'focus_window', 'type_text', 'hotkey', 'click', 'vision_click',
+                'close_app', 'focus_window', 'type_text', 'hotkey', 'media', 'click', 'vision_click',
                 'vision_type', 'vision_analyze', 'vision_verify', 'uia_click',
                 'uia_type', 'wait', 'wait_for_window', 'wait_for_element', 'screenshot'},
     # Claude Code / Codex numa pasta escolhida pela pessoa (core/coding_agents.py)
@@ -26,6 +28,18 @@ BLOCKED_HOTKEYS = ({"win"}, {"win", "r"}, {"win", "x"}, {"win", "s"}, {"win", "q
 def blocked_hotkey(keys) -> bool:
     from core.action_risk import norm_keys
     return set(norm_keys(keys)) in BLOCKED_HOTKEYS
+
+
+# Atalhos que tiram a pessoa do que faz ou fecham a janela: só quando o pedido dela fala disso. "em Este Computador"
+# virou Win+L no plano do modelo pequeno.
+_ONLY_ASKED = (({"win", "l"}, r"bloque|\btrav|\block"), ({"alt", "f4"}, r"\bfech|\bencerr|\bsai|\bclose|\bquit"))
+
+
+def unasked_hotkey(keys, task: str) -> bool:
+    from core.action_risk import norm_keys
+    from core.lexicon import norm
+    pressed = set(norm_keys(keys))
+    return any(pressed == combo and not re.search(words, norm(task or "")) for combo, words in _ONLY_ASKED)
 
 
 # Só o laço de Arquivos e Código faz (core/work_loop). Fora dele nenhum plano pode pedir.
@@ -61,6 +75,8 @@ def authorize(agent, task, action, params, *, file_scope=None, in_loop=False):
         return "Modo offline: a ferramenta depende de aplicação externa sem isolamento de rede."
     if action == 'hotkey' and blocked_hotkey((params or {}).get('keys')):
         return 'Atalho bloqueado: abre Executar/Iniciar/terminal, onde digitar executa comandos.'
+    if action == 'hotkey' and unasked_hotkey((params or {}).get('keys'), task):
+        return 'Atalho recusado: bloquear a tela ou fechar a janela só quando o pedido diz isso.'
     if action == "create_empty_file":
         from core.file_objective import parse_empty
         selection = parse_empty(task)

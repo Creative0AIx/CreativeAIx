@@ -66,7 +66,9 @@ def normalize(manifest) -> dict:
         raise ValueError("Campos desconhecidos no documento: " + ", ".join(sorted(extra)))
     from core.artifact_builder import _file_name
     _file_name(manifest.get("name"))
-    out = {"name": manifest["name"], "title": _text(manifest.get("title"), "title", 300)}
+    # None é "sem título" (texto ditado que já é o documento inteiro); o modelo sempre precisa dar um
+    title = manifest.get("title", "")
+    out = {"name": manifest["name"], "title": None if title is None else _text(title, "title", 300)}
     for key in ("subtitle", "author", "header", "footer"):
         if manifest.get(key) not in (None, ""):
             out[key] = _text(manifest[key], key, 300)
@@ -132,10 +134,29 @@ def normalize(manifest) -> dict:
     return out
 
 
+def from_text(text: str, name: str) -> dict:
+    """Texto corrido ou Markdown simples (#, -, 1.) -> manifesto. Cada linha do texto continua no documento."""
+    blocks: list = []
+    for line in (raw.strip() for raw in (text or "").splitlines()):
+        heading = re.match(r"(#{1,3})\s+(.+)$", line)
+        item = re.match(r"(?:([-*•])|\d{1,3}[.)])\s+(.+)$", line)
+        if heading:
+            blocks.append({"type": "heading", "level": len(heading[1]), "text": heading[2]})
+        elif item:
+            ordered = not item[1]
+            if not (blocks and blocks[-1]["type"] == "list" and blocks[-1]["ordered"] == ordered):
+                blocks.append({"type": "list", "ordered": ordered, "items": []})
+            blocks[-1]["items"].append(item[2])
+        elif line:
+            blocks += [{"type": "paragraph", "text": line[i:i + MAX_TEXT]} for i in range(0, len(line), MAX_TEXT)]
+    title = blocks.pop(0)["text"] if len(blocks) > 1 and blocks[0]["type"] == "heading" else name
+    return {"name": "documento", "title": title, "blocks": blocks}
+
+
 def texts(doc: dict, cells: bool = True) -> list[str]:
     """Todo texto visível que o verificador precisa reencontrar no arquivo final (fidelidade ao manifesto).
     cells=False deixa as células de tabela de fora (conferidas palavra a palavra por `cell_words`)."""
-    out = [doc["title"]] + [doc[k] for k in ("subtitle", "author") if doc.get(k)]
+    out = [doc[k] for k in ("title", "subtitle", "author") if doc.get(k)]
     for b in doc["blocks"]:
         if b["type"] in ("heading", "paragraph", "quote", "note"):
             out.append(b["text"])
@@ -239,7 +260,7 @@ def _esc(text):
 
 
 def _html(doc: dict, toc_pages: dict | None) -> tuple[str, list[tuple[str, bytes]]]:
-    images, parts = [], [f"<h1 class='doctitle'>{_esc(doc['title'])}</h1>"]
+    images, parts = [], [f"<h1 class='doctitle'>{_esc(doc['title'])}</h1>"] if doc["title"] else []
     if doc.get("subtitle"):
         parts.append(f"<p class='subtitle'>{_esc(doc['subtitle'])}</p>")
     if doc.get("author"):
@@ -297,7 +318,7 @@ def render_pdf(doc: dict, path) -> int:
     from PySide6.QtCore import QMarginsF, QRectF, QSizeF, QUrl, Qt
     from PySide6.QtGui import QColor, QFont, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter, QTextDocument
     writer = QPdfWriter(str(path))
-    writer.setTitle(doc["title"])
+    writer.setTitle(doc["title"] or doc["name"])
     writer.setCreator("Creative AIx")
     writer.setResolution(144)
     writer.setPageLayout(QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait,
@@ -419,7 +440,7 @@ def render_docx(doc: dict, path) -> None:
     ns = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
           'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
           'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"')
-    body, media, nums, rels = [_para(doc["title"], "Title")], [], [], []
+    body, media, nums, rels = [_para(doc["title"], "Title")] if doc["title"] else [], [], [], []
     if doc.get("subtitle"):
         body.append(_para(doc["subtitle"], "Subtitle"))
     if doc.get("author"):
@@ -513,7 +534,7 @@ def render_docx(doc: dict, path) -> None:
             '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>',
         "docProps/core.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
             'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
-            f'<dc:title>{_xml(doc["title"])}</dc:title><dc:creator>Creative AIx</dc:creator>'
+            f'<dc:title>{_xml(doc["title"] or doc["name"])}</dc:title><dc:creator>Creative AIx</dc:creator>'
             f'<dcterms:created xsi:type="dcterms:W3CDTF">{now}</dcterms:created></cp:coreProperties>',
         "word/document.xml": document,
         "word/styles.xml": _STYLES,

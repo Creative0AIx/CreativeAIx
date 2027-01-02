@@ -54,7 +54,7 @@ class Tool(BaseModel):
     args: dict[str, str]
     action: str
     sends: dict[str, str] = {}                                   # parâmetro da ação -> argumento; vazio = o laço cuida
-    needs: tuple[str, ...] = ()                                  # só aparece quando há um arquivo assim no pedido
+    needs: tuple[str, ...] = ()                                  # ".zip": há um arquivo assim; "pdf": pediram um
 
     @property
     def schema_(self) -> dict:
@@ -152,6 +152,15 @@ TOOLS: dict[str, Tool] = {
                          args={"arquivo": _PATH, "coluna": "coluna dos números", "agrupar_por_": "coluna para agrupar",
                                "conta_": "soma, media, contagem, maior ou menor"}, action="sum_table", needs=_TABLES,
                          sends={"path": "arquivo", "column": "coluna", "by": "agrupar_por", "how": "conta"}),
+    "criar_documento": Tool(summary="Cria um PDF (.pdf) ou Word (.docx) novo com um texto. Não edita PDF que já existe. Para passar um arquivo de texto "
+                            "para PDF ou Word, mande a origem em vez de copiar o texto.",
+                            args={"arquivo": "caminho completo do documento novo, .pdf ou .docx",
+                                  "texto_": "o texto do documento; # no começo da linha vira título",
+                                  "origem_": "arquivo de texto que já existe, para passar inteiro"},
+                            action="save_result", needs=("pdf", "docx")),
+    "juntar_pdfs": Tool(summary="Junta PDFs que já existem num PDF novo, com todas as páginas, na ordem dada.",
+                        args={"arquivos": "caminhos completos dos PDFs, um por linha, na ordem",
+                              "destino": "caminho completo do PDF novo"}, action="save_result", needs=(".pdf",)),
     "compactar": Tool(summary="Compacta um arquivo ou pasta num .zip novo.",
                       args={"origem": _PATH, "destino_": "caminho do .zip"}, action="zip_files",
                       sends={"source": "origem", "destination": "destino"}),

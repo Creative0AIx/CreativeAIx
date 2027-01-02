@@ -226,6 +226,7 @@ def _plan_request(task: str, maestro, agents, session, learned) -> dict:
 
 
 def run(json_out: bool = False) -> dict:
+    from agents.maestro import Maestro              # antes do dublê: o módulo guarda get_client ao ser importado
     from core.session import Session
     from core.learned_plans import LearnedPlans
 
@@ -235,7 +236,6 @@ def run(json_out: bool = False) -> dict:
             patch("agents.memory_agent.MemoryAgent.find_routes", return_value=[]), \
 \
             patch("core.learned_plans._enabled", return_value=True):
-        from agents.maestro import Maestro
         maestro = Maestro.__new__(Maestro)
         maestro._client, maestro._memory = NoModel(), None
         from core.config import get_config

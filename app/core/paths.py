@@ -149,6 +149,25 @@ def _clean_tail(text: str) -> str:
     return t
 
 
+_NAME_PARTS = frozenset({"de", "da", "do", "das", "dos", "dentro"})            # ficam no nome: "Fotos de Viagem"
+_RESUMES = (_CONTINUATION - _NAME_PARTS) | {"um", "uma", "uns", "umas"}
+
+
+def unquoted_path(rest: str) -> str:
+    """Nome inteiro de um caminho escrito sem aspas, onde a pessoa quer criar ou gravar: "…\\site teste claude" não
+    vira "…\\site". O que existe no disco vence; senão o nome acaba onde a frase retoma ("…\\site e abre")."""
+    words = re.split(r"\.(?=\s|$)", rest.strip(), maxsplit=1)[0].split(" ")
+    separators = max((i for i, word in enumerate(words) if "\\" in word or "/" in word), default=0)
+    resumes = next((i for i in range(separators + 1, len(words)) if words[i] in _RESUMES or _GERUND.fullmatch(words[i])),
+                   len(words))
+    for end in range(len(words), separators, -1):
+        follower = words[end] if end < len(words) else ""
+        candidate = _clean_tail(" ".join(words[:end]))
+        if (not follower or follower in _RESUMES | _NAME_PARTS) and os.path.exists(candidate):
+            return candidate
+    return _clean_tail(" ".join(words[:resumes]))
+
+
 def split_cited(cited: str) -> tuple:
     """(caminho que existe, palavras da frase que vieram grudadas depois dele)."""
     found, words = existing_prefix(cited, reading=True), (cited or "").split(" ")
@@ -176,6 +195,18 @@ def existing_prefix(cited: str, *, reading: bool = False) -> Optional[str]:
         if candidate and os.path.exists(candidate) and not (sentence and _could_be_longer(candidate)):
             return candidate
     return None
+
+
+_DRIVE_START = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]")
+
+
+def other_cited(text: str) -> list:
+    """Do segundo caminho em diante, os que existem: "move X para Y" e "o que mudou de X pro Y" citam dois lugares, e
+    só o primeiro entrava no escopo."""
+    text = text or ""
+    starts = [m.start() for m in _DRIVE_START.finditer(text)]
+    pieces = [re.split(r'["\n“”]', text[a:b])[0] for a, b in zip(starts[1:], [*starts[2:], len(text)])]
+    return [found for found in (existing_prefix(piece, reading=True) for piece in pieces) if found]
 
 
 def _could_be_longer(path: str) -> bool:
