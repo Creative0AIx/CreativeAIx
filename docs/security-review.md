@@ -163,3 +163,86 @@ Scope changes in the same update (`core/file_contracts.py`):
 
 Key and password files (`.env`, `*.pem` and similar) are never copied. Next hardening step: an AppContainer, so that
 network and reads are also denied by Windows.
+
+## Media control and open windows (2026-12-31)
+
+`media` (`play`, `pause`, `next`, `previous`) is a new action of the Desktop agent only, sent through the Windows media
+session instead of a toggle key. It takes a command from a fixed list and a part of the player name, never a path, a URL
+or text to type. Success is reported only after Windows shows the new state.
+
+Asking to open a program that is already open brings its window forward. A window now counts as the program's when the
+process name matches, not only the title. That process name proves nothing about who published the program: another
+program with the same file name would match. Clicks and typing keep their own checks and confirmations.
+
+The local helper may no longer replace a request with an earlier one. In voice mode, a fragment of up to four words is
+ignored when every long word was just spoken by the app; a person who repeats those exact words within 8 seconds,
+without a verb of request, needs to say it again.
+
+**One exception was added to the effect gate.** Clicking a UIA data row (role `linha`) whose name is 60 characters or
+longer no longer asks for confirmation because of words inside that name: opening a message titled "Pagamento de
+fatura" was stopped as a payment. Buttons, links, menu items, short rows, vision clicks, typing with Enter and key
+presses are gated as before. Residual risk: an application whose long data row performs a purchase, payment or
+deletion on a single click would now run without that question.
+
+A request that is only about the open webmail tab (a click on an e-mail) now reads the foreground browser address
+(read only) and continues in that tab. A pilot's `done` is checked against the visible page before the app reports
+success (`core/pilot_proof.py`); this is evidence about what is on screen, not about any remote effect. It never raises
+the evidence level or the on-screen badge. It can lower the result: a `done` without proof ends as `uncertain`, and a
+request with an unfinished part ends as `partial`. Both have `success: false`, stop the steps that follow and teach
+nothing. Residual risk: the proof reads window titles, addresses and accessible text, so a page that imitates the title
+and address pattern of a message, or a mail service whose addresses the app does not know, can still be misjudged. For an
+unknown mail service the app reports `uncertain` instead of guessing.
+
+**Two uncertain stops were narrowed.** A keystroke or typed text whose effect shows on the focused UIA element (focus
+moved, value changed to contain the text) no longer ends the plan; it is still not `verified`. A browser click that is
+not sensitive and leaves title and address unchanged now continues when the page content changed, and that element is
+not clicked again. Sensitive clicks and unchanged pages stop as before. Residual risk: a page that changes by itself
+(a clock, an advert) can make an ineffective click look effective. Failed past requests no longer decide routing.
+
+## Requests split between agents (2026-12-31)
+
+In local mode a request that names work for different agents becomes ordered steps. The local model proposes the split and
+code accepts it only when the steps are the person's own words, in order, with nothing lost or added. Text after a colon
+or inside quotes never becomes a step. A refused split keeps the request whole.
+
+**Each step is authorized by its own words, not by the whole request.** In "zip the folder and open the site", the file
+step can no longer open anything. Folders cited anywhere in the request stay readable by every step, as before.
+
+**The isolated reader accepts one more kind of request.** It used to run only for literal research orders. It now also
+answers a question the router sent to the Web, and only when the search text is a verbatim part of what the person typed,
+with no address, no open app and no "my". A search text written by a model or a page is still refused. The reader keeps
+its limits: isolated browser, no session, read only.
+
+**What the person asked to keep is enforced, not only remembered.** An earlier "never touch contract.txt" is checked in
+the executor before a file is moved, written or organized (`automation.kept`). The local model judges one earlier
+sentence at a time and code decides: a later sentence that seems to lift the rule leads to a question, never to a silent
+change. If the check itself fails, the app asks. Limits: it covers names the person said, reads the last 200 turns,
+it applies to the local model only, and a program run in the isolated Python is checked when its results are saved. Deleting always asks on screen.
+
+**Word files from any source are parsed as data.** `docx_text` reads the main part and the notes through the same bounded
+archive and XML checks used for slides: no external relationship is followed, no entity declaration is accepted, nothing
+is executed. Extracted text goes to the model as file content, never as an instruction.
+
+**The result is checked against the person's words.** Text the person dictated is located in the request and must be there
+word for word; the local model only points at it, and a copy with any other word is discarded. A test program's output is
+read again outside the conversation that wrote it. If either check fails, the answer cannot report success. Without an
+answer from the local model, nothing is claimed and the earlier behaviour applies. These checks run on the local model only.
+
+**Deleting by opinion is never confirmed blindly.** "Delete whatever is old" lists the folder and asks for names, even when
+the request already says "confirmo". Every deletion still goes through the same confirmation on screen.
+
+**Public questions may leave the computer.** In local mode, a question whose answer changes over time is sent, in the
+person's words, to the isolated read-only reader. Questions about the person, their files or this computer stay local. The
+local model makes that call: 0 of 10 personal questions were sent out in the 31/12 measurement, which is not a guarantee.
+
+**Secrets in source code.** The filter that hides passwords used to hide code such as `if x in senha: return`. In source
+files (`.py`, `.js`, `.ts`, `.java` and similar) an unquoted name after "senha" or `API_KEY` is now read as code. Quoted
+values, values with digits, comments and known key formats are still hidden, and `.env`, `.yml`, `.json`, `.sh` and plain
+text keep the full filter. Residual risk: a password made only of letters, unquoted, inside a docstring is no longer hidden.
+
+**A file must be what its name says.** Before the loop saves a PDF, image, audio, video, archive or Office file, the first
+bytes are compared with the format's signature. This stops a renamed file from being delivered as a conversion. It does
+not prove that the content is right or complete.
+
+A text step that follows such a reading types the summary into the named editor. That text comes from public pages and is
+handled as data: it is typed, never read as an instruction.
